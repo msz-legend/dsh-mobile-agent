@@ -1,154 +1,163 @@
+<div align="center">
+
+<img src="icon.svg" width="88" alt="DSH Mobile Agent logo" />
+
 # DSH Mobile Agent
 
-<p align="center">
-  <img src="icon.svg" width="72" alt="DSH Mobile Agent logo" />
-</p>
+**AI Agent にあなたの Android スマホを操作させよう — 一度教えれば、あとは自分で。**
 
-<p align="center">
-  <img alt="MIT License" src="https://img.shields.io/badge/license-MIT%20%2B%20attribution-green" />
-  <img alt="Node >= 22" src="https://img.shields.io/badge/node-%E2%89%A522-blue" />
-  <img alt="DSH >= 0.1.0" src="https://img.shields.io/badge/dsh-%E2%89%A50.1.0-blue" />
-</p>
+<img alt="MIT License" src="https://img.shields.io/badge/license-MIT%20%2B%20attribution-green" />
+<img alt="Node >= 22" src="https://img.shields.io/badge/node-%E2%89%A522-blue" />
+<img alt="DSH >= 0.1.0" src="https://img.shields.io/badge/dsh-%E2%89%A50.1.0-blue" />
+<img alt="Android" src="https://img.shields.io/badge/Android-10%2B-3DDC84" />
 
-> スマートフォンからローカルの **DSH Desktop** に安全にアクセスします。デスクトップと同じ Web UI を再利用し、専用のモバイル UI は不要です。
-> また Android シンクライアントも同梱しており、DSH の Agent が**手動承認**の下でスマートフォンを操作（タップ / 入力 / UI ツリー / スクリーンショット）できます。
->
-> [English](./README.en.md) | [中文](./README.md) | 日本語
+[中文](./README.md) · [English](./README.en.md) · 日本語
+
+</div>
 
 ---
 
-## 1. 概要
+> 🤖 **Agent がスマホを操作**：15 の原子ケーパビリティを人間の承認ゲートの下で実行。
+> 🧠 **一度教えれば永続利用**：デモを記録 → 検証 → 学習したアプリのレシピを再利用。
+> 🔐 **安全設計**：すべての操作に確認が必要。高リスク操作は自動承認されません。
 
-DSH Desktop の Web UI は `127.0.0.1` のみをリッスンするため、スマートフォンから直接アクセスできません。本プラグインは間に**エッジゲートウェイ**を置き、スマートフォンにはデスクトップと同じ Web UI を読み込みます（同一オリジンの WebSocket / RPC、ストリーミング出力はそのまま）。そのためモバイル版の機能欠落や second frontend の保守は不要です。加えて以下を提供します。
+このプロジェクトが役に立ったら、⭐ [Star](https://github.com/msz-legend/dsh-mobile-agent) をお願いします — 継続メンテナの原動力です。
 
-- **ブラウザ / PWA アクセス**：合言葉を入力してバインド、長期ログイン不要。ツール承認カードはスマートフォン側に表示（今回のみ / 常に許可 / 拒否）。
-- **Android シンクライアント**（`android/`）：軽量 APK が WebSocket 経由で PC 側 DSH から端末操作命令を受け取り、アクセシビリティサービスで実行。すべての命令に手動承認が必要で、高リスク操作は二段のブラックリストで遮断されます。
-- **AI スマホ操作モード**：設定の 📱 スイッチを ON にすると、Agent のプロンプトが「すべてのタスクはスマホ制御チャネル経由」に切り替わり、承認カウントダウンが 5 秒に短縮されます。
-- **デモによる自動学習**：操作をRecording → レシピ生成 → VerifyLoop 検証 → 検証済みレシピへ昇格し、以降は再利用可能。視覚的位置特定は**現在のセッションで参照されているモデル**を使用し、外部の画像認識ゲートウェイに依存しません。
-- **デュアル公衆チャネル**：Cloudflare 名前付きトンネルと Tailscale を同時設定でき、設定パネルで手動切替、障害時は自動フェイルオーバー。Wi-Fi ↔ モバイルデータの切替時は自動再接続します。
+---
 
-## 2. スクリーンショット
 
-<p align="center">
-  <img src="docs/screenshots/cover.png" width="600" alt="メインフロー：バインド・デスクトップ Web UI 再利用・ツール承認" />
-</p>
+## ✨ DSH Mobile Agent が選ばれる理由
 
-<p align="center">
-  <sub><b>スマートフォン</b></sub><br/>
-  <img src="docs/screenshots/06-m-pairing.png" width="180" alt="合言葉" />
-  <img src="docs/screenshots/07-m-streaming.png" width="180" alt="ストリーミング出力" />
-  <img src="docs/screenshots/08-m-approval.png" width="180" alt="ツール承認カード" />
-  <img src="docs/screenshots/mobile-new.png" width="180" alt="セッション画面" />
-</p>
+DSH Desktop の Web UI は `127.0.0.1` のみをリッスンします。本プラグインは間に**エッジゲートウェイ**を置き、スマホにはデスクトップとまったく同じ Web UI を読み込みます（同一オリジンの WebSocket / RPC、ストリーミングもそのまま再利用）——**機能の欠落ゼロ、第二のフロントエンド不要**。その上で DSH の Agent を「文章を書くだけ」から「スマホを操作できる」へ格上げします：
 
-<p align="center">
-  <sub><b>デスクトップ</b></sub><br/>
-  <img src="docs/screenshots/09-desktop-bridge-settings.png" width="380" alt="Phone Mirror 設定" />
-  <img src="docs/screenshots/10-desktop-device-management.png" width="380" alt="端末管理" />
-</p>
+### 🤖 Agent がスマホを操作
+- **15 の原子ケーパビリティ**：タップ / 入力 / スワイプ / アプリ起動 / ホーム / 明るさ / 音量 / 発信 / SMS / スクリーンショット / UI ツリー読み取り……を Android のアクセシビリティサービスで実行。
+- **必須の承認ゲート**：各操作はまず PC に承認カードを表示（用途 / リスク / 選択肢をひと目で）し、「今回のみ / 常に許可 / 拒否」を選択。タイムアウトとオフラインは fail-closed。
+- **AI スマホ操作モード**：設定のスイッチ一つで Agent のプロンプトを「すべてのタスクはスマホ制御チャネルへ」に切り替え、承認カウントダウンを 5 秒に短縮——快適に動作。
 
-## 3. インストール（すぐに使える）
+### 🧠 アプリ自律学習（AppMemory）
+- **デモ記録**：あなたが一度操作すると、Agent が各ステップ（対象ウィジェット / アクション / ページ指紋）を記録。
+- **VerifyLoop 検証**：ホスト側の証拠（UI ツリー、システム状態、スクリーンショット）で操作が本当に効いたか検証し、「モデルが成功だと思った」を排除。
+- **レシピの蓄積と再利用**：検証済みなら「検証済みレシピ」へ昇格。次回同じアプリ・同じページなら直接再利用——**一度教えれば、ずっと覚えている**。
+- **ビジョン補完**：意味のない自描画ビュー / ゲーム / WebView は正規化座標の視覚定位で補完。認識は**現在のセッションが参照する視覚モデル**経由で、外部 OCR ゲートウェイに依存しません。
 
-### 3.1 必要なもの
+> この「ホスト証拠 ＋ ハイブリッド知覚 ＋ レシピメモリ」の設計は 2026 年の Coati 論文と同型です（AndroidWorld 116 タスクで 86.5%）。
+
+### 🌐 どこからでもアクセス
+- **デュアル公衆チャネル**：Cloudflare ネームトンネル + Tailscale を同時設定、設定画面で手動切替、障害時自動フェイルオーバー。
+- **モバイルネットワーク**：Wi-Fi ↔ 4G/5G 切替を `NetworkMonitor` が検知し WS + SSE を即再接続。ハートビート 20 秒、モバイルデータのみでも利用可。
+- **マルチクライアント**：スマホブラウザ / PWA はバインドパスワードで即利用、Android APP は QR ペアリング。APP 1 台 + Web 3 台の枠。
+- **承認プッシュ**：ntfy / Bark / 企業 WeChat / Feishu / DingTalk / Telegram / 汎用 Webhook — 承認カードとタスク終了通知がロック画面に表示。
+
+---
+
+## 🚀 クイックスタート（すぐ使える）
+
+### 1. 動作要件
 
 | 項目 | 要件 | 用途 |
 |---|---|---|
-| Node.js | **>= 22** | プラグインの実行時 |
-| DSH Desktop | **>= 0.1.0** | プラグインのホスト |
+| Node.js | **≥ 22** | プラグインのホストランタイム |
+| DSH Desktop | **≥ 0.1.0** | プラグインのホスト |
 | npm / pnpm | いずれか | 依存関係のインストール（自動検出） |
-| cloudflared（任意） | 最新 | 一時 / 名前付きトンネル |
-| frpc（任意） | >= 0.51.0-sakura-14 | SakuraFrp 無料トンネル |
-| Tailscale（任意） | 公式クライアント | プライベート / Funnel |
-| JDK 21 + Android SDK 35（任意） | APK ビルド時のみ | `./gradlew assembleDebug` |
+| cloudflared / frpc / Tailscale | 任意 | 公衆トンネル（必要時） |
+| JDK 21 + Android SDK 35 | 任意 | Android APP のビルド時のみ |
 
-### 3.2 依存関係のインストール（フォールバックスクリプト）
+### 2. 依存関係のインストール（スクリプトが不足を補完）
 
-実行時に必要な npm パッケージは `ws` と `qrcode` の 2 つだけです。**リポジトリのルートで**実行します。
+必要な npm パッケージは `ws` と `qrcode` の 2 つだけ。リポジトリのルートで：
 
 ```sh
-node scripts/install-deps.mjs
-# Windows: scripts\install-deps.bat
+node scripts/install-deps.mjs        # Windows は scripts\install-deps.bat をダブルクリック可
+node scripts/install-deps.mjs --check-only   # チェックのみ、変更なし
 ```
 
-スクリプトは Node バージョンと `ws`/`qrcode` の有無を確認し、不足していれば検出したパッケージマネージャでインストールします。`--check-only` は確認のみでファイルを変更しません。cloudflared / frpc / Tailscale は通知のみで、自動インストールはしません。手動の場合は `npm install ws qrcode`。
+スクリプトは Node バージョンと依存関係をチェックし、不足していれば検出したパッケージマネージャでインストール。cloudflared / frpc / Tailscale は通知のみで強制インストールしません。手動の場合：`npm install ws qrcode`。
 
-### 3.3 プラグインのインストール
+### 3. プラグインのインストール
 
 ```
 plugin_manager action=install_bundle target=<このディレクトリの絶対パス>
 ```
 
-その後 Desktop を再起動します。エッジゲートウェイは自動起動し、`tunnelEnabled` は既定で `false` です（LAN / トンネルは次で設定）。
+Desktop を再起動するとエッジゲートウェイが自動起動します（既定 `tunnelEnabled: false`、まずは LAN）。
 
-### 3.4 スマートフォンのバインド
+### 4. スマホをペアリング
 
-1. デスクトップの **設定 → Phone Mirror** で合言葉を表示（コピー / 再生成 / カスタマイズ可）。合言葉はローカルの `binding.json`（0600）にのみ保存され、アップロードやコミットはされません。
-2. スマートフォンでアクセス先を開き（デスクトップに住所のみの QR を表示）、合言葉を入力すればバインド完了。以降は再ログイン不要です。
-3. Android APK：設定の「スキャンして接続」で `dshmobile://pair/` の QR をスキャン。初回は同意文の確認とアクセシビリティサービスの手動有効化が必要です（OS がプログラムによる有効化を禁止しています）。
+1. デスクトップの **設定 → スマホブリッジ** でバインドパスワードを表示（コピー / 再生成可）。
+2. スマホブラウザでアクセス URL を開き、パスワードを入力してペアリング完了、長期ログイン不要。
+3. Android APP：設定の「スキャンして接続」から PC が生成した `dshmobile://pair/` QR をスキャン。初回は同意チェックとアクセシビリティサービスの手動有効化が必要（OS がプログラムからの有効化を禁止）。
 
-## 4. 主な機能
+---
 
-- **セッションと承認**：セッション一覧、送信、ストリーミング、停止、モデル選択、ファイルプレビューはデスクトップを再利用。承認は今回のみ / 常に許可 / 拒否、タイムアウトとオフラインは fail-closed。
-- **端末管理**：`kind` で app / web を区別。既定は APP 1 台 + Web 3 台（全体上限 5）。個別／全取消、履歴消去に対応。
-- **複数アクセス経路**：SakuraFrp（中国国内向け推奨）、cloudflared 一時 / 名前付きトンネル、Tailscale（プライベート / Serve / Funnel、海外向け）、LAN 直接続。2 経路を同時設定し、手動切替と自動フェイルオーバーが可能。
-- **モバイルデータ**：Wi-Fi ↔ 4G/5G の切替を `NetworkMonitor` が検知し WS + SSE を即時再接続。ハートビート 20 秒。HTTPS/WSS ならモバイルデータでも利用可。
-- **外部プッシュ**：ntfy / Bark / 企業 WeChat / Feishu / DingTalk / Telegram / 汎用 Webhook、タスク終了通知も対応。
-- **端末側ケーパビリティ**：原子 Capability + 端末プロファイル + PlanRouter。スクリーンショットは API>=30 でシステム API、API29 では MediaProjection 認証を使用。
-- **視覚的位置特定**：`vision_locate` は**現在のセッションで参照中のモデル**（DSH `ctx.llm` / `ctx.attachments` 経由）を使用し、スクリーンショットは DSH 添付として保存。画像入力非対応モデルの場合は明確なエラーでモデル切替を促します。
-
-## 5. 設定
+## ⚙️ 設定
 
 ```yaml
 - id: dsh-mobile-agent
   name: 'dsh-mobile-agent'
   config:
     enabled: true
-    edgeHost: '127.0.0.1'   # 'auto' で LAN + loopback
+    edgeHost: '127.0.0.1'        # 'auto' で LAN + loopback を自動選択
     edgePort: 8787
-    publicBase: ''          # 公開アドレス。空なら自動検出
+    publicBase: ''               # 公開 URL。空なら自動検出
     tunnelEnabled: false
-    tunnelMode: 'quick'     # quick | token | sakura
+    tunnelMode: 'quick'          # quick | token | sakura
     enableLan: true
     maxDevices: 5
     maxAppDevices: 1
     maxWebDevices: 3
     approvalTimeoutMs: 60000
     approvalTimeoutRemoteMs: 30000
-    approvalTimeoutAutoAllow: true  # スマホモード ON で 5 秒に短縮
+    approvalTimeoutAutoAllow: true   # スマホモード時は 5 秒に短縮
     taskNotifyEnabled: true
-    storeDir: ''            # 既定 ~/.dsh/dsh-mobile-bridge
+    storeDir: ''                 # 既定 ~/.dsh/dsh-mobile-bridge
 ```
-
-## 6. セキュリティ
-
-- バインド済み端末は **owner 権限**と同等。公開すればリモートシェルと同義のため、自分の端末のみバインドしてください。
-- 多層防御：端末トークンゲート → 合言葉 → IP 単位のレート制限 / サーキットブレーカー → 強制承認（fail-closed）。
-- 高リスク操作（画面ロック解除 / シャットダウン / 工場出荷時リセット / データ消去 / 支払い / 削除など）は二段の拒否リストで遮断し、自動許可しません。
-- トークン、合言葉、トンネルトークンはローカルの 0600 ファイルにのみ保存され、git には入りません。SakuraFrp の平文 HTTP は中間者攻撃のリスクがあるため、機密性が必要な場合は HTTPS/WSS 経路を使用してください。
-
-## 7. よくある質問
-
-- **再起動後に Cloudflare エラー**：一時トンネルのアドレスが変わりました。固定入口（名前付きトンネル / Tailscale / SakuraFrp）を使用してください。
-- **接続できない**：edge 8787 への到達性、チャネルアドレス、バインド状態、アクセシビリティサービスの有効化を確認してください。
-- **APK ビルド失敗**：JDK 21 + SDK 35 と `ANDROID_HOME` を確認し、`cd android && ./gradlew assembleDebug` を実行してください。
-- **「モデルが画像をサポートしていません」**：セッションで画像入力対応モデルに切り替えてください。
-
-## 8. ディレクトリ構成
-
-```
-index.js / client.js        ホスト側 / ブラウザ側
-lib/                        エッジ、制御面、承認、ペアリング、学習、視覚ブリッジ
-locale/{en,zh}.json         UI テキスト
-android/                    Android シンクライアント（Gradle wrapper + Kotlin）
-scripts/install-deps.mjs    依存関係の確認 / インストール
-test/                       Node 単体テスト
-docs/screenshots/           README 用スクリーンショット
-```
-
-## 9. ライセンス
-
-本プロジェクトは **MIT ライセンス**を採用しています（帰属条項の追加あり、[LICENSE](./LICENSE) を参照）。本プロジェクトのコードを引用する場合、引用先の README に本ライブラリのコードを引用した旨とプロジェクト URL を明記する必要があります。明記しない場合、プロジェクト作者はリポジトリの削除を要求できます。
 
 ---
 
+## 🔐 セキュリティ
+
+- ペアリング済みデバイスは **owner と同等の権限**。公開暴露はリモートシェルと同義——自分のデバイスのみペアリングしてください。
+- 4 層の防御：デバイストークン ゲート → バインドパスワード → IP 別レート制限 → 必須承認（fail-closed）。
+- **高リスク操作**（ロック解除 / シャットダウン / 工場出荷リセット / データ消去 / 支払い / 削除 等）は 2 層のブラックリストで自動承認を禁止——5 秒自動許可のスマホモードでも例外はありません。
+- トークン、パスワード、トンネル token はローカルの `0600` ファイルにのみ保存され、リポジトリには入りません。
+- ビジョン用スクリーンショットは DSH アタッチメントとしてディスクに保存され、stdio 経由でプロンプト本文に連結されることはありません。
+
+---
+
+## ❓ FAQ
+
+- **再起動後に Cloudflare エラー**：クイックトンネルのアドレスが変わったため、固定入口（ネームトンネル / Tailscale）を使用してください。
+- **接続できない**：edge 8787 に到達できるか、チャネルアドレスが正しいか、ペアリング済みかを確認。スマホ側はアクセシビリティサービスを確認。
+- **APP ビルド失敗**：JDK 21 + SDK 35 と `ANDROID_HOME` を確認し、`cd android && ./gradlew assembleDebug`。
+- **ビジョンが「モデルは画像非対応」と報告**：セッションで画像入力対応モデルに切り替えてください。
+- **あるアプリを教えられない**：支払い / パスワード / 連絡先などの機微ページは学習対象から意図的に除外されています（仕様）。
+
+---
+
+## 📂 ディレクトリ構成
+
+```
+index.js / client.js        ホスト側エントリ / ブラウザ側ハーフ
+lib/                        エッジゲートウェイ、制御面、承認、ペアリング、学習、ビジョンブリッジ
+locale/{en,zh}.json         多言語文字列
+android/                    Android シンクライアント（Gradle wrapper + Kotlin）
+scripts/install-deps.mjs    依存関係インストール / チェックスクリプト
+test/                       Node 単体テスト
+```
+
+---
+
+## 📄 ライセンス
+
+本プロジェクトは **MIT ライセンス** を採用しています（追加の署名条項あり、[LICENSE](./LICENSE) を参照）：本プロジェクトのコードを引用する場合、引用側の README に本ライブラリのコードを引用した旨とプロジェクト URL を明記しなければなりません。明記しない場合、作者はリポジトリの削除を要求する権利を有します。
+
+---
+
+<div align="center">
+
+**AI にチャットだけでなく、スマホの操作を覚えさせよう。** ⭐ [Star](https://github.com/msz-legend/dsh-mobile-agent)
+
 Issues / Discussions: <https://github.com/msz-legend/dsh-mobile-agent>
+
+</div>

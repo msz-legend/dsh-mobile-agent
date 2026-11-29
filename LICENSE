@@ -1,6 +1,6 @@
 MIT License
 
-Copyright (c) 2026 DSH Mobile Bridge contributors
+Copyright (c) 2026 DSH Mobile Agent contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -26,8 +26,8 @@ SOFTWARE.
 
 1. 任何引用、复制、修改、分发或基于本项目代码（全部或任何实质部分）的行为，
    引用方必须在其项目仓库的 README（或等价的说明文件）中明确、显著地注明
-   「本项目引用 / 使用了 dsh-mobile-bridge 的代码」，并给出本项目地址
-   https://github.com/msz-legend/dsh-mobile-bridge 以及引用的范围。
+   「本项目引用 / 使用了 DSH Mobile Agent（dsh-mobile-agent）的代码」，并给出本项目地址
+   https://github.com/msz-legend/dsh-mobile-agent 以及引用的范围。
 2. 若引用方未按第 1 条注明，项目作者有权要求引用方删除其仓库；引用方应在收到
    通知后及时删除相关代码或仓库。
 
@@ -35,8 +35,8 @@ SOFTWARE.
    project's code (in whole or in any substantial part) requires the
    referencing party to clearly and prominently state in its own README (or
    equivalent documentation) that it references/uses code from
-   dsh-mobile-bridge, together with the project URL
-   https://github.com/msz-legend/dsh-mobile-bridge and the scope of use.
+   DSH Mobile Agent (dsh-mobile-agent), together with the project URL
+   https://github.com/msz-legend/dsh-mobile-agent and the scope of use.
 2. If the referencing party fails to comply with clause 1, the project author
    may demand that the referencing party delete the repository; the
    referencing party shall promptly delete the relevant code or repository
