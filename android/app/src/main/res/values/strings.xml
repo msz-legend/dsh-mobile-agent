@@ -70,6 +70,10 @@
     <string name="notification_title">DSH Mobile Bridge 运行中</string>
     <string name="notification_text">已连接到服务器，等待指令…</string>
     <string name="notification_disconnected">未连接到服务器</string>
+
+    <!-- 手机端提醒（show_notification，独立于保活通知） -->
+    <string name="alert_channel_name">手机提醒</string>
+    <string name="alert_channel_desc">来自电脑端任务的提醒消息</string>
     
     <!-- Errors -->
     <string name="error_connection_failed">连接失败，请检查服务器地址</string>

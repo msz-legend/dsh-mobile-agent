@@ -1,9 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="手机分身">
-  <rect width="64" height="64" rx="14" fill="#0F172A"/>
-  <rect x="16" y="10" width="20" height="34" rx="4" fill="none" stroke="#7DD3FC" stroke-width="2.5"/>
-  <line x1="22" y1="18" x2="30" y2="18" stroke="#7DD3FC" stroke-width="2" stroke-linecap="round"/>
-  <line x1="22" y1="24" x2="30" y2="24" stroke="#7DD3FC" stroke-width="2" stroke-linecap="round"/>
-  <circle cx="26" cy="37" r="1.8" fill="#7DD3FC"/>
-  <path d="M40 44c0-6 4-9 8-9s8 3 8 9" fill="none" stroke="#34D399" stroke-width="2.5" stroke-linecap="round"/>
-  <path d="M48 26v-4m4 4v-4m-8 4v-4" stroke="#34D399" stroke-width="2.5" stroke-linecap="round"/>
+  <rect width="64" height="64" rx="14" fill="#2563EB"/>
+  <g fill="#FFFFFF">
+    <!-- whale body: rounded back flows into the phone outline -->
+    <path d="M14 40c-1-9 5-17 14-20 6-2 11-1 15 1 1-1 2-1 3-1 1 0 2 1 2 2v22c0 4-2 6-6 6H22c-5 0-8-4-8-10z"/>
+    <!-- tail fin at lower right -->
+    <path d="M43 50c2-4 6-6 10-5-1 3-3 5-6 6 3 0 5 2 6 5-4 1-8-1-10-6z"/>
+  </g>
+  <!-- phone screen cut into the whale body -->
+  <rect x="30" y="20" width="17" height="25" rx="3.5" fill="#2563EB" stroke="#FFFFFF" stroke-width="1.8"/>
+  <circle cx="38.5" cy="24" r="1.1" fill="#FFFFFF"/>
+  <!-- whale eye -->
+  <circle cx="22" cy="29" r="1.7" fill="#2563EB"/>
+  <path d="M19 34c2 1.6 5 1.6 7 0" fill="none" stroke="#2563EB" stroke-width="1.4" stroke-linecap="round"/>
 </svg>

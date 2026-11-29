@@ -296,7 +296,7 @@ window.__ModuleLoader__.load({
       app_memory: { desc: '查询手机已学会的操作经验', risk: '只读取本机保存的操作配方，不改动手机' },
       phone_learn: { desc: '记录手机上的操作示范', risk: '会读取界面内容并保存到本机配方' },
       phone_profile: { desc: '读取手机的能力与状态', risk: '只读取信息，不执行操作' },
-      vision_locate: { desc: '识图定位手机屏幕上的按钮', risk: '会把手机截图发送给识图服务分析' },
+      vision_locate: { desc: '识图定位手机屏幕上的按钮', risk: '会把手机截图交给当前会话引用的视觉模型分析，截图会保存为附件' },
       web_fetch: { desc: '访问指定网页', risk: '会向外部网站发送请求' },
       web_search: { desc: '联网搜索信息', risk: '会把搜索词发送给外部搜索服务' },
       fetch: { desc: '访问网络地址', risk: '会向外部服务发送请求' },

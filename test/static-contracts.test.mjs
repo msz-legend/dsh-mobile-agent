@@ -393,4 +393,51 @@ const client = read('../client.js')
   pass('C24 phone-mode 5s approval countdown via dynamic timeout override')
 }
 
+// C25：视觉链路去 magpie 依赖——callModel 走 ctx.llm + ctx.attachments + 当前会话视觉模型，
+// 不支持视觉明确报错 model-not-vision，不硬编码任何外部网关地址。
+{
+  const index = read('../index.js')
+  const svc = read('../lib/vision-service.js')
+  const bridge = read('../lib/dsh-vision-bridge.js')
+  // 宿主模型桥接（独立模块）：注入 DSH 服务 + 视觉能力检测 + 明确报错
+  assert.match(index, /createDshVisionBridge\(ctx\)/)
+  assert.match(index, /createVisionService\(\{ log, callModel \}\)/)
+  assert.match(bridge, /ctx\.inject/)
+  assert.match(bridge, /inputModalities/)
+  assert.match(bridge, /model-not-vision/)
+  assert.match(bridge, /admitPromptContent\(content\)/)
+  assert.match(bridge, /llm\.stream/)
+  assert.match(bridge, /agentDefaultModel/)
+  // vision-service 纯回调化：无 fetch / baseUrl / chat/completions / 外部模型名
+  assert.match(svc, /opts\.callModel/)
+  assert.doesNotMatch(svc, /chat\/completions/)
+  assert.doesNotMatch(svc, /127\.0\.0\.1:3425/)
+  assert.doesNotMatch(svc, /uuapi\/gpt/)
+  assert.doesNotMatch(svc, /fetchImpl/)
+  // client 文案不留 magpie / 识图服务说法
+  const client = read('../client.js')
+  assert.doesNotMatch(client, /magpie/)
+  assert.doesNotMatch(client, /发送给识图服务/)
+  pass('C25 vision chain uses DSH referenced model via ctx.llm+attachments; no magpie/external gateway')
+}
+
+// C26：show_notification 手机端提醒——PC schema/工具 + Android 通知通道 + 权限 + 静态测试全链路守卫。
+{
+  const pc = read('../lib/phone-control.js')
+  const index = read('../index.js')
+  const executor = read('../android/app/src/main/java/com/dsh/mobilebridge/InstructionExecutor.kt')
+  const helper = read('../android/app/src/main/java/com/dsh/mobilebridge/NotificationHelper.kt')
+  const manifest = read('../android/app/src/main/AndroidManifest.xml')
+  assert.match(pc, /'show_notification'/)
+  assert.match(pc, /notificationId/)
+  assert.match(index, /show_notification/)
+  assert.match(index, /payload\.title/)
+  assert.match(executor, /"show_notification" -> executeShowNotification/)
+  assert.match(helper, /CHANNEL_ID = "dmb_alert"/)
+  assert.match(helper, /IMPORTANCE_HIGH/)
+  assert.match(helper, /fun parse\(/)
+  assert.match(manifest, /android\.permission\.POST_NOTIFICATIONS/)
+  pass('C26 show_notification wired from PC schema through approval gate to Android notification channel')
+}
+
 console.log(`\n${passed} checks passed`)

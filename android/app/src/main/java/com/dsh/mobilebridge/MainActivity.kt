@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
@@ -63,6 +64,7 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_CONSENT_GIVEN = "consent_given"
         private const val DEVICE_COOKIE = "dmb"
         private const val REQ_CAMERA = 2001
+        private const val REQ_POST_NOTIFICATIONS = 2002
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -71,6 +73,7 @@ class MainActivity : AppCompatActivity() {
 
         initViews()
         initPreferences()
+        requestNotificationPermissionIfNeeded()
         setupWebView()
         checkFirstLaunch()
         // 深链冷启动：dshmobile://pair/?base=...&code=...
@@ -253,6 +256,19 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- 扫码 / 深链一键配对 ----------
 
+    /** Android 13+ 弹通知需运行时授权；低版本 manifest 声明即够。拒绝不影响其它功能。 */
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            == PackageManager.PERMISSION_GRANTED
+        ) return
+        try {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_POST_NOTIFICATIONS)
+        } catch (_: Exception) {
+            // 权限弹窗被系统限制时静默跳过，show_notification 会以 Fail 返回给上层。
+        }
+    }
+
     private fun onScanClicked() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
             != PackageManager.PERMISSION_GRANTED
@@ -284,6 +300,7 @@ class MainActivity : AppCompatActivity() {
         } else if (requestCode == REQ_CAMERA) {
             Toast.makeText(this, getString(R.string.pairing_scan_no_camera), Toast.LENGTH_SHORT).show()
         }
+        // REQ_POST_NOTIFICATIONS：允许/拒绝都不打断主流程；拒绝时 show_notification 会明确报错。
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {

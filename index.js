@@ -34,6 +34,7 @@ import { buildFromDemonstration } from './lib/demonstration-recorder.js'
 import { createPlanRunner } from './lib/plan-runner.js'
 import { PHONE_RISK_BY_CAP } from './lib/phone-plan-schema.js'
 import { createVisionService } from './lib/vision-service.js'
+import { createDshVisionBridge } from './lib/dsh-vision-bridge.js'
 import { checkPageAllowed } from './lib/blocklist-guard.js'
 import {
   PHONE_CONTROL_SCHEMA,
@@ -269,7 +270,7 @@ function registerPhoneControlAgentTool(ctx, phoneControlTool, log) {
   const PHONE_ACTIONS = [
     'tap', 'input_text', 'swipe', 'launch_app', 'back', 'home', 'recents', 'wait_ui',
     'get_ui_tree', 'screenshot', 'get_state', 'set_brightness', 'set_volume',
-    'make_call', 'send_sms', 'run_plan',
+    'make_call', 'send_sms', 'show_notification', 'run_plan',
   ]
   const outputSchema = {
     type: 'object',
@@ -288,7 +289,7 @@ function registerPhoneControlAgentTool(ctx, phoneControlTool, log) {
     const controlDefinition = defineTool({
       name: 'phone_control',
       description:
-        'Control the paired Android phone: tap, type text, swipe, launch an app, system back/home/recents, read the UI tree, screenshot, read state, set brightness/volume, open dialer or SMS composer. EVERY call requires an on-phone human approval — the user must tap "allow once" before anything executes. Do not claim an action succeeded unless status is ok.',
+        'Control the paired Android phone: tap, type text, swipe, launch an app, system back/home/recents, read the UI tree, screenshot, read state, set brightness/volume, open dialer or SMS composer, show a notification on the phone (action=show_notification with payload.title and payload.message). EVERY call requires an on-phone human approval — the user must tap "allow once" before anything executes. Do not claim an action succeeded unless status is ok.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -298,7 +299,7 @@ function registerPhoneControlAgentTool(ctx, phoneControlTool, log) {
             type: 'object',
             additionalProperties: true,
             description:
-              'Operation arguments. tap/input_text use selector {by,value,matchIndex?} or x/y; swipe uses fromX/fromY/toX/toY; launch_app uses package; run_plan uses plan {steps:[{cap,args}],on_failure?}.',
+              'Operation arguments. tap/input_text use selector {by,value,matchIndex?} or x/y; swipe uses fromX/fromY/toX/toY; launch_app uses package; show_notification uses title/message (notificationId/ongoing optional); run_plan uses plan {steps:[{cap,args}],on_failure?}.',
           },
           deviceId: { type: 'string' },
           sessionId: { type: 'string' },
@@ -516,9 +517,10 @@ function registerLearnTool(ctx, appMemory, phoneProfile, log) {
 }
 
 /**
- * 视觉兜底定位工具（D6，spec §3/§5）：把手机截图经 magpie 网关识图，
+ * 视觉兜底定位工具（D6，spec §3/§5）：把手机截图经当前 DSH 会话引用的视觉模型识图，
  * 换算成屏幕点击坐标。C2 敏感页面/包名禁止上传；只返回坐标不驱动手机；
- * 截图不落盘不进配方。与画像同款降级注册。
+ * 截图经 DSH attachments 落盘为不可变附件（用户已确认接受落盘换零外部依赖）。
+ * 与画像同款降级注册。
  */
 function registerVisionLocateTool(ctx, log) {
   let tools
@@ -531,13 +533,18 @@ function registerVisionLocateTool(ctx, log) {
     try { defineTool = nodeRequire('@deepseek-ai/dsh-tools').defineTool } catch { defineTool = null }
   }
   if (typeof defineTool !== 'function') return null
+
+  // llm / attachments / agentDefaultModel 是 DSH Service，必须经 ctx.inject 访问。
+  // 宿主模型桥接见 lib/dsh-vision-bridge.js（可独立单测覆盖不支持视觉等分支）。
+  const { callModel } = createDshVisionBridge(ctx)
+
   try {
-    const vision = createVisionService({ log })
+    const vision = createVisionService({ log, callModel })
     const render = (v) => v?.summary ?? JSON.stringify(v)
     const def = defineTool({
       name: 'vision_locate',
       description:
-        'Fallback visual grounding when the UI tree is insufficient (self-drawn/Canvas/no semantic nodes). Give a phone screenshot (base64 from phone_control screenshot), a target element description, pixel width/height and package name. Runs local image recognition via the magpie gateway and returns screen coordinates {x,y} plus bbox. Sensitive pages (WeChat/contacts/SMS/payment/password) are refused (C2). It NEVER taps by itself — use phone_control tap with the returned point, which still requires on-phone approval. Screenshots are never stored.',
+        'Fallback visual grounding when the UI tree is insufficient (self-drawn/Canvas/no semantic nodes). Give a phone screenshot (base64 from phone_control screenshot), a target element description, pixel width/height and package name. Image recognition uses the vision-capable model referenced by the current DSH session (no external gateway): if the selected model has no image modality it reports model-not-vision and asks to switch models. Returns screen coordinates {x,y} plus bbox. Sensitive pages (WeChat/contacts/SMS/payment/password) are refused (C2). It NEVER taps by itself — use phone_control tap with the returned point, which still requires on-phone approval. The screenshot is admitted through DSH attachments and stored as an immutable attachment.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -567,12 +574,15 @@ function registerVisionLocateTool(ctx, log) {
         },
         render,
       },
-      execute: async (a) => {
+      execute: async (a, exec) => {
         // C2：敏感包名/页面关键词禁止视觉上传
         const pageCheck = checkPageAllowed({ packageName: a?.packageName, pageText: a?.pageText })
         if (pageCheck.allowed === false) {
           return { ok: false, reason: 'c2-page-blocked', summary: `已拦截：${pageCheck.reason ?? 'c2-page-blocked'}` }
         }
+        // 当前会话选中的模型（跟随用户引用模型）；signal 用于协作式取消。
+        let selection = null
+        try { selection = exec?.agent?.model?.current?.() ?? null } catch { /* 无 agent 上下文 */ }
         const r = await vision.locateInScreenshot({
           image: a?.imageBase64,
           target: a?.target,
@@ -580,8 +590,15 @@ function registerVisionLocateTool(ctx, log) {
           height: a?.height,
           captureContext: a?.captureContext,
           currentContext: a?.currentContext,
+          selection,
+          signal: exec?.signal,
         })
-        if (!r.ok) return { ok: false, reason: r.reason, summary: `定位失败：${r.reason}` }
+        if (!r.ok) {
+          const hint = r.reason === 'model-not-vision'
+            ? `${r.reason}：${r.message ?? '请切换到支持视觉的模型'}`
+            : r.reason
+          return { ok: false, reason: r.reason, summary: `定位失败：${hint}` }
+        }
         return {
           ok: true, point: r.point, bbox: r.bbox, reason: r.reason,
           summary: `定位到 (${r.point.x},${r.point.y})，请用 phone_control tap 点击（仍需人工批准）`,
@@ -653,11 +670,18 @@ export function createPhoneControlTool({ bridge, controlPlane, planRunner, riskB
         timeoutMs: typeof input.timeoutMs === 'number' && input.timeoutMs > 0 ? input.timeoutMs : 15_000,
         issuedAt: Date.now(),
       }
-      const result = await controlPlane.execute(instruction.deviceId, instruction)
-      return {
-        status: result.status,
-        data: result.data,
-        error: result.error,
+      try {
+        const result = await controlPlane.execute(instruction.deviceId, instruction)
+        return {
+          status: result.status,
+          data: result.data,
+          error: result.error,
+        }
+      } catch (e) {
+        return {
+          status: 'error',
+          error: { code: 'execution_failed', message: e?.message ? String(e.message) : 'control plane execution failed' },
+        }
       }
     },
   }
@@ -848,7 +872,8 @@ export function apply(ctx, raw) {
   const disposeLearnTool = registerLearnTool(ctx, appMemory, phoneProfile, log)
   if (disposeLearnTool) ctx.effect(() => () => disposeLearnTool())
 
-  // 视觉兜底定位（D6）：UI 树不足时经 magpie 识图→屏幕坐标，C2 敏感页禁止上传，不直接驱动手机。
+  // 视觉兜底定位（D6）：UI 树不足时经当前 DSH 会话引用的视觉模型识图→屏幕坐标，
+  // C2 敏感页禁止上传，不直接驱动手机。
   const disposeVisionTool = registerVisionLocateTool(ctx, log)
   if (disposeVisionTool) ctx.effect(() => () => disposeVisionTool())
 

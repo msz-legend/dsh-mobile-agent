@@ -122,6 +122,7 @@ class AccessibilityInstructionExecutor(
                 "set_volume" -> executeSetVolume(frame.payload)
                 "make_call" -> executeMakeCall(frame.payload)
                 "send_sms" -> executeSendSms(frame.payload)
+                "show_notification" -> executeShowNotification(frame.payload)
                 "run_plan" -> executePlan(svc, frame.payload)
                 "record_start" -> {
                     DemonstrationRecorder.start()
@@ -349,6 +350,37 @@ class AccessibilityInstructionExecutor(
             ActionResult.Ok(mapOf("number" to number, "composerOpened" to true))
         } catch (e: Exception) {
             ActionResult.Fail("execution_error", e.message ?: "打开短信应用失败")
+        }
+    }
+
+    /**
+     * 手机端提醒：在通知栏弹一条独立通知（区别于保活常驻通知）。
+     * 独立于无障碍服务，仅需应用 Context；校验失败/系统拒绝均返回 Fail 给上层。
+     */
+    private fun executeShowNotification(payload: JSONObject): ActionResult {
+        val ctx = PowerManagerHolder.context ?: return ActionResult.Fail("permission_lost", "应用上下文不可用")
+        // stub 下 optString 可能返回 null，用 opt 拿原始对象交给纯函数归一化。
+        // PC schema 字段名是 notificationId，同时兼容 id 简写。
+        val rawId = payload.opt("notificationId") ?: payload.opt("id")
+        val parsed = NotificationHelper.parse(
+            payload.opt("title"),
+            payload.opt("message"),
+            rawId,
+            payload.opt("ongoing")
+        )
+        val spec = when (parsed) {
+            is NotificationHelper.ParseResult.Fail ->
+                return ActionResult.Fail(parsed.code, parsed.message)
+            is NotificationHelper.ParseResult.Ok -> parsed.spec
+        }
+        return try {
+            if (!NotificationHelper.show(ctx, spec)) {
+                ActionResult.Fail("notification_failed", "系统通知不可用，请检查通知权限是否被关闭")
+            } else {
+                ActionResult.Ok(mapOf("shown" to true, "id" to spec.id, "title" to spec.title))
+            }
+        } catch (e: Exception) {
+            ActionResult.Fail("execution_error", e.message ?: "发送提醒失败")
         }
     }
 

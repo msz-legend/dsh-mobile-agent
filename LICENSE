@@ -19,3 +19,33 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+附加条款 / Additional Terms（项目作者额外要求，非标准 MIT 文本的一部分）
+
+1. 任何引用、复制、修改、分发或基于本项目代码（全部或任何实质部分）的行为，
+   引用方必须在其项目仓库的 README（或等价的说明文件）中明确、显著地注明
+   「本项目引用 / 使用了 dsh-mobile-bridge 的代码」，并给出本项目地址
+   https://github.com/msz-legend/dsh-mobile-bridge 以及引用的范围。
+2. 若引用方未按第 1 条注明，项目作者有权要求引用方删除其仓库；引用方应在收到
+   通知后及时删除相关代码或仓库。
+
+1. Any use, copy, modification, distribution of, or derivation from this
+   project's code (in whole or in any substantial part) requires the
+   referencing party to clearly and prominently state in its own README (or
+   equivalent documentation) that it references/uses code from
+   dsh-mobile-bridge, together with the project URL
+   https://github.com/msz-legend/dsh-mobile-bridge and the scope of use.
+2. If the referencing party fails to comply with clause 1, the project author
+   may demand that the referencing party delete the repository; the
+   referencing party shall promptly delete the relevant code or repository
+   upon notice.
+
+说明：以上附加条款由项目作者额外施加，不属于标准 MIT 许可证文本。附加条款与
+标准 MIT「without restriction」的表述在法律解释上可能存在冲突，其可执行性
+取决于适用法域。对其有疑问时，请在使用前咨询法律专业人士。
+Note: these Additional Terms are imposed by the project author and are not part
+of the standard MIT License text. They may conflict with the "without
+restriction" wording of standard MIT, and their enforceability depends on the
+applicable jurisdiction. Consult a legal professional before use if in doubt.

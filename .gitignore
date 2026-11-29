@@ -55,3 +55,17 @@ docs/screenshots/promo-v06/
 /android/local.properties
 /android/.idea/
 /android/*.iml
+
+# 发布清理：开发过程文档 / QA 归档 / 端到端探针（非运行所需，保留本地、不入库）
+/.superpowers/
+/DEFECTS.md
+/e2e/
+/docs/qa/
+/docs/research/
+/docs/design/
+/docs/aegis/
+/docs/superpowers/
+/docs/product/
+/docs/samples/
+/docs/REGRESSION-CASES.md
+/docs/RELEASE-READINESS-REPORT.md
