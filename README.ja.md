@@ -1,15 +1,15 @@
 <div align="center">
 
-<img src="icon.svg" width="88" alt="DSH Mobile Agent logo" />
+<img src="logo.png" width="88" alt="DSH Mobile Agent logo" />
 
 # DSH Mobile Agent
 
 **AI Agent にあなたの Android スマホを操作させよう — 一度教えれば、あとは自分で。**
 
-<img alt="MIT License" src="https://img.shields.io/badge/license-MIT%20%2B%20attribution-green" />
-<img alt="Node >= 22" src="https://img.shields.io/badge/node-%E2%89%A522-blue" />
-<img alt="DSH >= 0.1.0" src="https://img.shields.io/badge/dsh-%E2%89%A50.1.0-blue" />
-<img alt="Android" src="https://img.shields.io/badge/Android-10%2B-3DDC84" />
+<img alt="MIT License" src="https://img.shields.io/badge/license-MIT-green" />
+<img alt="Node >= 22" src="https://img.shields.io/badge/node-v22-blue" />
+<img alt="DSH >= 0.1.0" src="https://img.shields.io/badge/dsh-v0.1.0-blue" />
+<img alt="Android" src="https://img.shields.io/badge/Android-10-blue" />
 
 [中文](./README.md) · [English](./README.en.md) · 日本語
 
