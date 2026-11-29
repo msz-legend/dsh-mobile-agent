@@ -1,0 +1,25 @@
+{
+  "note": "真机演示学习成果样本：HONOR KKG-AN00 / Android 10，用户示范在设置中把声音模式改为震动，经回放验证升级为 verified。来自 C:\\.dsh\\dsh-mobile-bridge\\app-memory\\recipes.json，仅作示例，运行时数据不入仓库。",
+  "recipe": {
+    "id": "recipe_mx1e5ytf",
+    "app": "com.android.settings",
+    "package": "com.android.settings",
+    "page": "",
+    "fingerprint": "fp-dijrg",
+    "intent": "把手机模式改为震动",
+    "steps": [
+      {
+        "cap": "tap",
+        "args": { "selector": { "by": "class", "value": "android.widget.LinearLayout" } }
+      },
+      {
+        "cap": "tap",
+        "args": { "selector": { "by": "resourceId", "value": "com.android.settings:id/sound_mode_click" } }
+      }
+    ],
+    "status": "verified",
+    "source": "demonstration",
+    "target": null,
+    "targetBinding": null
+  }
+}

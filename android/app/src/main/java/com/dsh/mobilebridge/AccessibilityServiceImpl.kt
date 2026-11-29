@@ -50,8 +50,9 @@ class AccessibilityServiceImpl : AccessibilityService() {
         val type = event.eventType
         if (type != android.view.accessibility.AccessibilityEvent.TYPE_VIEW_CLICKED &&
             type != android.view.accessibility.AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) return
+        var src: AccessibilityNodeInfo? = null
         try {
-            val src = event.source as? AccessibilityNodeInfo
+            src = event.source as? AccessibilityNodeInfo
             val rid = src?.viewIdResourceName
             val cls = src?.className?.toString()
             val pkg = event.packageName?.toString()
@@ -68,6 +69,9 @@ class AccessibilityServiceImpl : AccessibilityService() {
             DemonstrationRecorder.onEvent(RecordedEvent(mappedType, cls, rid, text, pkg))
         } catch (_: Exception) {
             // 节点已回收等竞态：跳过该事件，不中断录制。
+        } finally {
+            // 关键：无障碍事件节点必须回收，否则 Binder 引用表累积 → 进程 D 状态死锁。
+            src?.recycle()
         }
     }
 
@@ -231,30 +235,57 @@ class AccessibilityServiceImpl : AccessibilityService() {
         return ActionResult.Ok(mapOf("matched" to false, "elapsedMs" to (System.currentTimeMillis() - start)))
     }
 
+    /** UI 树序列化节点预算：防止深层页面节点数指数爆炸导致主线程 Binder 阻塞/进程 D 状态死锁。 */
+    private class NodeBudget(val limit: Int) {
+        var count = 0
+        var exhausted = false
+    }
+
     fun getUiTree(maxDepth: Int, compact: Boolean): ActionResult {
         val root = rootInActiveWindow
             ?: return ActionResult.Fail("permission_lost", "No active window; accessibility may be restricted")
-        return ActionResult.Ok(mapOf("tree" to serializeNode(root, 0, maxDepth.coerceIn(1, 50), compact)))
+        // 硬上限：默认 400 节点，深度上限收紧到 12（原 50），避免递归爆炸。
+        val budget = NodeBudget(400)
+        val tree = serializeNode(root, 0, maxDepth.coerceIn(1, 12), compact, budget)
+        return ActionResult.Ok(mapOf(
+            "tree" to tree,
+            "truncated" to budget.exhausted,
+            "nodeCount" to budget.count
+        ))
     }
 
-    private fun serializeNode(node: AccessibilityNodeInfo, depth: Int, maxDepth: Int, compact: Boolean): JSONObject {
+    private fun serializeNode(
+        node: AccessibilityNodeInfo,
+        depth: Int,
+        maxDepth: Int,
+        compact: Boolean,
+        budget: NodeBudget
+    ): JSONObject {
+        budget.count++
+        if (budget.count > budget.limit) {
+            budget.exhausted = true
+            return JSONObject().apply { put("class", "#truncated"); put("text", "…") }
+        }
         val json = JSONObject().apply {
             put("class", node.className?.toString() ?: "")
-            put("text", node.text?.toString() ?: "")
-            put("resourceId", node.viewIdResourceName ?: "")
-            put("description", node.contentDescription?.toString() ?: "")
-            put("package", node.packageName?.toString() ?: "")
+            val txt = node.text?.toString() ?: ""
+            val desc = node.contentDescription?.toString() ?: ""
+            if (!compact || txt.isNotEmpty()) put("text", txt)
+            val rid = node.viewIdResourceName ?: ""
+            if (!compact || rid.isNotEmpty()) put("resourceId", rid)
+            if (!compact || desc.isNotEmpty()) put("description", desc)
+            if (!compact) put("package", node.packageName?.toString() ?: "")
             put("clickable", node.isClickable)
-            put("enabled", node.isEnabled)
             val rect = Rect()
             node.getBoundsInScreen(rect)
             put("bounds", JSONArray(listOf(rect.left, rect.top, rect.right, rect.bottom)))
         }
-        if (depth < maxDepth) {
+        if (depth < maxDepth && !budget.exhausted) {
             val children = JSONArray()
             for (i in 0 until node.childCount) {
+                if (budget.exhausted) break
                 val child = node.getChild(i) ?: continue
-                children.put(serializeNode(child, depth + 1, maxDepth, compact))
+                children.put(serializeNode(child, depth + 1, maxDepth, compact, budget))
             }
             if (children.length() > 0) json.put("children", children)
         }
