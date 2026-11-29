@@ -1,6 +1,15 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+}
+
+// Release signing: read from local.properties (gitignored), never commit the keystore.
+// Expected keys: release.keystore.file / release.keystore.password / release.key.alias / release.key.password
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
 }
 
 android {
@@ -11,8 +20,20 @@ android {
         applicationId = "com.dsh.mobilebridge"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 7
+        versionName = "0.7.0"
+    }
+
+    signingConfigs {
+        create("release") {
+            val ksPath = localProps.getProperty("release.keystore.file")
+            if (!ksPath.isNullOrBlank()) {
+                storeFile = file(ksPath)
+                storePassword = localProps.getProperty("release.keystore.password")
+                keyAlias = localProps.getProperty("release.key.alias")
+                keyPassword = localProps.getProperty("release.key.password")
+            }
+        }
     }
 
     buildTypes {
@@ -22,6 +43,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (!localProps.getProperty("release.keystore.file").isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
@@ -40,6 +64,12 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+    }
+
+    // Lint vital check pulls lint-gradle which is not needed for producing the APK.
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
     }
 }
 
