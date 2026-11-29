@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.util.Log
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
@@ -19,6 +20,8 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.dsh.mobilebridge.control.WebSocketManager
+import com.dsh.mobilebridge.control.ChannelStore
+import com.dsh.mobilebridge.control.Channel
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.zxing.integration.android.IntentIntegrator
@@ -448,6 +451,70 @@ class MainActivity : AppCompatActivity() {
         connectNow()
     }
 
+    /**
+     * 切换连接通道（手动 / 自动容灾共用）：更新生效 base → 断开旧 WS → 重建连接。
+     * base 必须在缓存的通道白名单内（防 PC/深链把手机指到任意地址）。
+     */
+    private fun switchToChannel(rawBase: String, label: String = ""): Boolean {
+        val channels = ChannelStore.parse(authStore.channelsJson)
+        val base = ChannelStore.normalize(rawBase) ?: return false
+        // 白名单为空时（首次尚未拉取到列表）允许当前 base 与深链 base 的规范化地址，
+        // 但不允许任意第三方地址；有列表时严格按列表校验。
+        val allowed = if (channels.isEmpty()) {
+            base == ChannelStore.normalize(authStore.publicBase)
+        } else {
+            ChannelStore.isAllowed(channels, base)
+        }
+        if (!allowed) {
+            Toast.makeText(this, R.string.channel_switch_rejected, Toast.LENGTH_SHORT).show()
+            return false
+        }
+        authStore.publicBase = base
+        authStore.lastFailoverBase = null
+        Toast.makeText(this, getString(R.string.channel_switch_ok, label.ifEmpty { base }), Toast.LENGTH_SHORT).show()
+        connectNow()
+        return true
+    }
+
+    /** 连续失败后的自动容灾：轮换到下一个候选通道；成功切换返回 true 让旧连接停止重连。 */
+    private fun failoverToNextChannel(): Boolean {
+        val channels = ChannelStore.parse(authStore.channelsJson)
+        if (channels.size < 2) return false
+        val next = ChannelStore.nextFailover(channels, authStore.publicBase, authStore.lastFailoverBase) ?: return false
+        val base = ChannelStore.normalize(next.base) ?: return false
+        authStore.publicBase = base
+        authStore.lastFailoverBase = ChannelStore.normalize(next.base)
+        Log.i("MainActivity", "auto-failover -> ${next.label} ($base)")
+        connectNow()
+        return true
+    }
+
+    /** 连接成功后拉取候选通道列表并持久化，供手动切换/容灾使用。 */
+    private fun refreshChannels() {
+        val base = authStoreSafeBase() ?: return
+        val token = authStore.deviceToken ?: return
+        scope.launch(Dispatchers.IO) {
+            try {
+                val url = base.trimEnd('/') + "/plugins/dsh-mobile-bridge/channels.json"
+                val req = Request.Builder()
+                    .url(url)
+                    .header("Cookie", "$DEVICE_COOKIE=$token")
+                    .header("User-Agent", "dsh-mobile-bridge-android")
+                    .get()
+                    .build()
+                OkHttpClient().newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use
+                    val body = resp.body?.string().orEmpty()
+                    val arr = org.json.JSONObject(body).optJSONArray("channels") ?: return@use
+                    val parsed = ChannelStore.parse(arr.toString())
+                    if (parsed.isNotEmpty()) authStore.channelsJson = ChannelStore.serialize(parsed)
+                }
+            } catch (_: Exception) {
+                // best-effort：拉取失败不影响控制通道。
+            }
+        }
+    }
+
     private fun connectNow() {
         // 避免重复建连
         wsManager?.disconnect()
@@ -460,7 +527,12 @@ class MainActivity : AppCompatActivity() {
             deviceToken = token,
             executor = executor!!,
             pending = pending,
-            onStatusChange = { status -> updateStatus(status) },
+            onStatusChange = { status ->
+                updateStatus(status)
+                if (status == WebSocketManager.ConnectionStatus.CONNECTED) refreshChannels()
+            },
+            onSwitchChannel = { base, label -> runOnUiThread { switchToChannel(base, label) } },
+            onFailover = { failoverToNextChannel() },
             profileProvider = {
                 runCatching {
                     val p = com.dsh.mobilebridge.capabilities.ProfilePersistence.load(this)

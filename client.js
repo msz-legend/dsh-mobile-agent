@@ -108,6 +108,14 @@ window.__ModuleLoader__.load({
       groupFeature: ZH ? '插件功能' : 'Features',
       groupNetwork: ZH ? '网络与推送' : 'Network & Push',
       groupLearn: ZH ? '应用自动学习' : 'App learning',
+      groupChannels: ZH ? '连接通道（手机切换）' : 'Connection channels (phone switch)',
+      channelsHint: ZH
+        ? '手机默认走主通道；断线会自动轮换到下一个可用通道。这里可查看候选通道，或手动指定手机切到某一条。'
+        : 'The phone uses the primary channel by default and auto-fails over. Review candidates or manually switch the phone to one.',
+      channelsNone: ZH ? '未检测到候选通道，请先配置公网隧道或 Tailscale。' : 'No candidate channels — configure a tunnel or Tailscale first.',
+      channelsSwitch: ZH ? '切到这条' : 'Switch',
+      channelsSwitched: ZH ? '已通知手机切换（{n} 台在线）' : 'Switch sent to phone ({n} online)',
+      channelsRefresh: ZH ? '刷新通道' : 'Refresh channels',
       learnTitle: ZH ? '教 AI 学会操作手机应用' : 'Teach AI to operate phone apps',
       learnHint: ZH
         ? '在对话里说「教我在某应用里做某件事」，AI 会引导你录制一次操作示范，之后遇到同类任务就能自动复用。学习过程全程可见，每一步都要审批。'
@@ -2329,6 +2337,67 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
             )
           : null,
         h('div', { className: 'dmb-muted' }, T.learnSafety),
+        note ? h('div', { className: 'dmb-muted' }, note) : null,
+      )
+    }
+
+    /** 双通道手动切换卡片：列出候选通道，点「切到这条」向在线手机下发 switch_channel。 */
+    function ChannelCard() {
+      const [channels, setChannels] = react.useState(undefined)
+      const [note, setNote] = react.useState(undefined)
+      const [busy, setBusy] = react.useState(false)
+      const load = () => {
+        fetch(BASE + '/channels.json', { credentials: 'same-origin' })
+          .then((r) => (r.ok ? r.json() : undefined))
+          .then((j) => setChannels(Array.isArray(j?.channels) ? j.channels : []))
+          .catch(() => setChannels([]))
+      }
+      react.useEffect(() => {
+        load()
+      }, [])
+      const switchTo = (c) => {
+        if (busy) return
+        setBusy(true)
+        fetch(BASE + '/channel/switch', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ base: c.base }),
+        })
+          .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+          .then((j) => setNote(T.channelsSwitched.replace('{n}', String(j.sent ?? 0))))
+          .catch(() => setNote(T.channelSaveFail.replace('{err}', 'HTTP')))
+          .finally(() => setBusy(false))
+      }
+      return h(
+        'div',
+        { className: 'dmb-learn' },
+        h('div', { className: 'dmb-muted' }, T.channelsHint),
+        h(
+          'div',
+          { className: 'dmb-learn-head' },
+          h('button', { type: 'button', className: 'dmb-btn', onClick: load, disabled: busy }, T.channelsRefresh),
+        ),
+        channels !== undefined && channels.length === 0 ? h('div', { className: 'dmb-muted' }, T.channelsNone) : null,
+        channels !== undefined && channels.length > 0
+          ? h(
+              'div',
+              { className: 'dmb-learn-list' },
+              channels.map((c) =>
+                h(
+                  'div',
+                  { className: 'dmb-learn-row', key: c.id },
+                  h('span', { className: 'dmb-learn-app' }, c.label || c.id),
+                  h('span', { className: 'dmb-muted' }, c.base),
+                  h(
+                    'button',
+                    { type: 'button', className: 'dmb-btn', disabled: busy, onClick: () => switchTo(c) },
+                    T.channelsSwitch,
+                  ),
+                ),
+              ),
+            )
+          : null,
         note ? h('div', { className: 'dmb-muted' }, note) : null,
       )
     }

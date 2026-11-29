@@ -37,7 +37,14 @@ class WebSocketManager(
     private val pending: PendingInstructionStore,
     private val onStatusChange: (ConnectionStatus) -> Unit = {},
     /** 画像上报（任务 5/8）：连接建立时把设备能力画像发给 PC 只读缓存。 */
-    private val profileProvider: (() -> String?)? = null
+    private val profileProvider: (() -> String?)? = null,
+    /** PC 下发 switch_channel 帧：交给宿主切到新 base（白名单校验由宿主做）。 */
+    private val onSwitchChannel: ((base: String, label: String) -> Unit)? = null,
+    /**
+     * 连续重连失败达阈值（FAILOVER_AFTER_FAILURES）后请求容灾轮换。
+     * 宿主返回 true 表示已切到另一通道并重建了 manager（本连接的后续重连应停止）。
+     */
+    private val onFailover: (() -> Boolean)? = null,
 ) {
     enum class ConnectionStatus { CONNECTING, CONNECTED, DISCONNECTED, RECONNECTING }
 
@@ -50,6 +57,8 @@ class WebSocketManager(
 
     private var webSocket: WebSocket? = null
     private var reconnectAttempt = 0
+    /** 跨重连周期的连续失败计数（onOpen 清零）；用于触发通道自动容灾。 */
+    private var consecutiveFailures = 0
     @Volatile private var intentionalDisconnect = false
     @Volatile private var appPingMisses = 0
 
@@ -133,6 +142,7 @@ class WebSocketManager(
             override fun onOpen(ws: WebSocket, response: Response) {
                 if (gen != generation || intentionalDisconnect) { ws.cancel(); return }
                 reconnectAttempt = 0
+                consecutiveFailures = 0
                 appPingMisses = 0
                 currentStatus = ConnectionStatus.CONNECTED
                 Log.i(TAG, "WebSocket connected: $wsUrl")
@@ -188,6 +198,11 @@ class WebSocketManager(
             is FrameCodec.ParsedFrame.Event -> {
                 // Security: events are phone -> PC only. Never process server-sent events.
                 Log.w(TAG, "Ignored event frame from server")
+            }
+            is FrameCodec.ParsedFrame.SwitchChannel -> {
+                // PC 主动要求切换通道；base 白名单校验由宿主（持有通道列表）完成。
+                Log.i(TAG, "switch_channel requested: ${parsed.base}")
+                onSwitchChannel?.invoke(parsed.base, parsed.label)
             }
             is FrameCodec.ParsedFrame.Unknown -> Log.w(TAG, "Unknown frame type received")
         }
@@ -286,6 +301,18 @@ class WebSocketManager(
             currentStatus = ConnectionStatus.RECONNECTING
             reconnectJob = scope.launch {
                 try {
+                    consecutiveFailures++
+                    // 连续失败达阈值：请求宿主轮换到另一条通道。宿主切通道会重建
+                    // WebSocketManager（旧的被 disconnect），故这里应停止本连接重连。
+                    if (consecutiveFailures >= FAILOVER_AFTER_FAILURES) {
+                        val switched = onFailover?.invoke() == true
+                        if (switched) {
+                            Log.i(TAG, "failover to another channel; stop reconnecting this one")
+                            return@launch
+                        }
+                        // 无可用候选：不要无限加速重试，把计数钳制在阈值避免每次都回调。
+                        consecutiveFailures = FAILOVER_AFTER_FAILURES - 1
+                    }
                     val delayMs = min(1000L * (1L shl min(reconnectAttempt, 5)), 30_000L)
                     val jitter = Random.nextLong(0, 200)
                     delay(delayMs + jitter)
@@ -310,5 +337,7 @@ class WebSocketManager(
 
     companion object {
         private const val TAG = "WebSocketManager"
+        /** 连续重连失败多少次后触发通道容灾（每次间隔 1s→2s→4s...，约 7-15s）。 */
+        private const val FAILOVER_AFTER_FAILURES = 3
     }
 }

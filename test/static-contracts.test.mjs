@@ -331,4 +331,25 @@ const client = read('../client.js')
   pass('C21 app-learning entry card in settings panel via read-only loopback routes')
 }
 
+// 附加 C22：双通道 —— PC /channels.json + /channel/switch（白名单），手机切换帧 + 容灾。
+{
+  const routes = read('../lib/routes.js')
+  const cp = read('../lib/control-plane.js')
+  const kt = read('../android/app/src/main/java/com/dsh/mobilebridge/control/FrameCodec.kt')
+  const wm = read('../android/app/src/main/java/com/dsh/mobilebridge/control/WebSocketManager.kt')
+  const ma = read('../android/app/src/main/java/com/dsh/mobilebridge/MainActivity.kt')
+  assert.match(routes, /route === '\/channels\.json'/)
+  assert.match(routes, /route === '\/channel\/switch'/)
+  assert.match(routes, /isAllowedChannel\(/)
+  assert.match(cp, /const switchChannel = \(base, label/)
+  assert.match(cp, /type: 'switch_channel'/)
+  assert.match(kt, /"switch_channel" -> ParsedFrame\.SwitchChannel/)
+  assert.match(wm, /FAILOVER_AFTER_FAILURES/)
+  assert.match(wm, /onFailover/)
+  assert.match(ma, /switchToChannel\(/)
+  assert.match(ma, /failoverToNextChannel\(/)
+  assert.match(ma, /refreshChannels\(/)
+  pass('C22 dual-channel: PC whitelist routes + phone switch frame + auto-failover')
+}
+
 console.log(`\n${passed} checks passed`)

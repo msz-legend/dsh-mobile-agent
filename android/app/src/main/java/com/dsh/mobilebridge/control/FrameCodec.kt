@@ -62,6 +62,10 @@ object FrameCodec {
             ))
             "ping" -> ParsedFrame.Ping
             "pong" -> ParsedFrame.Pong
+            "switch_channel" -> ParsedFrame.SwitchChannel(
+                base = json.optString("base", ""),
+                label = json.optString("label", ""),
+            )
             "event" -> ParsedFrame.Event(EventFrame(
                 event = json.optString("event", ""),
                 payload = json.optJSONObject("payload")?.toMap() ?: emptyMap()
@@ -131,6 +135,8 @@ object FrameCodec {
     sealed class ParsedFrame {
         data class Instruction(val frame: InstructionFrame) : ParsedFrame()
         data class Event(val frame: EventFrame) : ParsedFrame()
+        /** PC 指令：手机切换到指定通道 base（白名单校验在 WebSocketManager 侧）。 */
+        data class SwitchChannel(val base: String, val label: String) : ParsedFrame()
         object Ping : ParsedFrame()
         object Pong : ParsedFrame()
         object Unknown : ParsedFrame()

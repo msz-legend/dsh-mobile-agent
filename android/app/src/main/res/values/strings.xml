@@ -91,4 +91,6 @@
     <string name="profile_capture_granted">截图权限已开启</string>
     <string name="profile_capture_denied">未授权截图，功能不可用</string>
     <string name="profile_capture_failed">无法发起授权：%1$s</string>
+    <string name="channel_switch_ok">已切换到：%1$s</string>
+    <string name="channel_switch_rejected">该通道不在允许列表中，已拒绝切换</string>
 </resources>
