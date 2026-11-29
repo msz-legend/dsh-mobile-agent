@@ -107,6 +107,26 @@ window.__ModuleLoader__.load({
       groupBasic: ZH ? '基础信息' : 'Basic',
       groupFeature: ZH ? '插件功能' : 'Features',
       groupNetwork: ZH ? '网络与推送' : 'Network & Push',
+      groupLearn: ZH ? '应用自动学习' : 'App learning',
+      learnTitle: ZH ? '教 AI 学会操作手机应用' : 'Teach AI to operate phone apps',
+      learnHint: ZH
+        ? '在对话里说「教我在某应用里做某件事」，AI 会引导你录制一次操作示范，之后遇到同类任务就能自动复用。学习过程全程可见，每一步都要审批。'
+        : 'Say "teach me to do X in app Y" in chat. The AI guides you through one demonstration and reuses it later. Every step stays visible and approval-gated.',
+      learnRecipes: ZH ? '已学会的操作' : 'Learned recipes',
+      learnEmpty: ZH ? '还没有学会任何操作。' : 'No recipes learned yet.',
+      learnExport: ZH ? '导出配方' : 'Export recipes',
+      learnRemove: ZH ? '删除' : 'Remove',
+      learnRemoveAll: ZH ? '清空全部' : 'Clear all',
+      learnSafety: ZH
+        ? '支付、密码、验证码、删除数据等敏感操作不会被学习或自动执行；配方只存在这台电脑上，不上传。'
+        : 'Payments, passwords, OTPs and destructive actions are never learned or auto-run. Recipes stay on this machine only.',
+      learnStatusVerified: ZH ? '已验证' : 'verified',
+      learnStatusUncertain: ZH ? '待验证' : 'uncertain',
+      learnStatusFailed: ZH ? '失败' : 'failed',
+      learnStatusUnknown: ZH ? '未知' : 'unknown',
+      learnSteps: ZH ? '步' : 'steps',
+      learnConfirmClear: ZH ? '确认清空全部已学会的操作？此操作不可撤销。' : 'Clear all learned recipes? This cannot be undone.',
+      learnNote: ZH ? '导出失败或列表为空时，请确认桌面插件已加载最新版本。' : 'If export fails or the list is empty, make sure the desktop plugin loaded the latest version.',
       refresh: ZH ? '刷新' : 'Refresh',
       tunnel: ZH ? '公网隧道' : 'Tunnel',
       tunnelStarting: ZH ? '启动中…' : 'starting…',
@@ -396,6 +416,15 @@ window.__ModuleLoader__.load({
 .dmb-group{border:1px solid rgba(127,127,127,.2);border-radius:12px;background:rgba(127,127,127,.03);margin-bottom:16px;overflow:hidden}
 .dmb-group-title{font-weight:600;font-size:13px;padding:10px 14px;border-bottom:1px solid rgba(127,127,127,.12);color:var(--dsw-alias-label-primary,#111)}
 .dmb-group-body{padding:12px 14px}
+
+/* 应用自动学习（方案 A）：配方列表紧凑排版，避免按钮在设置抽屉里被拉成整行 */
+.dmb-learn-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:10px 0 8px;font-size:12px}
+.dmb-learn-head .dmb-btn{width:auto;max-width:none;margin:0;min-height:30px;padding:5px 10px;font-size:12px}
+.dmb-learn-list{margin:8px 0;display:flex;flex-direction:column;gap:6px}
+.dmb-learn-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border:1px solid rgba(127,127,127,.18);border-radius:8px;font-size:12px}
+.dmb-learn-row .dmb-btn{width:auto;max-width:none;margin:0;min-height:28px;padding:4px 8px;font-size:12px}
+.dmb-learn-app{font-weight:600}
+.dmb-learn-status{color:var(--dsw-alias-label-tertiary,#666);font-size:11px}
 
 /* 窄屏设置抽屉：改成「列表 → 详情」两级导航（逻辑见 installSettingsNav）。
    宿主的设置抽屉是「左导航 + 右内容」双栏固定布局，360dp 下导航吃掉大半宽度、
@@ -2190,6 +2219,120 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       )
     }
 
+    /**
+     * 应用自动学习（方案 A）：桌面设置面板里的查看/管理入口。
+     * 真正的「录制示范」在对话里通过 phone_learn 工具引导完成（后端已完整）；
+     * 这里只做三件事：展示已沉淀配方、导出、删除。只读 loopback 路由，不新增鉴权面。
+     */
+    function AppLearningCard() {
+      const [recipes, setRecipes] = react.useState(undefined)
+      const [busy, setBusy] = react.useState(false)
+      const [note, setNote] = react.useState(undefined)
+      const load = () => {
+        fetch(BASE + '/app-memory.json', { credentials: 'same-origin' })
+          .then((r) => (r.ok ? r.json() : undefined))
+          .then((j) => setRecipes(Array.isArray(j?.recipes) ? j.recipes : []))
+          .catch(() => setRecipes([]))
+      }
+      react.useEffect(() => {
+        load()
+      }, [])
+      const statusLabel = (s) =>
+        s === 'verified'
+          ? T.learnStatusVerified
+          : s === 'uncertain'
+            ? T.learnStatusUncertain
+            : s === 'failed'
+              ? T.learnStatusFailed
+              : T.learnStatusUnknown
+      const exportAll = () => {
+        if (busy) return
+        setBusy(true)
+        fetch(BASE + '/app-memory/export', { credentials: 'same-origin' })
+          .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
+          .then((text) => {
+            const blob = new Blob([text], { type: 'application/json' })
+            const url = URL.createObjectURL(blob)
+            const a = document.createElement('a')
+            a.href = url
+            a.download = 'dsh-app-memory-' + Date.now() + '.json'
+            document.body.appendChild(a)
+            a.click()
+            document.body.removeChild(a)
+            URL.revokeObjectURL(url)
+          })
+          .catch(() => setNote(T.learnNote))
+          .finally(() => setBusy(false))
+      }
+      const remove = (id) => {
+        if (busy) return
+        setBusy(true)
+        fetch(BASE + '/app-memory/remove', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ id }),
+        })
+          .then((r) => (r.ok ? load() : setNote(T.learnNote)))
+          .catch(() => setNote(T.learnNote))
+          .finally(() => setBusy(false))
+      }
+      const clearAll = () => {
+        if (busy || window.confirm(T.learnConfirmClear) !== true) return
+        setBusy(true)
+        fetch(BASE + '/app-memory/remove', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ id: '*' }),
+        })
+          .then((r) => (r.ok ? load() : setNote(T.learnNote)))
+          .catch(() => setNote(T.learnNote))
+          .finally(() => setBusy(false))
+      }
+      return h(
+        'div',
+        { className: 'dmb-learn' },
+        h('div', { className: 'dmb-devices-title' }, T.learnTitle),
+        h('div', { className: 'dmb-muted' }, T.learnHint),
+        h(
+          'div',
+          { className: 'dmb-learn-head' },
+          h('span', null, `${T.learnRecipes}：${recipes === undefined ? '—' : recipes.length}`),
+          h(
+            'span',
+            null,
+            h('button', { type: 'button', className: 'dmb-btn', onClick: exportAll, disabled: busy }, T.learnExport),
+            ' ',
+            h('button', { type: 'button', className: 'dmb-btn danger', onClick: clearAll, disabled: busy }, T.learnRemoveAll),
+          ),
+        ),
+        recipes !== undefined && recipes.length === 0 ? h('div', { className: 'dmb-muted' }, T.learnEmpty) : null,
+        recipes !== undefined && recipes.length > 0
+          ? h(
+              'div',
+              { className: 'dmb-learn-list' },
+              recipes.map((r) =>
+                h(
+                  'div',
+                  { className: 'dmb-learn-row', key: r.id },
+                  h('span', { className: 'dmb-learn-app' }, r.app || r.package || '—'),
+                  h('span', { className: 'dmb-muted' }, `${r.intent || r.page || ''} · ${(r.steps || []).length}${T.learnSteps}`),
+                  h('span', { className: 'dmb-learn-status' }, statusLabel(r.status)),
+                  h(
+                    'button',
+                    { type: 'button', className: 'dmb-btn danger', disabled: busy, onClick: () => remove(r.id) },
+                    T.learnRemove,
+                  ),
+                ),
+              ),
+            )
+          : null,
+        h('div', { className: 'dmb-muted' }, T.learnSafety),
+        note ? h('div', { className: 'dmb-muted' }, note) : null,
+      )
+    }
+
     function SettingsPanel() {
       ensureStyle()
       const data = useOverview()
@@ -2255,6 +2398,16 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
                   h(DeviceManager, null),
                   h(RulesCard, null),
                   h(SakuraCard, null),
+                ),
+              ),
+              h(
+                'div',
+                { className: 'dmb-group' },
+                h('div', { className: 'dmb-group-title' }, T.groupLearn),
+                h(
+                  'div',
+                  { className: 'dmb-group-body' },
+                  h(AppLearningCard, null),
                 ),
               ),
               h(

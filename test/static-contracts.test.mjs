@@ -317,4 +317,18 @@ const client = read('../client.js')
   pass('C19 phone-mode prompt decoupled from tool registration + strengthened hard-rule wording')
 }
 
+// 附加 C21：学习入口方案 A —— PC 设置面板「应用自动学习」卡片，走只读 loopback 路由。
+{
+  const client = read('../client.js')
+  assert.match(client, /function AppLearningCard\(\)/)
+  assert.match(client, /T\.groupLearn/)
+  assert.match(client, /h\(AppLearningCard, null\)/)
+  assert.match(client, /\/app-memory\.json/)
+  assert.match(client, /\/app-memory\/export/)
+  assert.match(client, /\/app-memory\/remove/)
+  assert.match(client, /learnRecipes:/)
+  assert.match(client, /learnSafety:/)
+  pass('C21 app-learning entry card in settings panel via read-only loopback routes')
+}
+
 console.log(`\n${passed} checks passed`)
