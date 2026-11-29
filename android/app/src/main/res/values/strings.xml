@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DSH Mobile Bridge</string>
+    
+    <!-- Accessibility Service -->
+    <string name="accessibility_service_description">DSH Mobile Bridge 需要此权限来读取屏幕内容并模拟点击操作，以便在您的确认下远程控制此设备。\n\n功能说明：\n• 读取当前屏幕的界面元素\n• 模拟点击、滑动和文本输入\n• 截取屏幕截图\n• 启动应用和执行系统导航\n\n安全说明：\n• 操作执行前会在电脑上弹出确认卡，由您手动批准或拒绝\n• 若确认卡超时未处理，低风险操作会自动放行（高风险操作始终拦截，不会自动执行）\n• 支付、删除等敏感操作会被强制拦截\n• 您的数据不会被发送到服务器</string>
+    
+    <!-- Accessibility Banner -->
+    <string name="accessibility_banner_title">让小助手帮你自动点击</string>
+    <string name="accessibility_banner_description">开启后，小助手才能帮你自动操作手机上的按钮和输入。只需设置一次。</string>
+    <string name="accessibility_banner_open">一键开启</string>
+    <string name="accessibility_banner_later">暂不开启</string>
+    
+    <!-- Pairing Modal -->
+    <string name="pairing_modal_title">尚未连接电脑</string>
+    <string name="pairing_modal_message">请扫描电脑上「一键配对」生成的二维码完成连接。</string>
+    <string name="pairing_modal_scan_qr">扫码配对</string>
+    <string name="pairing_modal_cancel">不再提醒</string>
+    
+    <!-- Empty state (unpaired) -->
+    <string name="empty_state_title">还没有连接电脑</string>
+    <string name="empty_state_desc">连接后，你就能用这台手机远程操控电脑、让 AI 帮你自动完成任务。</string>
+    <string name="empty_state_scan">扫描电脑上的二维码</string>
+    
+    <!-- Consent Page -->
+    <string name="consent_title">使用须知</string>
+    <string name="consent_description">DSH Mobile Bridge 是一款远程设备控制应用，在您的确认下执行操作。\n\n本应用需要使用无障碍服务来：\n\n1. 读取屏幕内容\n   - 识别界面元素（按钮、输入框等）\n   - 帮助定位要操作的目标\n\n2. 模拟用户操作\n   - 点击按钮和链接\n   - 输入文本\n   - 滑动屏幕\n   - 启动应用\n   - 执行返回、主页等系统操作\n\n3. 截取屏幕截图\n   - 用于远程查看设备屏幕状态\n\n重要安全说明：\n• 操作执行前会在电脑上弹出确认卡，由您手动批准或拒绝\n• 确认卡超时未处理时，低风险操作会自动放行；高风险操作始终拦截，不会自动执行\n• 敏感操作（如支付、删除）会被强制拦截\n• 本应用不会读取或传输您的个人数据</string>
+    <string name="consent_agree">我已阅读并理解上述说明</string>
+    <string name="consent_continue">继续</string>
+    
+    <!-- Setup Guide Page -->
+    <string name="setup_title">开启无障碍服务</string>
+    <string name="setup_step1_title">步骤 1：允许受限设置（Android 13+）</string>
+    <string name="setup_step1_desc">由于您的 Android 版本需要此设置，请按以下路径操作：\n\n设置 → 应用 → DSH Mobile Bridge → 更多（三点菜单）→ 允许受限设置\n\n开启「获取应用操作」权限。</string>
+    <string name="setup_step2_title">步骤 2：开启无障碍服务</string>
+    <string name="setup_step2_desc">返回上一级菜单，点击「无障碍」→ 「已安装的应用」→ 找到「DSH Mobile Bridge」→ 开启服务。\n\n开启后，您可以在通知栏看到无障碍服务正在运行。</string>
+    <string name="setup_battery_optimization_title">步骤 3：电池优化（推荐）</string>
+    <string name="setup_battery_optimization_desc">为确保连接稳定，建议禁用电池优化：\n\n设置 → 应用 → DSH Mobile Bridge → 电池 → 设为「无限制」\n\n部分设备还需在「自启动管理」中开启自启动权限。</string>
+    <string name="setup_open_accessibility">前往无障碍设置</string>
+    <string name="setup_skip">稍后设置</string>
+    
+    <!-- Connection Status -->
+    <string name="status_connected">已连接</string>
+    <string name="status_disconnected">未连接</string>
+    <string name="status_connecting">正在连接…</string>
+    <string name="status_reconnecting">正在重新连接…</string>
+    <string name="accessibility_disabled">无障碍服务已关闭</string>
+    <string name="accessibility_enabled">无障碍服务已开启</string>
+    
+    <!-- Pairing -->
+    <string name="pairing_title">配对设备</string>
+    <string name="pairing_url_hint">服务器地址，如 https://dshmobile.dpdns.org</string>
+    <string name="pairing_url_label">服务器地址</string>
+    <string name="pairing_scan_qr">扫码一键配对（推荐）</string>
+    <string name="pairing_link_code_hint">一次性连接码（6 位，电脑上生成）</string>
+    <string name="pairing_link_code_label">一次性连接码</string>
+    <string name="pairing_name_help">给这台设备起个名字，便于在电脑上识别</string>
+    <string name="pairing_scan_prompt">请将摄像头对准桌面显示的配对二维码</string>
+    <string name="pairing_scan_invalid">二维码内容无效，请扫描电脑上「一键配对」生成的二维码</string>
+    <string name="pairing_scan_legacy_url">这是旧版二维码，请在电脑上点「一键配对」重新生成二维码后扫描</string>
+    <string name="pairing_scan_no_camera">未检测到可用摄像头</string>
+    <string name="pairing_code_expired">连接码无效或已过期，请在桌面重新生成</string>
+    <string name="pairing_invalid_url">请输入有效的服务器地址</string>
+    <string name="pairing_success">配对成功</string>
+    <string name="pairing_failed">配对失败</string>
+    
+    <!-- Foreground Service Notification -->
+    <string name="notification_channel_name">控制服务</string>
+    <string name="notification_channel_desc">保持与远程服务器的连接</string>
+    <string name="notification_title">DSH Mobile Bridge 运行中</string>
+    <string name="notification_text">已连接到服务器，等待指令…</string>
+    <string name="notification_disconnected">未连接到服务器</string>
+    
+    <!-- Errors -->
+    <string name="error_connection_failed">连接失败，请检查服务器地址</string>
+    <string name="error_accessibility_required">需要开启无障碍服务才能使用此功能</string>
+    <string name="error_screenshot_failed">截图失败，设备可能不支持此功能</string>
+    <string name="error_action_blocked">此操作被安全策略拦截</string>
+
+    <!-- Capability profile UI (Task 8) -->
+    <string name="profile_title">设备能力画像</string>
+    <string name="profile_loading">正在读取画像…</string>
+    <string name="profile_reprobe">重新学习</string>
+    <string name="profile_manual_hint">手动覆盖在重新学习后保留；点「重新学习」只刷新探测项。标注「手动设定」的项为你手动选择的值。</string>
+    <string name="profile_close">返回</string>
+    <string name="profile_entry">设备画像</string>
+
+    <!-- Path-D MediaProjection screenshot authorization (API 29) -->
+    <string name="profile_capture_auth">授权屏幕截图（本机系统较旧，需授权一次）</string>
+    <string name="profile_capture_native">本机系统支持原生截图，无需授权</string>
+    <string name="profile_capture_granted">截图权限已开启</string>
+    <string name="profile_capture_denied">未授权截图，功能不可用</string>
+    <string name="profile_capture_failed">无法发起授权：%1$s</string>
+</resources>

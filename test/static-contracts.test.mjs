@@ -137,4 +137,184 @@ const client = read('../client.js')
   pass('C10 visible-text buttons excluded from square icon marking')
 }
 
+// 附加：phone_control 审批卡不展示「始终允许」（点了必然 409 且会挂起），
+// 后端标记 noAlways，前端据此隐藏按钮/记住文案，并把强构造的 always 降级为 once。
+{
+  assert.match(read('../lib/approval-bridge.js'), /noAlways: phoneControl === true/)
+  const client = read('../client.js')
+  assert.match(client, /request\.noAlways\s*\?\s*null/)
+  assert.match(client, /request\.pattern && !request\.noAlways/)
+  assert.match(client, /if \(decision === 'always' && request\.noAlways\)/)
+  pass('C11 phone_control approval hides 始终允许 and degrades forced always to once')
+}
+
+// 附加 C12：phone_control / run_plan 注册为真实 agent 工具，execute 委托 invoke 内的强制审批门，
+// 并配 systemPrompt 引导；降级模式保持（拿不到注册表时不阻塞 fiber）。
+{
+  const index = read('../index.js')
+  assert.match(index, /function registerPhoneControlAgentTool/)
+  assert.match(index, /register\.call\(tools, controlDefinition\)/)
+  assert.match(index, /register\.call\(tools, planDefinition\)/)
+  assert.match(index, /name: 'phone_control'/)
+  assert.match(index, /name: 'run_plan'/)
+  assert.match(index, /execute: async \(args\) => phoneControlTool\.invoke\(args\)/)
+  assert.match(index, /name: 'dsh-mobile-bridge-phone-control'/)
+  assert.match(index, /registerPhoneControlAgentTool\(ctx, phoneControlTool, log\)/)
+  // 不得引入绕过审批的路径：所有执行都经过 invoke，不允许直接 controlPlane.execute。
+  assert.match(index, /action: 'run_plan',\s*\n\s*payload: \{ plan: args\.plan \}/)
+  pass('C12 phone_control + run_plan registered as agent tools with approval-bound execute')
+}
+
+// 附加 C13：手机模式图标注册到 conversation.input.left slot（与 Windows-MCP 同栏），
+// 点击切换「本次操作在手机上执行」并弹 toast；不再往 composer 硬塞 DOM / 插入引导提示词。
+{
+  const client = read('../client.js')
+  assert.match(client, /function PhoneModeToggle/)
+  assert.match(client, /\['conversation\.input\.left',\s*\{[^\]]*id: 'dsh-mobile-bridge-phone-mode'/)
+  assert.match(client, /\}, PhoneModeToggle\]/)
+  assert.match(client, /className: 'dmb-phone-mode'/)
+  assert.match(client, /fetch\(BASE \+ '\/phone-control\/mode'/)
+  assert.match(client, /body: JSON\.stringify\(\{ enabled: next \}\)/)
+  assert.match(client, /className = 'dmb-phone-toast'/)
+  assert.match(client, /\.dmb-phone-mode\{/)
+  assert.match(client, /phoneModeBtn: ZH \? 'AI控制手机'/)
+  assert.match(client, /phoneModeOnToast/)
+  // C13 强化：Windows-MCP 同款黑白简洁风格（无边框 pill + 左侧红/绿状态圆点 + 16×16 线性 SVG），
+  // 不再是 emoji + 蓝紫填充方块。
+  assert.match(client, /function phoneIcon\(\)/)
+  assert.match(client, /className: 'dmb-phone-icon'/)
+  assert.match(client, /className: 'dmb-phone-dot'/)
+  assert.match(client, /dmb-phone-mode\[data-on="1"\] \.dmb-phone-dot/)
+  assert.match(client, /state-error-primary,#e5484d/)  // 红=未启用
+  assert.match(client, /state-success-primary,#30a46c/) // 绿=手机模式
+  assert.doesNotMatch(client, /\\u\{1F4F1\}/)          // 已移除 emoji 手机
+  assert.doesNotMatch(client, /border:1px solid #cfd6e6/) // 已移除蓝紫旧边框
+  // 不得回退到 DOM MutationObserver 硬塞按钮或插入提示词的旧实现。
+  assert.doesNotMatch(client, /installPhoneModeToggle/)
+  assert.doesNotMatch(client, /execCommand\('insertText', false, T\.phoneHintText\)/)
+  assert.doesNotMatch(client, /phoneHintBtn/)
+  pass('C13 phone-mode icon registered to conversation.input.left slot, toggles mode with toast, no DOM injection / prompt insertion')
+}
+
+// 附加 C14：审批卡倒计时超时默认按「仅本次」自动放行（可配置开关退回 fail-closed）。
+{
+  const approval = read('../lib/approval-bridge.js')
+  assert.match(approval, /config\.approvalTimeoutAutoAllow !== false/)
+  assert.match(approval, /settle\(entry, 'allowed-once'\)/)
+  assert.match(approval, /auto-allow on card timeout/)
+  const index = read('../index.js')
+  assert.match(index, /approvalTimeoutAutoAllow: true/)
+  pass('C14 approval card timeout auto-allows once, with opt-out flag')
+}
+
+// 附加 C20：审批卡对每个工具给出中文说明/风险/选项，并在倒计时「前面」标明超时自动通过。
+{
+  const client = read('../client.js')
+  assert.match(client, /const TOOL_INFO = \{/)
+  assert.match(client, /pwsh: \{ desc: '在电脑上执行 PowerShell 命令'/)
+  assert.match(client, /phone_control: \{ desc: '在手机上执行操作/)
+  assert.match(client, /function toolInfo\(name\)/)
+  assert.match(client, /function toolOptions\(noAlways\)/)
+  assert.match(client, /className: 'dmb-toolinfo'/)
+  assert.match(client, /'用途：'/)
+  assert.match(client, /'风险：'/)
+  assert.match(client, /'选项：'/)
+  assert.match(client, /\.dmb-toolinfo\{/)
+  // 超时文案必须在秒数「前面」，且明确说明「自动通过（仅本次）」。
+  assert.match(client, /timeoutAutoAllow: ZH \? '倒计时结束将自动通过（仅本次）：'/)
+  assert.match(client, /T\.timeoutAutoAllow \+ seconds \+ T\.seconds/)
+  pass('C20 approval card shows per-tool description/risk/options + pre-countdown auto-allow notice')
+}
+
+// 附加 C15：Android APP 只保留扫码一种配对方式 —— 无手动配对页/按钮/输入，
+// 深链解析出的 base/code 存内存，performPairing 只走一次性 code。
+{
+  const kt = read('../android/app/src/main/java/com/dsh/mobilebridge/MainActivity.kt')
+  const xml = read('../android/app/src/main/res/layout/activity_main.xml')
+  const strings = read('../android/app/src/main/res/values/strings.xml')
+  assert.doesNotMatch(kt, /showSetupGuide|onPairingClicked|performPairing\(useLinkCode|pairingUrlInput|pairingLinkCodeInput|pairingPasswordInput|pairingNameInput|setupOverlay/)
+  assert.match(kt, /scannedBase/)
+  assert.match(kt, /scannedCode/)
+  assert.match(kt, /performPairing\(\)/)
+  assert.doesNotMatch(xml, /pairingEntryButton|emptyManualButton|setupOverlay|pairingConnectButton|setupCompleteButton|pairingUrlInput/)
+  assert.doesNotMatch(strings, /name="pairing_modal_manual"|name="empty_state_manual"/)
+  pass('C15 Android pairing is scan-only: no manual UI, scanned base/code held in memory')
+}
+
+// 附加 C16：AppMemory 自主学习三工具注册为 agent 工具（app_memory/phone_learn），
+// C2/C3 硬拦截内置于编排器，工具不直接驱动手机（不调 controlPlane.execute），配方只存本机。
+{
+  const index = read('../index.js')
+  assert.match(index, /function registerAppMemoryTool/)
+  assert.match(index, /function registerLearnTool/)
+  assert.match(index, /name: 'app_memory'/)
+  assert.match(index, /name: 'phone_learn'/)
+  assert.match(index, /registerAppMemoryTool\(ctx, appMemory, log\)/)
+  assert.match(index, /registerLearnTool\(ctx, appMemory, phoneProfile, log\)/)
+  const orch = read('../lib/learning-orchestrator.js')
+  assert.match(orch, /c3-forbidden/)
+  assert.match(orch, /c2-page-blocked/)
+  assert.match(orch, /phase: 'learning'/)
+  assert.match(orch, /phase: 'executing'/)
+  pass('C16 AppMemory learning tools registered; orchestrator enforces C2/C3 + graded approval, no direct phone execution')
+}
+
+// 附加 C17：视觉兜底 vision_locate 注册为 agent 工具 —— C2 敏感页禁止上传，
+// 只经 vision-service 识图换算坐标，绝不直接驱动手机（不调 invoke/execute）。
+{
+  const index = read('../index.js')
+  assert.match(index, /function registerVisionLocateTool/)
+  assert.match(index, /name: 'vision_locate'/)
+  assert.match(index, /registerVisionLocateTool\(ctx, log\)/)
+  assert.match(index, /checkPageAllowed\(\{ packageName: a\?\.packageName, pageText: a\?\.pageText \}\)/)
+  assert.match(index, /c2-page-blocked/)
+  assert.match(index, /vision\.locateInScreenshot/)
+  assert.doesNotMatch(index, /name: 'vision_locate'[\s\S]{0,900}controlPlane\.execute/)
+  const svc = read('../lib/vision-service.js')
+  assert.match(svc, /createVisionService/)
+  assert.match(svc, /parseVisionBBox/)
+  assert.match(svc, /locateInScreenshot/)
+  pass('C17 vision_locate registered as agent tool; C2 upload guard + vision-service grounding, no direct phone execution')
+}
+
+// 附加 C18：录制式示范（D4）——手机端采集无障碍事件转 step，record_start/record_stop 指令，
+// C2 敏感页/包名不采集；只记录用户真实操作，不执行动作。
+{
+  const kt = read('../android/app/src/main/java/com/dsh/mobilebridge/DemonstrationRecorder.kt')
+  const svc = read('../android/app/src/main/java/com/dsh/mobilebridge/AccessibilityServiceImpl.kt')
+  const exec = read('../android/app/src/main/java/com/dsh/mobilebridge/InstructionExecutor.kt')
+  const pc = read('../lib/phone-control.js')
+  assert.match(kt, /object DemonstrationRecorder/)
+  assert.match(kt, /BLOCKED_PACKAGE_PARTS/)
+  assert.match(kt, /BLOCKED_TEXT_KEYWORDS/)
+  assert.match(kt, /TYPE_VIEW_CLICKED -> clickStep/)
+  assert.match(kt, /TYPE_TEXT_CHANGED -> textStep/)
+  assert.match(svc, /override fun onAccessibilityEvent/)
+  assert.match(svc, /DemonstrationRecorder\.onEvent/)
+  assert.match(exec, /"record_start" ->/)
+  assert.match(exec, /"record_stop" ->/)
+  assert.match(pc, /'record_start'/)
+  assert.match(pc, /'record_stop'/)
+  pass('C18 demonstration recorder: accessibility events → steps, C2 guard, record_start/stop wired')
+}
+
+// 附加 C19（issue session-284a16b2）：手机模式提示段落必须与 agent 工具注册解耦，
+// 且开启时用明确约束文字（不是软措辞 "Prefer"），确保提示一定进入 system prompt。
+{
+  const index = read('../index.js')
+  assert.match(index, /function registerPhoneModePrompt\(ctx\)/)
+  assert.match(index, /const disposePhoneModePrompt = registerPhoneModePrompt\(ctx\)/)
+  assert.match(index, /name: 'dsh-mobile-bridge-phone-control'/)
+  assert.match(index, /HARD RULE FOR THIS SESSION/)
+  assert.match(index, /do NOT use any computer-side tool/)
+  // 旧的软措辞必须消失，避免模型把它当成"可选建议"。
+  assert.doesNotMatch(index, /Prefer phone_control \/ run_plan for the user/)
+  // section 注册不得留在工具注册函数内部（用函数体区间断言）。
+  const toolFnStart = index.indexOf('function registerPhoneControlAgentTool')
+  const toolFnEnd = index.indexOf('function registerAppMemoryTool')
+  const toolFn = index.slice(toolFnStart, toolFnEnd)
+  assert.doesNotMatch(toolFn, /systemPrompt\.section/)
+  pass('C19 phone-mode prompt decoupled from tool registration + strengthened hard-rule wording')
+}
+
 console.log(`\n${passed} checks passed`)

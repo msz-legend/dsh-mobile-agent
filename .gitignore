@@ -47,3 +47,11 @@ docs/screenshots/promo-v06/
 /test/integration-edge.mjs
 /test/merge-cookie.test.mjs
 /test/soak.test.mjs
+
+# Android 构建产物与本地配置（开箱即用：wrapper 与源码入库，产物不入库）
+/android/.gradle/
+/android/app/build/
+/android/build/
+/android/local.properties
+/android/.idea/
+/android/*.iml

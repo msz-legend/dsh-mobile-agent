@@ -1,0 +1,270 @@
+// 控制平面单测：帧编解码、幂等去重、超时、离线 fail-closed、重连回放。
+// 不依赖真实 WS Server：用最小 mock WebSocket 直接 register 到 control-plane。
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+
+import { createControlPlane, encodeScreenshotFrame, decodeScreenshotFrame, parseTextFrame, encodeTextFrame } from '../lib/control-plane.js'
+
+let passed = 0
+const test = async (name, fn) => {
+  await fn()
+  passed += 1
+  console.log('PASS', name)
+}
+
+/** mock WebSocket：readyState=1，send 记录到 sent 数组，emit('message') 模拟设备回传。 */
+class MockWS extends EventEmitter {
+  constructor() {
+    super()
+    this.readyState = 1
+    this.sent = []
+    this.closed = false
+  }
+  send(data) {
+    this.sent.push(data)
+  }
+  close() {
+    this.closed = true
+    this.readyState = 3
+    this.emit('close')
+  }
+}
+
+function makePlane(config = {}) {
+  const logs = []
+  const plane = createControlPlane({
+    config,
+    log: (...parts) => logs.push(parts.join(' ')),
+    pairing: { authenticate: () => ({ deviceId: 'dev_test' }) },
+    hub: {},
+  })
+  return { plane, logs }
+}
+
+const instruction = (overrides = {}) => ({
+  instructionId: 'ctl_1',
+  sessionId: 'sess_1',
+  action: 'tap',
+  payload: { x: 10, y: 20 },
+  timeoutMs: 200,
+  issuedAt: Date.now(),
+  ...overrides,
+})
+
+// 1) 帧编解码：JSON 文本帧 + 0x01 二进制截图帧（1字节类型 + 4字节大端id长度 + id + 图片）
+await test('encodeTextFrame/parseTextFrame round-trip', async () => {
+  const frame = { type: 'instruction', instructionId: 'ctl_text', action: 'tap' }
+  assert.deepEqual(parseTextFrame(encodeTextFrame(frame)), frame)
+  assert.equal(parseTextFrame('not-json'), null)
+})
+
+await test('encodeScreenshotFrame/decodeScreenshotFrame round-trip (big-endian length)', async () => {
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01, 0x02])
+  const frame = encodeScreenshotFrame('ctl_png_1', png)
+  assert.equal(frame[0], 0x01, '首字节为 0x01')
+  assert.equal(frame.readUInt32BE(1), Buffer.byteLength('ctl_png_1'), '4字节大端 id 长度')
+  assert.deepEqual(decodeScreenshotFrame(frame), {
+    instructionId: 'ctl_png_1',
+    imageData: png,
+  })
+  assert.equal(decodeScreenshotFrame(Buffer.from([0x01, 0x00])), null, '过短帧返回 null')
+  assert.equal(decodeScreenshotFrame(Buffer.from([0x02, 0x00, 0x00, 0x00, 0x00])), null, '非 0x01 类型返回 null')
+})
+
+// 2) 指令下发 + 结果匹配
+await test('execute sends instruction frame and resolves on matching result', async () => {
+  const { plane } = makePlane()
+  const ws = new MockWS()
+  plane.register('dev_test', ws)
+  const pending = plane.execute('dev_test', instruction())
+  assert.equal(ws.sent.length, 1)
+  const sent = parseTextFrame(ws.sent[0])
+  assert.equal(sent.type, 'instruction')
+  assert.equal(sent.instructionId, 'ctl_1')
+  assert.equal(sent.action, 'tap')
+  assert.equal(sent.deviceId, 'dev_test')
+  ws.emit(
+    'message',
+    Buffer.from(
+      JSON.stringify({
+        type: 'result',
+        instructionId: 'ctl_1',
+        status: 'ok',
+        data: { matchedNode: '设置' },
+        finishedAt: 123,
+      }),
+    ),
+  )
+  const result = await pending
+  assert.equal(result.status, 'ok')
+  assert.deepEqual(result.data, { matchedNode: '设置' })
+  assert.equal(plane.pendingCount(), 0)
+  plane.stop()
+})
+
+// 3) 幂等去重：同一 instructionId 的 execute 复用同一个 promise，只发一帧
+await test('execute is idempotent by instructionId', async () => {
+  const { plane } = makePlane()
+  const ws = new MockWS()
+  plane.register('dev_test', ws)
+  const first = plane.execute('dev_test', instruction({ instructionId: 'ctl_dup' }))
+  const second = plane.execute('dev_test', instruction({ instructionId: 'ctl_dup' }))
+  assert.equal(first, second, '复用同一个 Promise')
+  assert.equal(ws.sent.length, 1, '只下发一次')
+  assert.equal(plane.pendingCount(), 1)
+  ws.emit('message', JSON.stringify({ type: 'result', instructionId: 'ctl_dup', status: 'ok' }))
+  assert.equal((await first).status, 'ok')
+  plane.stop()
+})
+
+// 4) 超时：timeoutMs 到期返回 { status:'timeout' }
+await test('execute times out with status timeout', async () => {
+  const { plane } = makePlane()
+  const ws = new MockWS()
+  plane.register('dev_test', ws)
+  const result = await plane.execute('dev_test', instruction({ timeoutMs: 30 }))
+  assert.equal(result.status, 'timeout')
+  assert.equal(plane.pendingCount(), 0)
+  plane.stop()
+})
+
+// 5) 离线 fail-closed：无设备 / 设备离线都返回 device_offline
+await test('execute fails closed when no device connected', async () => {
+  const { plane } = makePlane()
+  const result = await plane.execute('dev_missing', instruction())
+  assert.equal(result.status, 'error')
+  assert.equal(result.error.code, 'device_offline')
+})
+
+await test('onDeviceOffline fails pending instructions closed', async () => {
+  const { plane } = makePlane()
+  const ws = new MockWS()
+  plane.register('dev_test', ws)
+  const pending = plane.execute('dev_test', instruction({ timeoutMs: 5000 }))
+  assert.equal(plane.pendingCount(), 1)
+  plane.onDeviceOffline('dev_test')
+  const result = await pending
+  assert.equal(result.status, 'error')
+  assert.equal(result.error.code, 'device_offline')
+  assert.equal(plane.pendingCount(), 0)
+  plane.stop()
+})
+
+// 6) 一设备一连接：新连接顶替旧连接（旧连接异步 close，不得误删新连接/误伤 pending）
+await test('new connection replaces old one even when old close is async', async () => {
+  const { plane } = makePlane()
+  const old = new MockWS()
+  plane.register('dev_test', old)
+  // 让 close 事件异步触发，模拟真实 WebSocket：old.close() 返回后事件才到
+  old.close = () => {
+    old.closed = true
+    old.readyState = 3
+    queueMicrotask(() => old.emit('close'))
+  }
+  const fresh = new MockWS()
+  plane.register('dev_test', fresh)
+  await Promise.resolve() // 让旧连接的 close 事件先跑完
+  assert.equal(old.closed, true, '旧连接被关闭')
+  const pending = plane.execute('dev_test', instruction({ instructionId: 'ctl_replace', timeoutMs: 500 }))
+  assert.equal(fresh.sent.length, 1, '指令走新连接')
+  assert.equal(old.sent.length, 0)
+  old.emit('close') // 再次人为触发旧连接 close，新连接与 pending 不受影响
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(plane.pendingCount(), 1, '旧连接 close 不影响新连接的 pending')
+  fresh.emit('message', JSON.stringify({ type: 'result', instructionId: 'ctl_replace', status: 'ok' }))
+  assert.equal((await pending).status, 'ok')
+  plane.stop()
+})
+
+// 7) 重连回放：pending 指令可通过 replayPending 重发，且带 _replay 标记
+await test('replayPending re-sends pending instructions by instructionId', async () => {
+  const { plane } = makePlane()
+  const ws = new MockWS()
+  plane.register('dev_test', ws)
+  const pending = plane.execute('dev_test', instruction({ instructionId: 'ctl_replay', timeoutMs: 5000 }))
+  const items = plane.replayPending('dev_test')
+  assert.equal(items.length, 1)
+  assert.equal(items[0].instructionId, 'ctl_replay')
+  const replayed = []
+  plane.replayPending('dev_test', (frame) => replayed.push(frame))
+  assert.equal(replayed.length, 1)
+  assert.equal(replayed[0].instructionId, 'ctl_replay')
+  assert.equal(replayed[0]._replay, true)
+  ws.emit('message', JSON.stringify({ type: 'result', instructionId: 'ctl_replay', status: 'ok' }))
+  assert.equal((await pending).status, 'ok')
+  assert.equal(plane.replayPending('dev_test').length, 0, '已决指令不再回放')
+  plane.stop()
+})
+
+// 8) 截图二进制帧回传：真实手机顺序 = 先 result(data.screenshotFollows=true) 再 0x01 帧
+await test('screenshot: result(screenshotFollows) then binary frame resolves with image + format', async () => {
+  const { plane } = makePlane()
+  const ws = new MockWS()
+  plane.register('dev_test', ws)
+  const pending = plane.execute('dev_test', instruction({ instructionId: 'ctl_shot', action: 'screenshot' }))
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47])
+  // 手机先发文本 result 帧，声明截图二进制帧随后到达
+  ws.emit(
+    'message',
+    JSON.stringify({
+      type: 'result',
+      instructionId: 'ctl_shot',
+      status: 'ok',
+      data: { width: 1080, height: 2400, format: 'jpeg', screenshotFollows: true },
+      finishedAt: 456,
+    }),
+  )
+  // result 帧本身不应提前 resolve：pending 仍保持
+  assert.equal(plane.pendingCount(), 1, 'result 帧后仍等待二进制帧')
+  // 手机再发二进制截图帧
+  ws.emit('message', encodeScreenshotFrame('ctl_shot', png))
+  const result = await pending
+  assert.equal(result.status, 'ok')
+  assert.equal(result.data.format, 'jpeg', 'format 来自 result 快照而非硬编码 png')
+  assert.equal(result.data.width, 1080, 'result 中的其它 data 字段被保留')
+  assert.deepEqual(result.data.screenshot, png)
+  assert.equal(result.data.screenshotFollows, undefined, '控制标记不外泄')
+  assert.equal(plane.pendingCount(), 0)
+  plane.stop()
+})
+
+// 8b) 截图兜底：result 声明有截图但二进制帧未到，兜底 resolve 且不挂死
+await test('screenshot: missing binary frame falls back and resolves without image', async () => {
+  const { plane } = makePlane({ screenshotFallbackMs: 30 })
+  const ws = new MockWS()
+  plane.register('dev_test', ws)
+  const pending = plane.execute('dev_test', instruction({ instructionId: 'ctl_shot_fb', action: 'screenshot', timeoutMs: 5000 }))
+  ws.emit(
+    'message',
+    JSON.stringify({
+      type: 'result',
+      instructionId: 'ctl_shot_fb',
+      status: 'ok',
+      data: { width: 720, screenshotFollows: true },
+    }),
+  )
+  const result = await pending
+  assert.equal(result.status, 'ok')
+  assert.equal(result.data.screenshot, undefined)
+  assert.equal(result.data.width, 720)
+  assert.equal(result.data.screenshotFollows, undefined)
+  assert.equal(plane.pendingCount(), 0)
+  plane.stop()
+})
+
+// 9) 结果状态白名单：非法 status 降级为 error
+await test('result status is whitelisted to ok/error/cancelled/timeout', async () => {
+  const { plane } = makePlane()
+  const ws = new MockWS()
+  plane.register('dev_test', ws)
+  const p1 = plane.execute('dev_test', instruction({ instructionId: 'ctl_bad', timeoutMs: 500 }))
+  ws.emit('message', JSON.stringify({ type: 'result', instructionId: 'ctl_bad', status: '<script>alert(1)</script>' }))
+  assert.equal((await p1).status, 'error')
+
+  const p2 = plane.execute('dev_test', instruction({ instructionId: 'ctl_cancel', timeoutMs: 500 }))
+  ws.emit('message', JSON.stringify({ type: 'result', instructionId: 'ctl_cancel', status: 'cancelled' }))
+  assert.equal((await p2).status, 'cancelled')
+  plane.stop()
+})
+
+console.log(`\n${passed} checks passed`)

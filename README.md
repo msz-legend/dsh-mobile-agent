@@ -60,7 +60,8 @@ DSH Desktop 的 Web 界面只监听 `127.0.0.1`，手机无法直接访问。本
 - 设置 →「手机分身」→「设备管理」：列出所有已绑定设备（名称、在线/离线、绑定时间、最近活跃）。
 - 支持逐台「撤销」、一键「全部撤销」、「清除已撤销记录」；撤销即时生效，已连接手机立刻断开、令牌作废。
 - 命令行/脚本同样可用（均仅本机 loopback 可调），见下文「设备管理」。
-- 每台手机一个独立令牌，默认最多 5 台。
+- 每台设备一个独立令牌，默认**最多 1 台原生 APP + 3 台 Web/浏览器/PWA**（全局硬上限 5 台）。原生 APP（`User-Agent: dsh-mobile-bridge-android`）占独立单槽位：再次用 APP 配对会**自动替换旧 APP**（旧令牌作废、连接即时断开，无需手动解绑）；Web 端第 4 台会被拒绝。可在配置里用 `maxAppDevices` / `maxWebDevices` 调整。
+- 设备种类按 `kind` 字段区分并随设备列表返回（`app` / `web`）；历史无 `kind` 的记录按 `web` 计。
 
 ### 移动端体验优化（窄屏）
 - **侧栏浮层**：窄屏展开左侧功能栏时改为覆盖层 + 灰色遮罩，主内容不被挤扁。
@@ -141,7 +142,9 @@ plugin_manager action=install_bundle target=<本目录绝对路径>
     sakuraBin: 'frpc'       # frpc 可执行文件；下载地址 https://www.natfrp.com/tunnel/download
     sakuraDomain: ''        # 自定义域名；留空自动识别 frpc 日志里的 >>host:port<< / 节点地址（*.nyat.app、*.natfrp.cloud、frp-*.com|top）
     enableLan: true
-    maxDevices: 5
+    maxDevices: 5           # 全局硬上限
+    maxAppDevices: 1        # 原生 APP 槽位（新 APP 配对自动替换旧 APP）
+    maxWebDevices: 3        # Web/浏览器/PWA 槽位（第 4 台拒绝）
     approvalTimeoutMs: 60000
     approvalTimeoutRemoteMs: 30000
     offlineGraceMs: 5000
@@ -345,17 +348,35 @@ quick 隧道地址是随机的 `https://<random>.trycloudflare.com`，**每次�
 
 ---
 
-## 九、目录结构
+## 九、Android APP（手机端独立设备控制）
+
+除了「手机浏览器 / PWA 访问桌面 Web UI」之外，本仓库还提供一个 **Android 瘦客户端工程**（`android/`）：手机端复用桌面 DSH Web UI，同时内置一条经人工审批的 `phone_control` 控制通道，让 PC 端 DSH 下发指令、手机执行受控的设备操作（点击 / 输入 / UI 树 / 截图等）。
+
+- 架构与协议：[`docs/design/TECH-DESIGN.md`](docs/design/TECH-DESIGN.md)
+- 构建与配对：[`android/README.md`](android/README.md)
+- 真机验收记录：[`docs/qa/ACCEPTANCE-REPORT.md`](docs/qa/ACCEPTANCE-REPORT.md)
+- 历史 QA 基线与缺陷：[`docs/qa/QA-TEST-REPORT.md`](docs/qa/QA-TEST-REPORT.md)
+- 方案调研（Web→Android / 链路安全）：[`docs/research/research-report-web-to-android.md`](docs/research/research-report-web-to-android.md)
+
+**配对方式**：推荐扫码 / 深链一键配对——PC 端 Web UI「扫码连接」生成一次性 6 位连接码（5 分钟、单次消费）与 `dshmobile://pair/` 二维码，手机扫码或点深链即自动回填地址+连接码完成配对（无需手输绑定密码）；手动密码配对作为兼容路径保留。配对令牌同步写入 WebView cookie，保证审批事件流在线。首次使用仍需勾选知情同意并手动开启无障碍服务（系统不允许程序代开）。
+
+开箱即用：工程自带 Gradle 8.6 wrapper（`android/gradlew`），配 JDK 21 + Android SDK 35 即可 `cd android && ./gradlew assembleDebug` 产出 APK。所有设备控制指令**强制人工审批**（once / reject），`always` forbidden，高危动作双层黑名单；手机端不运行模型 / Node.js。
+
+---
+
+## 十、目录结构
 
 ```
 index.js               Host 入口（装配与生命周期、配置归一、隧道看护接线）
 client.js              浏览器半身（审批卡、设置面板/设备管理、移动端样式与交互补丁）
 lib/edge.js            边缘网关（多地址监听含 Tailscale、反代 / WebSocket 透传 / 令牌闸门 / 限速）
+lib/control-plane.js   手机控制通道（WS 升级 / 指令下发 / 截图帧合并 / 心跳重连）
+lib/phone-control.js   phone_control 工具定义 + 高危动作黑名单
 lib/approval-bridge.js 审批桥接（宿主审批 → 手机卡片 → 决策回传，fail-closed）
 lib/binding.js         绑定密码（生成 / 校验 / 重生成 / 自定义，写入 0600 binding.json）
 lib/pairing.js         设备令牌（含撤销 / 清理）
 lib/sakurafrp.js       SakuraFrp 穿透（frpc 子进程、日志识别随机子域、自定义域名）
-lib/routes.js          绑定页 / 事件流 / 决策 / 设备管理 / 状态路由
+lib/routes.js          绑定页 / 事件流 / 决策 / 设备管理 / 配对 / 控制状态路由
 lib/host-login.js      宿主登录交换与 cookie 续期
 lib/cloudflared.js     隧道管理（quick / token、自动重启、健康探测）
 lib/tunnel.js          对外地址探测（含 Tailscale / LAN）
@@ -363,6 +384,11 @@ lib/events.js          设备在线状态 + SSE 推送总线
 lib/push.js            外部推送通道（ntfy/Bark/企业微信自建应用/企业微信群机器人/企业微信智能机器人/飞书/钉钉群机器人/Telegram/通用 webhook）
 lib/task-notify.js      任务结束态通知（订阅 session/event 的 turn/end → 外部推送通道）
 lib/index-inject.js    移动端注入（viewport / polyfill / PWA）
+test/                  Node 单元测试（审批闸门 / 控制面 / E2E 审批链）
+android/               Android 瘦客户端工程（Gradle wrapper + Kotlin 源码 + 配对 UI）
+docs/design/           技术设计文档
+docs/research/         方案调研报告
+docs/qa/               验收与 QA 归档
 ```
 
 ## 反馈与社区

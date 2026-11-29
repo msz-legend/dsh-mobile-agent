@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自适应图标背景：蓝→紫渐变，与源素材 ic-source/ic_launcher_agent_opaque.png 一致 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:type="linear"
+        android:angle="315"
+        android:startColor="#2E7BFF"
+        android:centerColor="#4D5CFE"
+        android:endColor="#8A3FFC" />
+</shape>

@@ -13,13 +13,14 @@ import path from 'node:path'
 import { createStore } from '../lib/store.js'
 import { createPairing } from '../lib/pairing.js'
 import { createBindingManager } from '../lib/binding.js'
+import { createQuickLink } from '../lib/quick-link.js'
 import { createEventHub } from '../lib/events.js'
 import { registerRoutes, createPairAttemptLimiter, ROUTE_BASE } from '../lib/routes.js'
 
 const PASSWORD = 'test-pass-123'
 const log = () => undefined
 
-const makeEnv = ({ maxDevices = 5, pairLimiter, presetDevices = 0, randomPassword = () => PASSWORD } = {}) => {
+const makeEnv = ({ maxDevices = 5, pairLimiter, presetDevices = 0, randomPassword = () => PASSWORD, quickLink } = {}) => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'dmb-bind-'))
   const config = {
     maxDevices,
@@ -57,6 +58,7 @@ const makeEnv = ({ maxDevices = 5, pairLimiter, presetDevices = 0, randomPasswor
     config,
     pairing,
     binding,
+    quickLink,
     hub,
     bridge: { pendingCount: () => 0, pending: () => [], replayRequests: () => undefined, decide: () => ({ ok: false }) },
     always: { list: () => [], revoke: () => true },
@@ -348,6 +350,71 @@ const pass = (name) => {
     assert.equal(env.pairing.listDevices().length, 1)
     assert.notEqual(rotated, 'my-custom-secret')
     pass('P10 binding password rotate/custom works, loopback-only, old password invalidated')
+  } finally {
+    await env.close()
+  }
+}
+
+// Q1：/quick-link 仅 loopback 可读，生成 6 位码 + deep-link + 二维码，且不污染 pairing.json。
+{
+  const quickLink = createQuickLink({ randomCode: () => '483905' })
+  const env = makeEnv({ quickLink })
+  try {
+    const ok = await env.request('POST', `${ROUTE_BASE}/quick-link`, { body: {} })
+    assert.equal(ok.status, 200)
+    assert.equal(ok.json.code, '483905')
+    assert.equal(ok.json.publicBase, 'http://127.0.0.1:8787')
+    assert.match(ok.json.deepLink, /^dshmobile:\/\/pair\/\?base=/)
+    assert.match(ok.json.deepLink, /code=483905$/)
+    assert.equal(typeof ok.json.qrDataUrl, 'string')
+    assert.match(ok.json.qrDataUrl, /^data:image\/png;base64,/)
+    assert.ok(ok.json.expiresAt > ok.json.ttlMs)
+
+    const blocked = await env.request('POST', `${ROUTE_BASE}/quick-link`, {
+      body: {},
+      headers: { 'x-dmb-forwarded-for': '6.6.6.6' },
+    })
+    assert.equal(blocked.status, 403)
+    assert.equal(blocked.json.error, 'loopback-only')
+
+    const info = await env.request('GET', `${ROUTE_BASE}/pairing.json`)
+    assert.equal(Object.prototype.hasOwnProperty.call(info.json, 'code'), false)
+    pass('Q1 /quick-link loopback-only, returns code + deep-link + QR, pairing.json unchanged')
+  } finally {
+    await env.close()
+  }
+}
+
+// Q2：code 分支发设备令牌；重放失败（单次），错误密码仍 403。
+{
+  const quickLink = createQuickLink({ randomCode: () => '777888' })
+  const env = makeEnv({ quickLink })
+  try {
+    const gen = await env.request('POST', `${ROUTE_BASE}/quick-link`, { body: {} })
+    const code = gen.json.code
+
+    const first = await env.request('POST', `${ROUTE_BASE}/pair`, {
+      ...form({ code, name: 'scan-phone' }),
+      headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-dmb-forwarded-for': '7.7.7.7' },
+    })
+    assert.equal(first.status, 303)
+    assert.match(first.setCookie, /dmb=/)
+    assert.equal(env.pairing.listDevices().length, 1)
+
+    const replay = await env.request('POST', `${ROUTE_BASE}/pair`, {
+      ...form({ code, name: 'replay-phone' }),
+      headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-dmb-forwarded-for': '7.7.7.7' },
+    })
+    assert.equal(replay.status, 403)
+    assert.equal(env.pairing.listDevices().length, 1, 'replay must not issue a second device')
+
+    const pw = await env.request('POST', `${ROUTE_BASE}/pair`, {
+      ...form({ password: PASSWORD, name: 'pw-phone' }),
+      headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-dmb-forwarded-for': '7.7.7.7' },
+    })
+    assert.equal(pw.status, 303)
+    assert.equal(env.pairing.listDevices().length, 2, 'legacy password path still works')
+    pass('Q2 code issues device once, replay rejected, legacy password still works')
   } finally {
     await env.close()
   }

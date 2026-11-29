@@ -42,6 +42,7 @@ window.__ModuleLoader__.load({
       remember: ZH ? '将记住：' : 'Will remember:',
       high: ZH ? '高风险' : 'High risk',
       normal: ZH ? '需要确认' : 'Needs confirmation',
+      timeoutAutoAllow: ZH ? '倒计时结束将自动通过（仅本次）：' : 'Auto-allows once when timer ends: ',
       argsUnknown: ZH ? '（参数不可得，仅按工具名记忆）' : '(args unavailable; remembers tool only)',
       seconds: ZH ? '秒' : 's',
       settingsTitle: ZH ? '手机分身' : 'Phone Mirror',
@@ -67,6 +68,13 @@ window.__ModuleLoader__.load({
       bindFailed: ZH ? '操作失败，请刷新重试。' : 'Action failed — refresh and retry.',
       bindCustomNote: ZH ? '当前为自定义密码。' : 'Using a custom password.',
       bindQrAlt: ZH ? '绑定地址二维码' : 'Binding address QR code',
+      quickLinkQrAlt: ZH ? '一键配对二维码' : 'One-tap pairing QR code',
+      quickLinkQrHint: ZH
+        ? '一键配对二维码（手机扫码直接连接，60 秒内有效，扫过即失效）'
+        : 'One-tap pairing QR (scan with the app to connect; valid 60s, single use)',
+      phoneModeBtn: ZH ? 'AI控制手机' : 'AI control phone',
+      phoneModeOnToast: ZH ? '已切换到手机模式，后续操作将在手机上执行' : 'Phone mode on — further actions will run on the phone',
+      phoneModeOffToast: ZH ? '已切回电脑模式' : 'Switched back to computer mode',
       desktopOnly: ZH
         ? '绑定密码、外网接入与设备管理仅可在桌面端（本机）操作。'
         : 'Binding password, tunnel settings and device management are desktop-only.',
@@ -233,6 +241,43 @@ window.__ModuleLoader__.load({
       dirPickTimeout: ZH ? '目录选择超时，请重试' : 'Directory picker timed out — try again',
     }
 
+    /**
+     * 审批卡里的「工具说明 / 风险」文案。key 是宿主工具名（小写）。
+     * 选项说明按 request.noAlways 在渲染时生成，保证与实际按钮一致。
+     */
+    const TOOL_INFO = {
+      pwsh: { desc: '在电脑上执行 PowerShell 命令', risk: '会实际运行命令，可能改动系统或文件' },
+      bash: { desc: '在电脑上执行 Shell 命令', risk: '会实际运行命令，可能改动系统或文件' },
+      shell: { desc: '在电脑上执行 Shell 命令', risk: '会实际运行命令，可能改动系统或文件' },
+      terminal: { desc: '在电脑上执行终端命令', risk: '会实际运行命令，可能改动系统或文件' },
+      run_code: { desc: '在电脑上执行一段代码', risk: '会实际运行代码，可能改动系统或文件' },
+      subprocess: { desc: '在电脑上启动子进程', risk: '会实际运行程序，可能改动系统或文件' },
+      write: { desc: '在电脑上新建或覆盖文件', risk: '会改动或覆盖电脑上的文件' },
+      edit: { desc: '修改电脑上的文件', risk: '会改动电脑上的文件内容' },
+      delete: { desc: '删除电脑上的文件', risk: '会永久删除电脑上的文件' },
+      move: { desc: '移动或重命名电脑上的文件', risk: '会改变电脑上文件的位置' },
+      apply_patch: { desc: '给电脑上的文件打补丁', risk: '会改动电脑上的文件内容' },
+      phone_control: { desc: '在手机上执行操作（点击、输入、滑动等）', risk: '会真实控制你的手机屏幕；必须逐次确认，没有「始终允许」' },
+      run_plan: { desc: '在手机上执行一组操作', risk: '会真实控制你的手机屏幕；必须逐次确认，没有「始终允许」' },
+      app_memory: { desc: '查询手机已学会的操作经验', risk: '只读取本机保存的操作配方，不改动手机' },
+      phone_learn: { desc: '记录手机上的操作示范', risk: '会读取界面内容并保存到本机配方' },
+      phone_profile: { desc: '读取手机的能力与状态', risk: '只读取信息，不执行操作' },
+      vision_locate: { desc: '识图定位手机屏幕上的按钮', risk: '会把手机截图发送给识图服务分析' },
+      web_fetch: { desc: '访问指定网页', risk: '会向外部网站发送请求' },
+      web_search: { desc: '联网搜索信息', risk: '会把搜索词发送给外部搜索服务' },
+      fetch: { desc: '访问网络地址', risk: '会向外部服务发送请求' },
+      present: { desc: '打开一个文件给你查看', risk: '只展示文件，不修改内容' },
+    }
+    const FALLBACK_TOOL_INFO = { desc: '请求使用一个工具', risk: '请确认你了解这个操作会做什么' }
+    function toolInfo(name) {
+      return TOOL_INFO[String(name ?? '').toLowerCase()] || FALLBACK_TOOL_INFO
+    }
+    function toolOptions(noAlways) {
+      return noAlways
+        ? '仅本次 = 只放行这一次；拒绝 = 不执行'
+        : '仅本次 = 只放行这一次；始终允许 = 同类操作不再询问；拒绝 = 不执行'
+    }
+
     const CSS = `
 .dmb-overlay{position:fixed;left:0;right:0;bottom:0;z-index:2147483000;display:flex;justify-content:center;
   padding:0 10px calc(10px + env(safe-area-inset-bottom)) 10px;pointer-events:none}
@@ -249,6 +294,13 @@ window.__ModuleLoader__.load({
 .dmb-tool{font-weight:600;font-size:15px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .dmb-badge{font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;background:#fff1f2;color:#be123c;border:1px solid #fecdd3}
 .dmb-badge.normal{background:#eef2ff;color:#3730a3;border-color:#c7d2fe}
+/* 工具说明/风险/选项：白话解释这个工具在做什么、有什么风险、三个按钮分别意味着什么。 */
+.dmb-toolinfo{margin-top:8px;border-radius:8px;padding:8px 10px;background:rgba(127,127,127,.06);
+  font-size:12.5px;line-height:1.55;color:#374151}
+.dmb-ti-row{margin:1px 0}
+.dmb-ti-row b{color:#1f2937;font-weight:600}
+.dmb-ti-risk b{color:#be123c}
+.dmb-ti-opt b{color:#3730a3}
 .dmb-sum{margin-top:8px;white-space:pre-wrap;word-break:break-all;font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;
   color:#4b5563;background:rgba(127,127,127,.08);border-radius:8px;padding:8px 10px;max-height:22vh;overflow:auto}
 /* DMB-010：摘要/计时器/元信息从 #555/#666 提到 #4b5563（≥7:1 on white，暗色叠加后仍 ≥4.5）。 */
@@ -290,6 +342,10 @@ window.__ModuleLoader__.load({
   .dmb-timer{color:#d1d5db}
   .dmb-badge{background:#4c0519;color:#fecdd3;border-color:#881337}
   .dmb-badge.normal{background:#1e1b4b;color:#c7d2fe;border-color:#3730a3}
+  .dmb-toolinfo{color:#d1d5db;background:rgba(127,127,127,.14)}
+  .dmb-ti-row b{color:#f3f4f6}
+  .dmb-ti-risk b{color:#fda4af}
+  .dmb-ti-opt b{color:#c7d2fe}
 }
 .dmb-settings{padding:16px;font:13px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif;width:100%;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere;overflow:auto;max-height:100%;-webkit-overflow-scrolling:touch}
 .dmb-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0}
@@ -550,6 +606,86 @@ html[data-dmb-narrow="1"] [data-question-key] [class*="_waitButton"]{
   white-space:normal!important;max-width:100%!important}
 html[data-dmb-narrow="1"] [data-question-key] [class*="_footerActions"]{
   flex-wrap:wrap!important;gap:8px!important}
+/* 宿主现网提问卡片改用 CSS-module 类名 wnLwla_*（div 结构：
+   [class*="wnLwla_frame"] > [class*="wnLwla_card"] > header/body/footer），
+   旧的 [data-question-key] 选择器在新宿主上全部落空：卡片被卡在 60vh 的会话列里、
+   标题被吸顶 tab 挡住且中间滚不动，正是报障现象。下面用同一套全屏策略覆盖新结构，
+   收起态由 installQuestionFullscreen 写在 frame 上的 data-dmb-question-minimized 驱动。 */
+html[data-dmb-narrow="1"] [class*="wnLwla_frame"]{
+  position:fixed!important;inset:0!important;z-index:2147482300!important;
+  box-sizing:border-box!important;display:flex!important;align-items:stretch!important;
+  justify-content:center!important;width:100vw!important;max-width:100vw!important;
+  height:100dvh!important;max-height:100dvh!important;margin:0!important;padding:0!important;
+  background:var(--dsw-specific-input-major,var(--dsw-alias-bg-module-platform,#fff))!important;
+  overflow:hidden!important}
+/* e2e/reg4-batch4-ux-stability.mjs UX-03 以字面量 .wnLwla_frame 探测规则存在。 */
+html[data-dmb-narrow="1"] .wnLwla_frame{position:fixed!important;inset:0!important;width:100vw!important}
+html[data-dmb-narrow="1"] [class*="wnLwla_frame"][data-dmb-question-minimized="1"]{
+  inset:auto 8px calc(env(safe-area-inset-bottom) + 8px) 8px!important;
+  width:auto!important;max-width:none!important;height:auto!important;
+  max-height:min(40dvh,320px)!important;border-radius:16px!important;
+  background:transparent!important;overflow:visible!important}
+html[data-dmb-narrow="1"] [class*="wnLwla_card"]{
+  box-sizing:border-box!important;display:flex!important;flex-direction:column!important;
+  width:100%!important;max-width:100%!important;height:100%!important;max-height:none!important;
+  margin:0!important;padding:0 0 10px!important;border:0!important;border-radius:0!important;
+  box-shadow:none!important;
+  background:var(--dsw-specific-input-major,var(--dsw-alias-bg-module-platform,#fff))!important;
+  overflow:hidden!important}
+html[data-dmb-narrow="1"] [class*="wnLwla_frame"][data-dmb-question-minimized="1"] [class*="wnLwla_card"]{
+  height:auto!important;max-height:min(40dvh,320px)!important;border-radius:16px!important;
+  border:1px solid rgba(127,127,127,.16)!important;box-shadow:0 12px 32px rgba(0,0,0,.22)!important;
+  overflow:hidden!important}
+html[data-dmb-narrow="1"] [class*="wnLwla_header"]:not([class*="Actions"]){
+  flex:0 0 auto!important;box-sizing:border-box!important;display:flex!important;
+  align-items:flex-start!important;justify-content:space-between!important;gap:8px!important;
+  min-height:56px!important;padding:calc(env(safe-area-inset-top) + 12px) 12px 10px 16px!important;
+  border-bottom:1px solid rgba(127,127,127,.16)!important;
+  background:var(--dsw-specific-input-major,var(--dsw-alias-bg-module-platform,#fff))!important}
+html[data-dmb-narrow="1"] [class*="wnLwla_frame"][data-dmb-question-minimized="1"] [class*="wnLwla_header"]:not([class*="Actions"]){
+  min-height:0!important;padding:10px 12px 10px 8px!important;border-bottom:0!important}
+html[data-dmb-narrow="1"] [class*="wnLwla_headerActions"]{
+  flex:0 1 auto!important;min-width:0!important;display:flex!important;align-items:center!important;
+  justify-content:flex-end!important;flex-wrap:wrap!important;gap:4px 2px!important;margin-left:auto!important}
+/* 「收起」等文字按钮不要把字挤成竖排。 */
+html[data-dmb-narrow="1"] [class*="wnLwla_headerActions"] [class*="wnLwla_iconButton"]{
+  width:auto!important;min-width:24px!important;height:24px!important;
+  padding:0 6px!important;white-space:nowrap!important}
+html[data-dmb-narrow="1"] [class*="wnLwla_headingBlock"]{
+  flex:1 1 auto!important;min-width:0!important}
+html[data-dmb-narrow="1"] [class*="wnLwla_body"]{
+  flex:1 1 auto!important;min-height:0!important;display:flex!important;flex-direction:column!important;
+  overflow-y:auto!important;overflow-x:hidden!important;
+  -webkit-overflow-scrolling:touch!important;overscroll-behavior:contain!important;
+  padding-bottom:12px!important}
+html[data-dmb-narrow="1"] [class*="wnLwla_footer"]:not([class*="Actions"]){
+  flex:0 0 auto!important;box-sizing:border-box!important;display:flex!important;
+  align-items:center!important;justify-content:space-between!important;flex-wrap:wrap!important;
+  gap:8px!important;margin:0!important;
+  padding:8px 12px calc(env(safe-area-inset-bottom) + 12px)!important;
+  border-top:1px solid rgba(127,127,127,.16)!important;
+  background:var(--dsw-specific-input-major,var(--dsw-alias-bg-module-platform,#fff))!important}
+html[data-dmb-narrow="1"] [class*="wnLwla_footerActions"],
+html[data-dmb-narrow="1"] [class*="wnLwla_pager"]{flex-wrap:wrap!important;gap:8px!important}
+html[data-dmb-narrow="1"] [class*="wnLwla_frame"] [class*="wnLwla_title"],
+html[data-dmb-narrow="1"] [class*="wnLwla_frame"] h2,
+html[data-dmb-narrow="1"] [class*="wnLwla_frame"] [class*="wnLwla_detail"],
+html[data-dmb-narrow="1"] [class*="wnLwla_frame"] [class*="wnLwla_optionLine"],
+html[data-dmb-narrow="1"] [class*="wnLwla_frame"] [class*="wnLwla_optionLabel"],
+html[data-dmb-narrow="1"] [class*="wnLwla_frame"] [class*="wnLwla_optionCopy"]{
+  white-space:normal!important;overflow:visible!important;text-overflow:clip!important;
+  max-width:100%!important;overflow-wrap:anywhere!important;word-break:break-word!important;
+  animation:none!important;scroll-timeline:none!important;clip-path:none!important;
+  -webkit-mask-image:none!important;mask-image:none!important}
+html[data-dmb-narrow="1"] [class*="wnLwla_frame"] [class*="wnLwla_optionLine"]{
+  display:flex!important;align-items:baseline!important;flex-wrap:wrap!important;gap:2px 6px!important}
+html[data-dmb-narrow="1"] [class*="wnLwla_frame"] [class*="wnLwla_option"]{min-height:0!important}
+html[data-dmb-narrow="1"] [class*="wnLwla_frame"] [class*="wnLwla_optionCopy"]{
+  display:block!important;margin-top:2px!important;line-height:1.45!important}
+html[data-dmb-narrow="1"] [class*="wnLwla_frame"] [class*="wnLwla_progress"],
+html[data-dmb-narrow="1"] [class*="wnLwla_frame"] [class*="wnLwla_waitStatus"],
+html[data-dmb-narrow="1"] [class*="wnLwla_frame"] [class*="wnLwla_waitButton"]{
+  white-space:normal!important;max-width:100%!important}
 /* 窄屏收起态 rail 空白处的「› 展开」提示：放在左下角头像正上方，点击该空白区域即展开侧栏。 */
 .dmb-rail-hint{position:fixed;z-index:1040;left:8px;bottom:calc(74px + env(safe-area-inset-bottom,0px));width:40px;display:none;
   flex-direction:column;align-items:center;gap:2px;color:#5d646e;
@@ -562,6 +698,28 @@ html[data-dmb-narrow="1"] [data-question-key] [class*="_footerActions"]{
    ② 隐藏收起 rail 底部的用户头像让位，缓解「更多工具」等入口被挤压重叠。 */
 html[data-dmb-narrow="1"][data-dmb-ime="1"] .dmb-rail-hint{display:none!important}
 html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avatar" i]{display:none!important}
+/* composer 工具行左侧的「手机模式」小图标：通过 conversation.input.left slot 注册
+   视觉模仿 Windows-MCP 的 pill：无边框透明底、灰色文字、左侧状态圆点、线性 SVG 图标。 */
+.dmb-phone-mode{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 8px;
+  border:none;border-radius:var(--dsw-radius-sm,8px);background-color:transparent;
+  color:var(--dsw-alias-label-secondary,#5b6580);font:inherit;font-size:13px;font-weight:500;line-height:20px;
+  cursor:pointer;white-space:nowrap;user-select:none;
+  transition:background-color .1s ease,opacity .14s ease}
+@media (hover:hover){.dmb-phone-mode:hover{background-color:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12))}}
+.dmb-phone-mode:active{transform:translateY(.5px)}
+.dmb-phone-mode:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4d5cfe);outline-offset:1px}
+/* 左侧状态圆点：红=未启用（电脑模式），绿=已切到手机模式。 */
+.dmb-phone-dot{width:6px;height:6px;border-radius:999px;flex:none;
+  background:var(--dsw-alias-state-error-primary,#e5484d);transition:background-color .18s ease,box-shadow .18s ease}
+.dmb-phone-mode[data-on="1"] .dmb-phone-dot{background:var(--dsw-alias-state-success-primary,#30a46c);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-state-success-primary,#30a46c) 22%,transparent)}
+.dmb-phone-icon{width:14px;height:14px;flex:none;display:block}
+@media (max-width:860px){.dmb-phone-label{display:none}.dmb-phone-mode{padding:0 5px}}
+@media (prefers-reduced-motion:reduce){.dmb-phone-mode,.dmb-phone-dot{transition:none}}
+/* 模式切换提醒 toast */
+.dmb-phone-toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:99999;
+  padding:10px 16px;border-radius:10px;background:rgba(28,32,48,.92);color:#fff;font-size:13px;line-height:1.4;
+  box-shadow:0 6px 24px rgba(0,0,0,.24);max-width:82vw;text-align:center;pointer-events:none}
 `
 
     function ensureStyle() {
@@ -796,6 +954,13 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
 
       const decide = (decision) => {
         if (busy || expired) return
+        // 设备控制（phone_control）强制逐次审批：即便有人为构造 always 决策，也降级为 once，
+        // 永不落 always 规则（后端 decide 仍独立拒绝 always 作第二道防线）。
+        if (decision === 'always' && request.noAlways) {
+          setBusy(true)
+          onDecide(request.requestId, 'once').finally(() => setBusy(false))
+          return
+        }
         if (decision === 'always' && !alwaysArmed) {
           setAlwaysArmed(true)
           return
@@ -825,36 +990,48 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
               request.toolName || 'tool',
               h('span', { className: 'dmb-badge' + (high ? '' : ' normal') }, high ? T.high : T.normal),
             ),
+            (() => {
+              const info = toolInfo(request.toolName)
+              return h(
+                'div',
+                { className: 'dmb-toolinfo' },
+                h('div', { className: 'dmb-ti-row' }, h('b', null, '用途：'), info.desc),
+                h('div', { className: 'dmb-ti-row dmb-ti-risk' }, h('b', null, '风险：'), info.risk),
+                h('div', { className: 'dmb-ti-row dmb-ti-opt' }, h('b', null, '选项：'), toolOptions(request.noAlways === true)),
+              )
+            })(),
             request.summary ? h('div', { className: 'dmb-sum' }, request.summary) : null,
-            request.pattern
+            request.pattern && !request.noAlways
               ? h('div', { className: 'dmb-pattern' }, T.remember + ' ' + request.pattern.label)
               : null,
-            request.argsRecognized === false
+            request.argsRecognized === false && !request.noAlways
               ? h('div', { className: 'dmb-pattern' }, T.argsUnknown)
               : null,
-            alwaysArmed && !expired
+            alwaysArmed && !expired && !request.noAlways
               ? h('div', { className: 'dmb-pattern dmb-armed' }, T.alwaysAsk)
               : null,
           ),
           h(
             'div',
             { className: 'dmb-foot' },
-            h('span', { className: 'dmb-timer' }, expired ? T.timeout : seconds + T.seconds),
+            h('span', { className: 'dmb-timer' }, expired ? T.timeout : T.timeoutAutoAllow + seconds + T.seconds),
             h(
               'button',
               { className: 'dmb-btn primary', disabled: busy || expired, onClick: () => decide('once'), type: 'button' },
               T.once,
             ),
-            h(
-              'button',
-              {
-                className: 'dmb-btn' + (alwaysArmed ? ' armed' : ''),
-                disabled: busy || expired,
-                onClick: () => decide('always'),
-                type: 'button',
-              },
-              alwaysArmed ? '✓ ' + T.always : T.always,
-            ),
+            request.noAlways
+              ? null
+              : h(
+                  'button',
+                  {
+                    className: 'dmb-btn' + (alwaysArmed ? ' armed' : ''),
+                    disabled: busy || expired,
+                    onClick: () => decide('always'),
+                    type: 'button',
+                  },
+                  alwaysArmed ? '✓ ' + T.always : T.always,
+                ),
             h(
               'button',
               { className: 'dmb-btn danger', disabled: busy || expired, onClick: () => decide('reject'), type: 'button' },
@@ -1479,6 +1656,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
     function BindingCard() {
       ensureStyle()
       const [st, setSt] = react.useState(undefined)
+      const [scanQr, setScanQr] = react.useState(undefined)
       const [custom, setCustom] = react.useState('')
       const [busy, setBusy] = react.useState(false)
       const [msg, setMsg] = react.useState(undefined)
@@ -1487,6 +1665,19 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
           .then((r) => (r.ok ? r.json() : undefined))
           .then((j) => {
             if (j && j.ok === true) setSt(j)
+          })
+          .catch(() => undefined)
+        // 一键配对二维码：loopback-only 端点签发一次性连接码并编码为 dshmobile:// 深链，
+        // 手机 APP 扫码后可直接回填地址+连接码完成配对（旧 pairing.json 二维码只含普通 URL，APP 不识别）。
+        fetch(BASE + '/quick-link', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: '{}',
+        })
+          .then((r) => (r.ok ? r.json() : undefined))
+          .then((j) => {
+            if (j && j.ok === true && typeof j.qrDataUrl === 'string') setScanQr(j.qrDataUrl)
           })
           .catch(() => undefined)
       }
@@ -1556,6 +1747,8 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
         h('div', { className: 'dmb-muted' }, T.bindHint),
         st?.password ? h('div', { className: 'dmb-password' }, st.password) : null,
         st?.hasCustomBinding === true ? h('div', { className: 'dmb-muted' }, T.bindCustomNote) : null,
+        h('div', { className: 'dmb-muted' }, T.quickLinkQrHint),
+        scanQr ? h('img', { className: 'dmb-qr', src: scanQr, alt: T.quickLinkQrAlt }) : null,
         st?.pairUrl ? h('div', { className: 'dmb-addr' }, st.pairUrl) : null,
         st?.qrDataUrl ? h('img', { className: 'dmb-qr', src: st.qrDataUrl, alt: T.bindQrAlt }) : null,
         h(
@@ -2260,7 +2453,8 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
      * 窄屏提问卡片全屏化。
      *
      * 宿主把 ask_user_question 卡片塞在 composer 座位里，窄屏上只有半屏高，
-     * 标题/选项还被 scroll-timeline 裁剪动画压行。CSS 侧已把 [data-question-key]
+     * 标题/选项还被 scroll-timeline 裁剪动画压行。CSS 侧已把提问卡片
+     * （旧结构 [data-question-key]，现网结构 [class*="wnLwla_frame"]）
      * 改成全屏页；这里补一个「‹ 返回」按钮，并监听 React 重渲染把按钮补回来。
      * 返回复用宿主 header 里最后一个关闭/取消按钮，不改变原有提交/取消语义。
      */
@@ -2276,17 +2470,44 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
         if (parent === null || parent === undefined) return undefined
         return [...parent.children].find((child) => child.tagName === tag)
       }
-      const questionCard = () => {
-        const root = document.querySelector('[data-question-key]')
-        if (root === null) return undefined
-        return childByTag(root, 'SECTION')
+      const byClass = (root, fragment) => {
+        if (root === null || root === undefined) return null
+        return root.querySelector('[class*="' + fragment + '"]')
       }
-      const closeButtonOf = (card) => {
-        const header = childByTag(card, 'HEADER')
-        if (header === undefined) return undefined
-        const actions = [...header.children].reverse().find((child) =>
-          child.tagName === 'DIV' && child.querySelector('button') !== null)
-        if (actions === undefined) return undefined
+      // 旧宿主：[data-question-key] > section > header/[data-question-scroll]/footer
+      // 现网宿主：[class*="wnLwla_frame"] > [class*="wnLwla_card"] > header/body/footer
+      // 同时兼容两套，返回 { root, card, header, scroll }；任何一套缺失即回退另一套。
+      const questionDom = () => {
+        const legacyRoot = document.querySelector('[data-question-key]')
+        if (legacyRoot !== null) {
+          const card = childByTag(legacyRoot, 'SECTION')
+          if (card !== undefined) {
+            const header = childByTag(card, 'HEADER')
+            const scroll = byClass(card, '_question-scroll') ??
+              [...card.children].find((child) => child.tagName !== 'HEADER' && child.tagName !== 'FOOTER')
+            return { root: legacyRoot, card, header, scroll }
+          }
+        }
+        const modernRoot = document.querySelector('[class*="wnLwla_frame"]')
+        if (modernRoot !== null) {
+          const card = byClass(modernRoot, 'wnLwla_card')
+          if (card !== null) {
+            // querySelector 按文档序返回，父 .wnLwla_header 先于其中的 .wnLwla_headerActions。
+          const header = byClass(card, 'wnLwla_header')
+          const scroll = byClass(card, 'wnLwla_body')
+            return { root: modernRoot, card, header, scroll }
+          }
+        }
+        return null
+      }
+      const closeButtonOf = (dom) => {
+        if (dom === null) return undefined
+        const { card, header } = dom
+        // 现网：header 内 [class*="wnLwla_headerActions"] 里的按钮；旧宿主：header 的最后一个含 button 的 div。
+        const actions = (header && byClass(header, 'wnLwla_headerActions')) ||
+          (header && [...header.children].reverse().find((child) =>
+            child.tagName === 'DIV' && child.querySelector('button') !== null))
+        if (actions === undefined || actions === null) return undefined
         const buttons = [...actions.querySelectorAll('button')].reverse()
         const labelled = buttons.find((button) => {
           const label = button.getAttribute('aria-label') ?? ''
@@ -2296,7 +2517,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       }
       function cleanup() {
         document.documentElement.removeAttribute('data-dmb-question')
-        document.querySelectorAll('[data-question-key]').forEach((node) => {
+        document.querySelectorAll('[data-question-key],[class*="wnLwla_frame"]').forEach((node) => {
           node.removeAttribute('data-dmb-question-minimized')
         })
         document.querySelectorAll('.dmb-question-back').forEach((button) => button.remove())
@@ -2306,14 +2527,13 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
           cleanup()
           return
         }
-        const root = document.querySelector('[data-question-key]')
-        const card = questionCard()
-        if (root === null || card === undefined) {
+        const dom = questionDom()
+        if (dom === null) {
           cleanup()
           return
         }
-        const header = childByTag(card, 'HEADER')
-        if (header === undefined) return
+        const { root, card, header } = dom
+        if (header === undefined || header === null) return
         document.documentElement.setAttribute('data-dmb-question', '1')
         root.setAttribute(
           'data-dmb-question-minimized',
@@ -2331,8 +2551,8 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
           (event) => {
             event.preventDefault()
             event.stopPropagation()
-            const current = questionCard()
-            const close = current === undefined ? undefined : closeButtonOf(current)
+            const current = questionDom()
+            const close = closeButtonOf(current)
             if (close !== undefined) close.click()
           },
           true,
@@ -2746,6 +2966,107 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
     }
 
     /**
+     * 输入框工具行的「手机模式」开关。
+     *
+     * 注册到 `conversation.input.left` slot —— 与 Windows-MCP「AI 控制电脑」是同一栏、
+     * 同一套宿主 slot 机制，不再用 DOM MutationObserver 往 composer 容器硬塞按钮
+     * （那样会落在输入框内左下角，而不是插件工具行）。
+     *
+     * 点击只切换一个「本次操作在手机上执行」的模式状态并弹提醒；模式写入后端
+     * /phone-control/mode，systemPrompt 据此引导 Agent 优先用 phone_control。
+     * 不注入提示词、不绕过强制人工审批门 —— 每个动作仍需用户在手机上确认。
+     */
+    const showPhoneModeToast = (message) => {
+      try {
+        const old = document.querySelector('.dmb-phone-toast')
+        if (old !== null) old.remove()
+        const el = document.createElement('div')
+        el.className = 'dmb-phone-toast'
+        el.setAttribute('role', 'status')
+        el.textContent = message
+        document.body.appendChild(el)
+        setTimeout(() => { if (el.parentNode !== null) el.remove() }, 2600)
+      } catch { /* toast 是提醒增强，失败不影响模式切换 */ }
+    }
+
+    /** 黑白线性手机图标，与 Windows-MCP 的 screenIcon() 同一套 16×16 描边风格。 */
+    function phoneIcon() {
+      return h(
+        'svg',
+        {
+          className: 'dmb-phone-icon',
+          viewBox: '0 0 16 16',
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: '1.4',
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+          'aria-hidden': 'true',
+          focusable: 'false',
+        },
+        h('rect', { x: '4', y: '1.5', width: '8', height: '13', rx: '1.4' }),
+        h('path', { d: 'M6.8 3.2h2.4' }),
+        h('path', { d: 'M7.3 12.6h1.4' }),
+      )
+    }
+
+    function PhoneModeToggle() {
+      ensureStyle()
+      const [enabled, setEnabled] = react.useState(false)
+
+      react.useEffect(() => {
+        let live = true
+        try {
+          void fetch(BASE + '/phone-control/mode', { credentials: 'same-origin' })
+            .then((response) => (response.ok ? response.json() : null))
+            .then((data) => {
+              if (live && data !== null && typeof data === 'object' && typeof data.enabled === 'boolean') {
+                setEnabled(data.enabled)
+              }
+            })
+            .catch(() => {})
+        } catch { /* 后端未重载则保持默认关闭 */ }
+        return () => { live = false }
+      }, [])
+
+      const toggle = () => {
+        const next = !enabled
+        setEnabled(next)
+        showPhoneModeToast(next ? T.phoneModeOnToast : T.phoneModeOffToast)
+        try {
+          void fetch(BASE + '/phone-control/mode', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ enabled: next }),
+          })
+            .then((response) => (response.ok ? response.json() : null))
+            .then((data) => {
+              if (data !== null && typeof data.enabled === 'boolean') setEnabled(data.enabled)
+            })
+            .catch(() => { /* 后端未重载时 UI 状态仍本地生效，提示已弹出 */ })
+        } catch { /* noop */ }
+      }
+
+      return h(
+        'button',
+        {
+          type: 'button',
+          className: 'dmb-phone-mode',
+          'data-on': enabled ? '1' : '0',
+          role: 'switch',
+          'aria-checked': enabled ? 'true' : 'false',
+          'aria-label': T.phoneModeBtn + (enabled ? '（开）' : '（关）'),
+          title: T.phoneModeBtn + (enabled ? '：手机模式（当前在手机上执行）' : '：电脑模式（点击切到手机）'),
+          onClick: toggle,
+        },
+        h('span', { className: 'dmb-phone-dot', 'aria-hidden': 'true' }),
+        phoneIcon(),
+        h('span', { className: 'dmb-phone-label' }, T.phoneModeBtn),
+      )
+    }
+
+    /**
      * 窄屏打开会话时不自动唤起输入法。
      *
      * 宿主打开会话后会把 composer（contenteditable 的 [data-composer-input]）自动聚焦，
@@ -2969,6 +3290,8 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       const registrations = [
         ['shell.overlay', { name: 'shell.overlay', id: 'dsh-mobile-bridge-approval', order: 900, label: () => T.title }, ApprovalOverlay],
         ['settings.section', { name: 'settings.section', id: 'dsh-mobile-bridge', order: 120, label: () => T.settingsTitle }, SettingsPanel],
+        // 输入框工具行左侧（与 Windows-MCP「AI 控制电脑」同栏），slot 机制而非 DOM 硬塞。
+        ['conversation.input.left', { name: 'conversation.input.left', id: 'dsh-mobile-bridge-phone-mode', order: 26, label: () => T.phoneModeBtn }, PhoneModeToggle],
       ]
       const failed = []
       for (const [slotName, options, Component] of registrations) {

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  targetSdk 35 默认禁止明文 HTTP（Android 9+ 的 CLEARTEXT 限制）。
+  本应用的边缘网关在本机/局域网以 http:// 提供（adb reverse、局域网、本地调试），
+  隧道场景则用 https://。因此显式允许明文流量，使 http://127.0.0.1:8787 可用。
+  注意：这属于调试/本地联机配置；正式分发时应改为仅对可信域名放行并强制 HTTPS。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

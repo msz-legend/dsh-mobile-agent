@@ -1,0 +1,340 @@
+package com.dsh.mobilebridge
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.annotation.TargetApi
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Path
+import android.graphics.Rect
+import android.os.Build
+import android.os.Bundle
+import android.util.Base64
+import android.util.Log
+import android.view.Display
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import com.dsh.mobilebridge.control.ActionResult
+import com.dsh.mobilebridge.control.EventFrame
+import com.dsh.mobilebridge.control.Selector
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
+
+class AccessibilityServiceImpl : AccessibilityService() {
+
+    companion object {
+        private const val TAG = "AccessibilityServiceImpl"
+        val serviceRef = AtomicReference<AccessibilityServiceImpl?>(null)
+        @Volatile var eventSender: ((EventFrame) -> Unit)? = null
+    }
+
+    @Volatile private var connected = false
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        connected = true
+        serviceRef.set(this)
+        PowerManagerHolder.context = applicationContext
+        Log.i(TAG, "Accessibility service connected")
+        sendEvent("accessibility_enabled")
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // 录制式示范（D4）：录制期间把用户实际操作转成可复用 step。
+        if (event == null || !DemonstrationRecorder.isRecording()) return
+        val type = event.eventType
+        if (type != android.view.accessibility.AccessibilityEvent.TYPE_VIEW_CLICKED &&
+            type != android.view.accessibility.AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) return
+        try {
+            val src = event.source as? AccessibilityNodeInfo
+            val rid = src?.viewIdResourceName
+            val cls = src?.className?.toString()
+            val pkg = event.packageName?.toString()
+            val text = when (type) {
+                android.view.accessibility.AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ->
+                    event.text?.takeIf { it.isNotEmpty() }?.joinToString("") { it.toString() }
+                else -> src?.text?.toString()
+            }
+            val mappedType = when (type) {
+                android.view.accessibility.AccessibilityEvent.TYPE_VIEW_CLICKED -> TYPE_VIEW_CLICKED
+                android.view.accessibility.AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> TYPE_TEXT_CHANGED
+                else -> -1
+            }
+            DemonstrationRecorder.onEvent(RecordedEvent(mappedType, cls, rid, text, pkg))
+        } catch (_: Exception) {
+            // 节点已回收等竞态：跳过该事件，不中断录制。
+        }
+    }
+
+    override fun onInterrupt() {
+        Log.w(TAG, "Accessibility service interrupted")
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        connected = false
+        serviceRef.set(null)
+        PowerManagerHolder.context = null
+        sendEvent("accessibility_disabled")
+        Log.i(TAG, "Accessibility service unbound")
+        return super.onUnbind(intent)
+    }
+
+    fun isServiceConnected(): Boolean = connected && serviceRef.get() === this
+
+    private fun sendEvent(name: String, payload: Map<String, Any?> = emptyMap()) {
+        try {
+            eventSender?.invoke(EventFrame(name, payload))
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to send event: $name", e)
+        }
+    }
+
+    private fun findMatchingNodes(selector: Selector): List<AccessibilityNodeInfo> {
+        val root = rootInActiveWindow ?: return emptyList()
+        val result = mutableListOf<AccessibilityNodeInfo>()
+        collectMatching(root, selector, result, 0)
+        return result
+    }
+
+    private fun collectMatching(
+        node: AccessibilityNodeInfo?,
+        selector: Selector,
+        out: MutableList<AccessibilityNodeInfo>,
+        depth: Int
+    ) {
+        if (node == null || depth > 50) return
+        if (matchesSelector(node, selector)) out.add(node)
+        for (i in 0 until node.childCount) {
+            collectMatching(node.getChild(i), selector, out, depth + 1)
+        }
+    }
+
+    private fun matchesSelector(node: AccessibilityNodeInfo, selector: Selector): Boolean {
+        return when (selector.by.lowercase()) {
+            "text" -> node.text?.toString() == selector.value
+            "resourceid" -> node.viewIdResourceName == selector.value
+            "description" -> node.contentDescription?.toString() == selector.value
+            "class" -> node.className?.toString() == selector.value
+            "package" -> node.packageName?.toString() == selector.value
+            else -> false
+        }
+    }
+
+    /** Resolve selector: 0 -> node_not_found; >1 without index -> ambiguous_match. */
+    private fun resolveNode(selector: Selector): Pair<AccessibilityNodeInfo?, ActionResult.Fail?> {
+        val matches = findMatchingNodes(selector)
+        when {
+            matches.isEmpty() -> return Pair(null, ActionResult.Fail("node_not_found", "未找到目标控件: ${selector.by}=${selector.value}"))
+            matches.size > 1 && selector.matchIndex == null -> return Pair(null, ActionResult.Fail("ambiguous_match", "多个匹配 (${matches.size})，请指定 matchIndex"))
+        }
+        val index = selector.matchIndex ?: 0
+        if (index < 0 || index >= matches.size) {
+            return Pair(null, ActionResult.Fail("ambiguous_match", "matchIndex 超出范围: $index"))
+        }
+        return Pair(matches[index], null)
+    }
+
+    suspend fun tap(selector: Selector?, x: Float?, y: Float?): ActionResult {
+        val pkg = rootInActiveWindow?.packageName?.toString()
+        return when {
+            x != null && y != null -> {
+                val path = Path().apply { moveTo(x, y) }
+                val gesture = GestureDescription.Builder()
+                    .addStroke(GestureDescription.StrokeDescription(path, 0, 50L))
+                    .build()
+                if (dispatchGestureSafe(gesture)) ActionResult.Ok(mapOf("matchedNode" to null, "appPackage" to pkg))
+                else ActionResult.Fail("gesture_failed", "Failed to dispatch tap gesture")
+            }
+            selector != null -> {
+                val (node, err) = resolveNode(selector)
+                if (err != null) return err
+                if (node == null) return ActionResult.Fail("node_not_found", "Node not found")
+                val ok = node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                val clickedPkg = node.packageName?.toString()
+                node.recycle()
+                if (ok) ActionResult.Ok(mapOf("matchedNode" to true, "appPackage" to clickedPkg))
+                else ActionResult.Fail("action_failed", "ACTION_CLICK failed")
+            }
+            else -> ActionResult.Fail("invalid_payload", "Either selector or x/y is required")
+        }
+    }
+
+    suspend fun inputText(text: String, selector: Selector?): ActionResult {
+        val node: AccessibilityNodeInfo?
+        if (selector != null) {
+            val (n, err) = resolveNode(selector)
+            if (err != null) return err
+            node = n
+        } else {
+            node = findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        }
+        if (node == null) return ActionResult.Fail("node_not_found", "No focused input node")
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        }
+        val ok = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        val focusedNode = mapOf("className" to node.className?.toString(), "resourceId" to node.viewIdResourceName)
+        node.recycle()
+        return if (ok) ActionResult.Ok(mapOf("focusedNode" to focusedNode))
+        else ActionResult.Fail("action_failed", "ACTION_SET_TEXT failed")
+    }
+
+    suspend fun swipe(fromX: Float, fromY: Float, toX: Float, toY: Float, durationMs: Long): ActionResult {
+        val path = Path().apply { moveTo(fromX, fromY); lineTo(toX, toY) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs.coerceIn(50L, 5000L)))
+            .build()
+        return if (dispatchGestureSafe(gesture)) ActionResult.Ok(emptyMap())
+        else ActionResult.Fail("gesture_failed", "Failed to dispatch swipe gesture")
+    }
+
+    private suspend fun dispatchGestureSafe(gesture: GestureDescription): Boolean {
+        val deferred = CompletableDeferred<Boolean>()
+        dispatchGesture(gesture, object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) { deferred.complete(true) }
+            override fun onCancelled(gestureDescription: GestureDescription?) { deferred.complete(false) }
+        }, null)
+        return deferred.await()
+    }
+
+    fun launchApp(pkg: String): ActionResult {
+        return try {
+            val intent = packageManager.getLaunchIntentForPackage(pkg)
+                ?: return ActionResult.Fail("app_not_found", "应用未安装或不可启动: $pkg")
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+            ActionResult.Ok(mapOf("package" to pkg))
+        } catch (e: Exception) {
+            ActionResult.Fail("launch_failed", e.message ?: "Failed to launch app")
+        }
+    }
+
+    fun performGlobalActionSafe(action: Int, name: String): ActionResult {
+        return if (performGlobalAction(action)) ActionResult.Ok(emptyMap())
+        else ActionResult.Fail("action_failed", "Global action $name failed")
+    }
+
+    suspend fun waitForNode(selector: Selector, timeoutMs: Long): ActionResult {
+        val start = System.currentTimeMillis()
+        val deadline = start + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (findMatchingNodes(selector).isNotEmpty()) {
+                return ActionResult.Ok(mapOf("matched" to true, "elapsedMs" to (System.currentTimeMillis() - start)))
+            }
+            delay(100L)
+        }
+        return ActionResult.Ok(mapOf("matched" to false, "elapsedMs" to (System.currentTimeMillis() - start)))
+    }
+
+    fun getUiTree(maxDepth: Int, compact: Boolean): ActionResult {
+        val root = rootInActiveWindow
+            ?: return ActionResult.Fail("permission_lost", "No active window; accessibility may be restricted")
+        return ActionResult.Ok(mapOf("tree" to serializeNode(root, 0, maxDepth.coerceIn(1, 50), compact)))
+    }
+
+    private fun serializeNode(node: AccessibilityNodeInfo, depth: Int, maxDepth: Int, compact: Boolean): JSONObject {
+        val json = JSONObject().apply {
+            put("class", node.className?.toString() ?: "")
+            put("text", node.text?.toString() ?: "")
+            put("resourceId", node.viewIdResourceName ?: "")
+            put("description", node.contentDescription?.toString() ?: "")
+            put("package", node.packageName?.toString() ?: "")
+            put("clickable", node.isClickable)
+            put("enabled", node.isEnabled)
+            val rect = Rect()
+            node.getBoundsInScreen(rect)
+            put("bounds", JSONArray(listOf(rect.left, rect.top, rect.right, rect.bottom)))
+        }
+        if (depth < maxDepth) {
+            val children = JSONArray()
+            for (i in 0 until node.childCount) {
+                val child = node.getChild(i) ?: continue
+                children.put(serializeNode(child, depth + 1, maxDepth, compact))
+            }
+            if (children.length() > 0) json.put("children", children)
+        }
+        return json
+    }
+
+    @TargetApi(Build.VERSION_CODES.R)
+    suspend fun takeScreenshot(maxWidth: Int, format: String, instructionId: String): ActionResult {
+        // Path D: API 29 无 AccessibilityService.takeScreenshot，改走 MediaProjection。
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            val ctx = PowerManagerHolder.context ?: return ActionResult.Fail(
+                "screenshot_unavailable", "截图服务尚未就绪"
+            )
+            if (!ScreenCaptureManager.isAuthorized()) {
+                return ActionResult.Fail(
+                    "screenshot_permission_required",
+                    "需要授权屏幕捕获：请先在手机上允许一次截图权限"
+                )
+            }
+            val cap = ScreenCaptureManager.capture(ctx, maxWidth, format)
+                ?: return ActionResult.Fail("screenshot_failed", "MediaProjection 截图失败")
+            return ActionResult.Ok(mapOf(
+                "instructionId" to instructionId,
+                "imageBase64" to cap.base64,
+                "width" to cap.width,
+                "height" to cap.height,
+                "format" to cap.format
+            ))
+        }
+        val deferred = CompletableDeferred<Bitmap?>()
+        try {
+            // AccessibilityService.takeScreenshot(displayId, executor, callback) — API 30+
+            takeScreenshot(
+                Display.DEFAULT_DISPLAY,
+                ExecutorsHolder.mainExecutor,
+                object : AccessibilityService.TakeScreenshotCallback {
+                    override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
+                        try {
+                            val buffer = result.hardwareBuffer
+                            val bitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
+                            if (bitmap != null) {
+                                val copy = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+                                buffer.close()
+                                deferred.complete(copy)
+                            } else {
+                                buffer.close()
+                                deferred.complete(null)
+                            }
+                        } catch (e: Exception) {
+                            Log.w(TAG, "takeScreenshot decode failed: ${e.message}")
+                            deferred.complete(null)
+                        }
+                    }
+                    override fun onFailure(errorCode: Int) {
+                        Log.w(TAG, "takeScreenshot failed: errorCode=$errorCode")
+                        deferred.complete(null)
+                    }
+                }
+            )
+        } catch (e: Exception) {
+            return ActionResult.Fail("screenshot_unsupported", e.message ?: "Screenshot not supported")
+        }
+        val bitmap = deferred.await() ?: return ActionResult.Fail("screenshot_failed", "Screenshot returned null")
+        val scaled = if (bitmap.width > maxWidth) {
+            val ratio = maxWidth.toFloat() / bitmap.width
+            Bitmap.createScaledBitmap(bitmap, maxWidth, (bitmap.height * ratio).toInt(), true)
+        } else bitmap
+        val compressFormat = if (format.uppercase() == "PNG") Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+        val stream = ByteArrayOutputStream()
+        scaled.compress(compressFormat, 85, stream)
+        return ActionResult.Ok(mapOf(
+            "instructionId" to instructionId,
+            "imageBase64" to Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP),
+            "width" to scaled.width,
+            "height" to scaled.height,
+            "format" to compressFormat.name
+        ))
+    }
+}
+
+object ExecutorsHolder {
+    val mainExecutor: java.util.concurrent.Executor = Executors.newSingleThreadExecutor()
+}

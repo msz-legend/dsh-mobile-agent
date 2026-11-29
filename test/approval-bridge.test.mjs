@@ -20,6 +20,7 @@ function makeHarness(options = {}) {
     approvalTimeoutRemoteMs: options.timeoutMs ?? 5000,
     offlineGraceMs: options.graceMs ?? 0,
     alwaysScope: options.scope ?? 'session',
+    approvalTimeoutAutoAllow: options.autoAllow !== false,
   }
   const events = []
   let online = options.online ?? true
@@ -128,9 +129,16 @@ await test('always → allowed-once + remembered rule short-circuits', async () 
   assert.equal(h.events.length, before, '命中规则时不再向任何端推送卡片')
 })
 
-// 4) 超时 → unavailable（fail closed）且不返回 rejected
-await test('timeout → unavailable (fail closed)', async () => {
+// 4) 审批卡倒计时走完 → allowed-once（用户 2026-11-28 决定：自动按「仅本次」通过）
+await test('card timeout → allowed-once (auto-allow)', async () => {
   const h = makeHarness({ timeoutMs: 40 })
+  const outcome = await h.bridge.handler(req(), async () => 'next-value')
+  assert.equal(outcome, 'allowed-once')
+})
+
+// 4b) approvalTimeoutAutoAllow:false 可退回 fail-closed（保留开关）
+await test('card timeout with auto-allow disabled → unavailable (fail closed)', async () => {
+  const h = makeHarness({ timeoutMs: 40, autoAllow: false })
   const outcome = await h.bridge.handler(req(), async () => 'next-value')
   assert.equal(outcome, 'unavailable')
 })
@@ -298,6 +306,29 @@ await test('a throwing getTitle never breaks the approval flow', async () => {
   await new Promise((resolve) => setTimeout(resolve, 0))
   assert.equal(hostile.dispatches.at(-1).body, '有工具调用等待你的审批：bash')
   hostile.bridge.decide({ requestId: request.requestId, decision: 'once' })
+  await pending
+})
+
+await test('phone_control approval request marks noAlways for the UI', async () => {
+  const h = makeHarness({ observed: { args: { action: 'get_ui_tree' }, tool: 'phone_control' } })
+  const pending = h.bridge.requestDeviceApproval({
+    toolName: 'phone_control',
+    args: { action: 'get_ui_tree' },
+    sessionId: 'session-noalways-phone',
+  })
+  const request = approvalOf(h.events)
+  assert.ok(request?.requestId, 'approval pushed to device')
+  assert.equal(request.noAlways, true, 'phone_control requests carry noAlways=true so the UI hides 始终允许')
+  h.bridge.decide({ requestId: request.requestId, decision: 'once', deviceId: 'dev_test' })
+  assert.equal(await pending, 'allowed-once')
+})
+
+await test('ordinary tool approval does not mark noAlways', async () => {
+  const h = makeHarness({ observed: { args: { command: 'print distinct' }, tool: 'bash' } })
+  const pending = h.bridge.handler(req({ agent: { id: 'session-noalways-ordinary' } }), async () => 'next-value')
+  const request = approvalOf(h.events)
+  assert.equal(request.noAlways, false, 'ordinary tools keep the 始终允许 option')
+  h.bridge.decide({ requestId: request.requestId, decision: 'once' })
   await pending
 })
 

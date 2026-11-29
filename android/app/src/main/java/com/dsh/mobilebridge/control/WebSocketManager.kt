@@ -1,0 +1,314 @@
+package com.dsh.mobilebridge.control
+
+import android.util.Base64
+import android.util.Log
+import com.dsh.mobilebridge.InstructionExecutor
+import com.dsh.mobilebridge.prepareResultData
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import java.util.concurrent.TimeUnit
+import kotlin.math.min
+import kotlin.random.Random
+
+/**
+ * Dedicated WebSocket control channel client.
+ * - Carries device token as Cookie: dmb=<token>
+ * - App-layer ping/pong heartbeat: 2 misses => disconnect + reconnect
+ * - Exponential backoff with jitter, 1s -> 30s cap
+ * - Only sends result/event frames (and ping/pong); never sends instruction frames.
+ */
+class WebSocketManager(
+    private val wsUrl: String,
+    private val deviceToken: String,
+    private val executor: InstructionExecutor,
+    private val pending: PendingInstructionStore,
+    private val onStatusChange: (ConnectionStatus) -> Unit = {},
+    /** 画像上报（任务 5/8）：连接建立时把设备能力画像发给 PC 只读缓存。 */
+    private val profileProvider: (() -> String?)? = null
+) {
+    enum class ConnectionStatus { CONNECTING, CONNECTED, DISCONNECTED, RECONNECTING }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val client = OkHttpClient.Builder()
+        .pingInterval(20, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .build()
+
+    private var webSocket: WebSocket? = null
+    private var reconnectAttempt = 0
+    @Volatile private var intentionalDisconnect = false
+    @Volatile private var appPingMisses = 0
+
+    // 单飞（single-flight）：同一时刻只允许一个连接/重连任务，避免回调风暴。
+    private var connectJob: Job? = null
+    private var reconnectJob: Job? = null
+    private var heartbeatJob: Job? = null
+    private val connectionLock = Any()
+    // 代次号：旧 socket 的迟到回调（onOpen/onFailure/onClosed）一律忽略，
+    // 避免竞态下用 ws !== webSocket 判断时 onOpen 早于赋值发生。
+    private var generation = 0
+
+    @Volatile
+    private var currentStatus = ConnectionStatus.DISCONNECTED
+        set(value) {
+            field = value
+            onStatusChange(value)
+        }
+
+    fun connect() {
+        synchronized(connectionLock) {
+            intentionalDisconnect = false
+            // 已有连接、正在连接或已有重连任务时不再发起新连接。
+            if (webSocket != null || (connectJob?.isActive == true) || (reconnectJob?.isActive == true)) return
+            connectJob = scope.launch {
+                try { openWebSocket() } finally { connectJob = null }
+            }
+        }
+    }
+
+    fun disconnect() {
+        intentionalDisconnect = true
+        generation++ // 让当前 socket 的迟到回调全部失效
+        currentStatus = ConnectionStatus.DISCONNECTED
+        synchronized(connectionLock) {
+            connectJob?.cancel(); connectJob = null
+            reconnectJob?.cancel(); reconnectJob = null
+        }
+        heartbeatJob?.cancel(); heartbeatJob = null
+        webSocket?.cancel()
+        webSocket = null
+    }
+
+    /**
+     * 网络切换（Wi-Fi ↔ 4G/5G）后立即重连，不等 20s×2 心跳超时。
+     *
+     * 旧 socket 的 TCP 四元组随 IP 变化已失效；代次号 ++ 让其迟到回调全部作废，
+     * 退避计数清零（新网络从头开始），不做 dwell 直接建连。
+     * WebView 里的 SSE（审批卡）由浏览器 EventSource 自行重连，cookie 绑域名不变，
+     * 故这里无需触碰 WebView。
+     */
+    fun forceReconnect(reason: String = "network-changed") {
+        if (intentionalDisconnect) return
+        Log.i(TAG, "forceReconnect: $reason")
+        synchronized(connectionLock) {
+            reconnectJob?.cancel(); reconnectJob = null
+            connectJob?.cancel(); connectJob = null
+            generation++
+            webSocket?.cancel()
+            webSocket = null
+            reconnectAttempt = 0
+            currentStatus = ConnectionStatus.RECONNECTING
+            connectJob = scope.launch {
+                try { openWebSocket() } finally { connectJob = null }
+            }
+        }
+        heartbeatJob?.cancel(); heartbeatJob = null
+    }
+
+    private fun openWebSocket() {
+        if (intentionalDisconnect) return
+        val gen = ++generation
+        val request = Request.Builder()
+            .url(wsUrl)
+            .addHeader("Cookie", "dmb=$deviceToken")
+            .build()
+
+        currentStatus = if (reconnectAttempt == 0) ConnectionStatus.CONNECTING else ConnectionStatus.RECONNECTING
+
+        webSocket = client.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(ws: WebSocket, response: Response) {
+                if (gen != generation || intentionalDisconnect) { ws.cancel(); return }
+                reconnectAttempt = 0
+                appPingMisses = 0
+                currentStatus = ConnectionStatus.CONNECTED
+                Log.i(TAG, "WebSocket connected: $wsUrl")
+                startAppHeartbeat(ws)
+                // 画像上报：best-effort，失败不影响控制通道。
+                try {
+                    profileProvider?.invoke()?.let { json ->
+                        send(ws, "{\"type\":\"profile\",\"profile\":$json}")
+                        Log.i(TAG, "Capability profile reported")
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Profile report failed: ${e.message}")
+                }
+            }
+
+            override fun onMessage(ws: WebSocket, text: String) {
+                if (gen != generation || intentionalDisconnect) return
+                handleTextMessage(ws, text)
+            }
+
+            override fun onMessage(ws: WebSocket, bytes: ByteString) {
+                // Security: phone ignores all binary frames from PC; screenshots are phone -> PC only.
+                Log.w(TAG, "Ignored binary frame from server")
+            }
+
+            override fun onClosing(ws: WebSocket, code: Int, reason: String) {
+                ws.close(1000, null)
+            }
+
+            override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
+                if (gen != generation || intentionalDisconnect) return
+                Log.w(TAG, "WebSocket failure: ${t.message}")
+                webSocket = null
+                scheduleReconnect()
+            }
+
+            override fun onClosed(ws: WebSocket, code: Int, reason: String) {
+                if (gen != generation || intentionalDisconnect) return
+                webSocket = null
+                if (!intentionalDisconnect) scheduleReconnect()
+            }
+        })
+    }
+
+    private fun handleTextMessage(ws: WebSocket, text: String) {
+        when (val parsed = FrameCodec.parseText(text)) {
+            is FrameCodec.ParsedFrame.Instruction -> {
+                // Security: only PC sends instruction frames. Execute after blacklist check in executor.
+                scope.launch { executeInstruction(ws, parsed.frame) }
+            }
+            is FrameCodec.ParsedFrame.Ping -> send(ws, FrameCodec.encodePong())
+            is FrameCodec.ParsedFrame.Pong -> appPingMisses = 0
+            is FrameCodec.ParsedFrame.Event -> {
+                // Security: events are phone -> PC only. Never process server-sent events.
+                Log.w(TAG, "Ignored event frame from server")
+            }
+            is FrameCodec.ParsedFrame.Unknown -> Log.w(TAG, "Unknown frame type received")
+        }
+    }
+
+    private suspend fun executeInstruction(ws: WebSocket, frame: InstructionFrame) {
+        // Idempotency: replay last result for duplicate instructionId (§2.4)
+        if (pending.alreadyHandled(frame.instructionId)) {
+            if (pending.isInFlight(frame.instructionId)) {
+                val inFlight = ResultFrame(frame.instructionId, "error", error = ErrorInfo("duplicate", "instruction in flight"))
+                send(ws, FrameCodec.encodeResult(inFlight))
+            } else {
+                pending.lastResult(frame.instructionId)?.let { cached ->
+                    val rawData = pending.lastRawData(frame.instructionId)
+                    if (rawData != null) {
+                        send(ws, FrameCodec.encodeResultWithData(cached, rawData))
+                    } else {
+                        send(ws, FrameCodec.encodeResult(cached))
+                    }
+                }
+            }
+            return
+        }
+
+        pending.markInFlight(frame.instructionId)
+
+        val actionResult = try {
+            withContext(Dispatchers.IO) {
+                withTimeout(frame.timeoutMs) { executor.run(frame) }
+            }
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            ActionResult.Fail("timeout", "Instruction timed out")
+        } catch (e: Exception) {
+            ActionResult.Fail("execution_error", e.message ?: "Unknown error")
+        }
+
+        val resultFrame = when (actionResult) {
+            is ActionResult.Ok -> ResultFrame(frame.instructionId, "ok", data = actionResult.data)
+            is ActionResult.Fail -> ResultFrame(frame.instructionId, "error", error = ErrorInfo(actionResult.code, actionResult.message))
+        }
+
+        // Screenshot: send result frame (resolves PC pending) first, then binary image frame.
+        val dataJson = if (resultFrame.status == "ok") prepareResultData(frame.action, actionResult) else null
+        pending.store(frame.instructionId, resultFrame, dataJson)
+
+        if (resultFrame.status == "ok" && frame.action == "screenshot") {
+            val imageBase64 = (actionResult as ActionResult.Ok).data["imageBase64"] as? String
+            if (imageBase64 != null) {
+                if (dataJson != null) send(ws, FrameCodec.encodeResultWithData(resultFrame, dataJson))
+                val imageBytes = Base64.decode(imageBase64, Base64.NO_WRAP)
+                send(ws, FrameCodec.encodeScreenshotFrame(frame.instructionId, imageBytes))
+                return
+            }
+        }
+
+        if (dataJson != null) {
+            send(ws, FrameCodec.encodeResultWithData(resultFrame, dataJson))
+        } else {
+            send(ws, FrameCodec.encodeResult(resultFrame))
+        }
+    }
+
+    private fun send(ws: WebSocket, text: String) {
+        try { ws.send(text) } catch (e: Exception) { Log.e(TAG, "Send failed", e) }
+    }
+
+    private fun send(ws: WebSocket, bytes: ByteArray) {
+        try { ws.send(ByteString.of(*bytes)) } catch (e: Exception) { Log.e(TAG, "Send binary failed", e) }
+    }
+
+    private fun startAppHeartbeat(ws: WebSocket) {
+        heartbeatJob?.cancel()
+        heartbeatJob = scope.launch {
+            val myGen = generation
+            while (currentStatus == ConnectionStatus.CONNECTED && !intentionalDisconnect && isActive) {
+                delay(20_000L)
+                if (currentStatus != ConnectionStatus.CONNECTED || generation != myGen) break
+                appPingMisses++
+                if (appPingMisses >= 2) {
+                    Log.w(TAG, "2 app-layer pings without pong, reconnecting")
+                    generation++
+                    webSocket = null
+                    ws.cancel()
+                    scheduleReconnect()
+                    break
+                }
+                send(ws, FrameCodec.encodePing())
+            }
+        }
+    }
+
+    private fun scheduleReconnect() {
+        if (intentionalDisconnect) return
+        synchronized(connectionLock) {
+            if (reconnectJob?.isActive == true) return // 已有重连任务在跑，不再叠加
+            currentStatus = ConnectionStatus.RECONNECTING
+            reconnectJob = scope.launch {
+                try {
+                    val delayMs = min(1000L * (1L shl min(reconnectAttempt, 5)), 30_000L)
+                    val jitter = Random.nextLong(0, 200)
+                    delay(delayMs + jitter)
+                    reconnectAttempt++
+                    if (!intentionalDisconnect) openWebSocket()
+                } finally {
+                    reconnectJob = null
+                }
+            }
+        }
+    }
+
+    /** Send an event frame (phone -> PC only). Called by AccessibilityServiceImpl. */
+    fun sendEvent(event: EventFrame) {
+        val ws = webSocket
+        if (ws != null) {
+            send(ws, FrameCodec.encodeEvent(event))
+        } else {
+            Log.d(TAG, "No WebSocket; dropped event: ${event.event}")
+        }
+    }
+
+    companion object {
+        private const val TAG = "WebSocketManager"
+    }
+}
