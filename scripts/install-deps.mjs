@@ -46,7 +46,7 @@ function missingDeps() {
 }
 
 const deps = ['ws', 'qrcode']
-console.log('DSH Mobile Bridge - dependency check')
+console.log('DSH Mobile Agent - dependency check')
 console.log(`  root: ${root}`)
 console.log(`  node: ${process.version} ${version() ? 'OK' : '(needs >= 22)'}`)
 

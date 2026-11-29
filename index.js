@@ -1,5 +1,5 @@
 /**
- * dsh-mobile-bridge — Host 半身。
+ * dsh-mobile-agent — Host 半身。
  *
  * 目标：让手机浏览器在「不重建前端」的前提下接入本机 DSH Desktop。
  * 做法：自建一个边缘网关（edge）把手机流量反代到宿主 webServer，
@@ -53,7 +53,7 @@ import { createTunnelAlert } from './lib/tunnel-alert.js'
 import { resolvePublicBase } from './lib/tunnel.js'
 import { installIndexInjection } from './lib/index-inject.js'
 
-export const name = 'dsh-mobile-bridge'
+export const name = 'dsh-mobile-agent'
 
 /** 只依赖 Cordis 内核（ctx.on / ctx.inject / ctx.effect），不硬依赖任何 DSH Service。 */
 export const inject = []
@@ -764,7 +764,7 @@ export function apply(ctx, raw) {
   const log = (...parts) => {
     try {
       // eslint-disable-next-line no-console
-      console.log('[dsh-mobile-bridge]', ...parts)
+      console.log('[dsh-mobile-agent]', ...parts)
     } catch {
       /* ignore */
     }
@@ -1079,7 +1079,7 @@ export function apply(ctx, raw) {
             /* ignore */
           }
         },
-        'dsh-mobile-bridge: routes + edge + tunnel + index injection',
+        'dsh-mobile-agent: routes + edge + tunnel + index injection',
       )
     } catch (error) {
       log('activation failed:', error?.message ?? error, error?.stack ?? '')
@@ -1115,7 +1115,7 @@ export function apply(ctx, raw) {
         /* ignore */
       }
     },
-    'dsh-mobile-bridge: approval bridge + task notifier + timers',
+    'dsh-mobile-agent: approval bridge + task notifier + timers',
   )
 
   return undefined

@@ -1,4 +1,4 @@
-# DSH Mobile Bridge — Android 瘦客户端
+# DSH Mobile Agent — Android 瘦客户端
 
 基于 [`docs/design/TECH-DESIGN.md`](../docs/design/TECH-DESIGN.md) §4 实现的 Android 远程设备控制瘦客户端。手机端仅执行 PC 端下发、经人工审批的 `phone_control` 指令，不跑模型 / Node.js。
 
@@ -78,8 +78,8 @@ cd android
 
 主页面顶部 Banner「立即开启」跳转系统设置（首次安装知情同意页只展示一次）：
 
-1. **Android 13+ 受限设置**：设置 → 应用 → DSH Mobile Bridge → 更多（三点菜单）→ 允许受限设置 → 开启「获取应用操作」（侧载 APK 必需；Android 10 无此门禁）。
-2. **无障碍**：设置 → 无障碍 → 已下载的应用 → DSH Mobile Bridge → 开启服务。
+1. **Android 13+ 受限设置**：设置 → 应用 → DSH Mobile Agent → 更多（三点菜单）→ 允许受限设置 → 开启「获取应用操作」（侧载 APK 必需；Android 10 无此门禁）。
+2. **无障碍**：设置 → 无障碍 → 已下载的应用 → DSH Mobile Agent → 开启服务。
 3. 建议配置电池优化白名单 / 自启动 / 后台活动权限，避免 OEM 杀后台。
 
 配置：`canRetrieveWindowContent=true`（读 UI 树）、`canPerformGestures=true`（点击/滑动）、`canTakeScreenshot=true`（API 30+ 用 `takeScreenshot()`；API 29 截图返回 `screenshot_unsupported`）。

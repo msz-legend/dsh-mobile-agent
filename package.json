@@ -1,5 +1,5 @@
 {
-  "name": "dsh-mobile-bridge",
+  "name": "dsh-mobile-agent",
   "version": "0.6.1",
   "private": true,
   "type": "module",
@@ -50,11 +50,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/msz-legend/dsh-mobile-bridge.git"
+    "url": "git+https://github.com/msz-legend/dsh-mobile-agent.git"
   },
-  "homepage": "https://github.com/msz-legend/dsh-mobile-bridge#readme",
+  "homepage": "https://github.com/msz-legend/dsh-mobile-agent#readme",
   "bugs": {
-    "url": "https://github.com/msz-legend/dsh-mobile-bridge/issues"
+    "url": "https://github.com/msz-legend/dsh-mobile-agent/issues"
   },
   "dsh": {
     "bundle": {

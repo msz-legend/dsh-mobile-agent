@@ -1,7 +1,7 @@
-# DSH Phone Mirror
+# DSH Mobile Agent
 
 <p align="center">
-  <img src="icon.svg" width="72" alt="DSH Phone Mirror logo" />
+  <img src="icon.svg" width="72" alt="DSH Mobile Agent logo" />
 </p>
 
 <p align="center">
@@ -99,8 +99,8 @@ Then restart Desktop. The edge gateway starts automatically; `tunnelEnabled` def
 ## 5. Configuration
 
 ```yaml
-- id: dsh-mobile-bridge
-  name: 'dsh-mobile-bridge'
+- id: dsh-mobile-agent
+  name: 'dsh-mobile-agent'
   config:
     enabled: true
     edgeHost: '127.0.0.1'   # 'auto' picks LAN + loopback
@@ -151,4 +151,4 @@ This project uses the **MIT License** (with an additional attribution clause, se
 
 ---
 
-Issues / Discussions: <https://github.com/msz-legend/dsh-mobile-bridge>
+Issues / Discussions: <https://github.com/msz-legend/dsh-mobile-agent>

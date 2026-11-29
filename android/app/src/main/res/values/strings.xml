@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">DSH Mobile Bridge</string>
+    <string name="app_name">DSH Mobile Agent</string>
     
     <!-- Accessibility Service -->
-    <string name="accessibility_service_description">DSH Mobile Bridge 需要此权限来读取屏幕内容并模拟点击操作，以便在您的确认下远程控制此设备。\n\n功能说明：\n• 读取当前屏幕的界面元素\n• 模拟点击、滑动和文本输入\n• 截取屏幕截图\n• 启动应用和执行系统导航\n\n安全说明：\n• 操作执行前会在电脑上弹出确认卡，由您手动批准或拒绝\n• 若确认卡超时未处理，低风险操作会自动放行（高风险操作始终拦截，不会自动执行）\n• 支付、删除等敏感操作会被强制拦截\n• 您的数据不会被发送到服务器</string>
+    <string name="accessibility_service_description">DSH Mobile Agent 需要此权限来读取屏幕内容并模拟点击操作，以便在您的确认下远程控制此设备。\n\n功能说明：\n• 读取当前屏幕的界面元素\n• 模拟点击、滑动和文本输入\n• 截取屏幕截图\n• 启动应用和执行系统导航\n\n安全说明：\n• 操作执行前会在电脑上弹出确认卡，由您手动批准或拒绝\n• 若确认卡超时未处理，低风险操作会自动放行（高风险操作始终拦截，不会自动执行）\n• 支付、删除等敏感操作会被强制拦截\n• 您的数据不会被发送到服务器</string>
     
     <!-- Accessibility Banner -->
     <string name="accessibility_banner_title">让小助手帮你自动点击</string>
@@ -24,18 +24,18 @@
     
     <!-- Consent Page -->
     <string name="consent_title">使用须知</string>
-    <string name="consent_description">DSH Mobile Bridge 是一款远程设备控制应用，在您的确认下执行操作。\n\n本应用需要使用无障碍服务来：\n\n1. 读取屏幕内容\n   - 识别界面元素（按钮、输入框等）\n   - 帮助定位要操作的目标\n\n2. 模拟用户操作\n   - 点击按钮和链接\n   - 输入文本\n   - 滑动屏幕\n   - 启动应用\n   - 执行返回、主页等系统操作\n\n3. 截取屏幕截图\n   - 用于远程查看设备屏幕状态\n\n重要安全说明：\n• 操作执行前会在电脑上弹出确认卡，由您手动批准或拒绝\n• 确认卡超时未处理时，低风险操作会自动放行；高风险操作始终拦截，不会自动执行\n• 敏感操作（如支付、删除）会被强制拦截\n• 本应用不会读取或传输您的个人数据</string>
+    <string name="consent_description">DSH Mobile Agent 是一款远程设备控制应用，在您的确认下执行操作。\n\n本应用需要使用无障碍服务来：\n\n1. 读取屏幕内容\n   - 识别界面元素（按钮、输入框等）\n   - 帮助定位要操作的目标\n\n2. 模拟用户操作\n   - 点击按钮和链接\n   - 输入文本\n   - 滑动屏幕\n   - 启动应用\n   - 执行返回、主页等系统操作\n\n3. 截取屏幕截图\n   - 用于远程查看设备屏幕状态\n\n重要安全说明：\n• 操作执行前会在电脑上弹出确认卡，由您手动批准或拒绝\n• 确认卡超时未处理时，低风险操作会自动放行；高风险操作始终拦截，不会自动执行\n• 敏感操作（如支付、删除）会被强制拦截\n• 本应用不会读取或传输您的个人数据</string>
     <string name="consent_agree">我已阅读并理解上述说明</string>
     <string name="consent_continue">继续</string>
     
     <!-- Setup Guide Page -->
     <string name="setup_title">开启无障碍服务</string>
     <string name="setup_step1_title">步骤 1：允许受限设置（Android 13+）</string>
-    <string name="setup_step1_desc">由于您的 Android 版本需要此设置，请按以下路径操作：\n\n设置 → 应用 → DSH Mobile Bridge → 更多（三点菜单）→ 允许受限设置\n\n开启「获取应用操作」权限。</string>
+    <string name="setup_step1_desc">由于您的 Android 版本需要此设置，请按以下路径操作：\n\n设置 → 应用 → DSH Mobile Agent → 更多（三点菜单）→ 允许受限设置\n\n开启「获取应用操作」权限。</string>
     <string name="setup_step2_title">步骤 2：开启无障碍服务</string>
-    <string name="setup_step2_desc">返回上一级菜单，点击「无障碍」→ 「已安装的应用」→ 找到「DSH Mobile Bridge」→ 开启服务。\n\n开启后，您可以在通知栏看到无障碍服务正在运行。</string>
+    <string name="setup_step2_desc">返回上一级菜单，点击「无障碍」→ 「已安装的应用」→ 找到「DSH Mobile Agent」→ 开启服务。\n\n开启后，您可以在通知栏看到无障碍服务正在运行。</string>
     <string name="setup_battery_optimization_title">步骤 3：电池优化（推荐）</string>
-    <string name="setup_battery_optimization_desc">为确保连接稳定，建议禁用电池优化：\n\n设置 → 应用 → DSH Mobile Bridge → 电池 → 设为「无限制」\n\n部分设备还需在「自启动管理」中开启自启动权限。</string>
+    <string name="setup_battery_optimization_desc">为确保连接稳定，建议禁用电池优化：\n\n设置 → 应用 → DSH Mobile Agent → 电池 → 设为「无限制」\n\n部分设备还需在「自启动管理」中开启自启动权限。</string>
     <string name="setup_open_accessibility">前往无障碍设置</string>
     <string name="setup_skip">稍后设置</string>
     
@@ -67,7 +67,7 @@
     <!-- Foreground Service Notification -->
     <string name="notification_channel_name">控制服务</string>
     <string name="notification_channel_desc">保持与远程服务器的连接</string>
-    <string name="notification_title">DSH Mobile Bridge 运行中</string>
+    <string name="notification_title">DSH Mobile Agent 运行中</string>
     <string name="notification_text">已连接到服务器，等待指令…</string>
     <string name="notification_disconnected">未连接到服务器</string>
 
