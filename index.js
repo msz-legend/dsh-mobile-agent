@@ -92,6 +92,9 @@ const asPositiveInt = (value, fallback) => {
 /** 「本次操作在手机上执行」模式：由 PC UI 的手机图标切换，仅影响 systemPrompt 引导，不改工具链。 */
 const phoneMode = { enabled: false }
 
+/** 手机模式开启时的审批倒计时（毫秒）：用户决定降到 5 秒以加快自动化执行。 */
+const PHONE_MODE_APPROVAL_TIMEOUT_MS = 5_000
+
 function normalize(raw) {
   const input = raw !== null && typeof raw === 'object' ? raw : {}
   const config = { ...DEFAULTS }
@@ -783,7 +786,12 @@ export function apply(ctx, raw) {
     }
   }
 
-  const bridge = createApprovalBridge({ config, hub, always, args, origins, log, notify, getTitle: sessionTitleOf })
+  const bridge = createApprovalBridge({
+    config, hub, always, args, origins, log, notify, getTitle: sessionTitleOf,
+    // 手机模式开启时把审批倒计时缩短到 5 秒（仅作用于已推送审批卡的 timer 路径，
+    // 符合用户"打开 AI 控制手机后倒计时降到 5 秒加快运行"的决定）；关闭时回落到配置值。
+    timeoutMsOf: ({ baseTimeoutMs }) => (phoneMode.enabled === true ? PHONE_MODE_APPROVAL_TIMEOUT_MS : baseTimeoutMs),
+  })
   const disposeApproval = ctx.on('approval/request', bridge.handler, { prepend: true, global: true })
   log(`approval bridge attached (timeout local=${config.approvalTimeoutMs}ms remote=${config.approvalTimeoutRemoteMs}ms)`)
 

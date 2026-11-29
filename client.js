@@ -54,8 +54,8 @@ window.__ModuleLoader__.load({
       address: ZH ? '访问地址' : 'Access URL',
       bindTitle: ZH ? '绑定密码' : 'Binding password',
       bindHint: ZH
-        ? '手机打开地址后手动输入本密码完成绑定。二维码只含地址、不含密码；密码长期有效，改密码不影响已绑定设备。'
-        : 'Open the URL on your phone and enter this password to bind. The QR contains the URL only, never the password; it is long-lived and rotating it does not disconnect bound devices.',
+        ? '手机扫下面的二维码即可连接：APP 扫会自动配对，浏览器扫会打开配对页一键绑定。扫码失败时可在下方展开备用方式手动输入绑定密码。'
+        : 'Scan the QR below: the app pairs automatically, a phone browser opens the one-tap bind page. If scanning fails, expand the fallback below to enter the binding password.',
       bindShow: ZH ? '查看绑定密码' : 'Show binding password',
       bindCopy: ZH ? '复制密码' : 'Copy password',
       bindCopied: ZH ? '已复制。' : 'Copied.',
@@ -67,11 +67,14 @@ window.__ModuleLoader__.load({
       bindBadLength: ZH ? '密码长度需为 6–64 字符。' : 'Password must be 6–64 characters.',
       bindFailed: ZH ? '操作失败，请刷新重试。' : 'Action failed — refresh and retry.',
       bindCustomNote: ZH ? '当前为自定义密码。' : 'Using a custom password.',
+      quickLinkQrHint: ZH
+        ? '扫码连接（5 分钟内有效，扫过即失效；二维码只含一次性连接码，不含绑定密码）'
+        : 'Scan to connect (valid for 5 minutes, single use; the QR carries a one-time code, never the password)',
+      pairCardTitle: ZH ? '连接手机' : 'Connect your phone',
+      pairRefreshQr: ZH ? '刷新二维码' : 'Refresh QR',
+      pairFallback: ZH ? '扫码失败？用绑定密码（备用方式）' : 'Scan failed? Use the binding password (fallback)',
       bindQrAlt: ZH ? '绑定地址二维码' : 'Binding address QR code',
       quickLinkQrAlt: ZH ? '一键配对二维码' : 'One-tap pairing QR code',
-      quickLinkQrHint: ZH
-        ? '一键配对二维码（手机扫码直接连接，60 秒内有效，扫过即失效）'
-        : 'One-tap pairing QR (scan with the app to connect; valid 60s, single use)',
       phoneModeBtn: ZH ? 'AI控制手机' : 'AI control phone',
       phoneModeOnToast: ZH ? '已切换到手机模式，后续操作将在手机上执行' : 'Phone mode on — further actions will run on the phone',
       phoneModeOffToast: ZH ? '已切回电脑模式' : 'Switched back to computer mode',
@@ -104,10 +107,13 @@ window.__ModuleLoader__.load({
         ? '设备列表加载失败：请刷新页面；若仍失败，说明桌面插件未加载最新版本，请重启 DSH Desktop 后再试。'
         : 'Failed to load devices. Refresh; if it persists, restart DSH Desktop so the plugin loads the latest version.',
       clientLoaded: ZH ? '手机端已加载' : 'Client half loaded',
-      groupBasic: ZH ? '基础信息' : 'Basic',
+      groupBasic: ZH ? '连接状态' : 'Connection status',
       groupFeature: ZH ? '插件功能' : 'Features',
-      groupNetwork: ZH ? '网络与推送' : 'Network & Push',
+      groupConnect: ZH ? '连接手机' : 'Connect phone',
+      groupAccess: ZH ? '手机与权限' : 'Phone & access',
+      groupNetwork: ZH ? '网络接入' : 'Network access',
       groupLearn: ZH ? '应用自动学习' : 'App learning',
+      groupNotify: ZH ? '通知与通道' : 'Notifications & channels',
       groupChannels: ZH ? '连接通道（手机切换）' : 'Connection channels (phone switch)',
       channelsHint: ZH
         ? '手机默认走主通道；断线会自动轮换到下一个可用通道。这里可查看候选通道，或手动指定手机切到某一条。'
@@ -381,7 +387,7 @@ window.__ModuleLoader__.load({
 .dmb-cell b{display:block;font-size:19px;line-height:1.2;margin-top:2px;word-break:break-word}
 .dmb-muted{color:var(--dsw-alias-label-tertiary,#666);font-size:12px;overflow-wrap:anywhere}
 .dmb-addr{word-break:break-all;overflow-wrap:anywhere;font:12px/1.5 ui-monospace,Consolas,monospace;background:rgba(127,127,127,.08);padding:8px 10px;border-radius:8px;margin:8px 0;max-width:100%;box-sizing:border-box}
-.dmb-qr{display:block;width:100%;max-width:220px;margin:10px auto;border-radius:10px;background:#fff;padding:6px;box-sizing:border-box}
+.dmb-qr{display:block;width:100%;max-width:180px;margin:10px auto;border-radius:10px;background:#fff;padding:6px;box-sizing:border-box}
 .dmb-settings .dmb-btn{margin-top:8px;width:100%;max-width:100%;box-sizing:border-box}
 .dmb-settings .dmb-device-actions .dmb-btn{width:auto;max-width:none;margin-top:0;padding:6px 10px;min-height:32px;font-size:13px}
 .dmb-settings .dmb-bind .dmb-device-actions .dmb-btn{width:100%;max-width:100%;margin-top:8px;padding:9px 14px;min-height:44px;font-size:14px}
@@ -395,6 +401,10 @@ window.__ModuleLoader__.load({
 .dmb-bind .dmb-device-actions,.dmb-sf .dmb-device-actions{margin-top:8px;justify-content:flex-start}
 .dmb-bind .dmb-password{font:600 18px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:2px;
   word-break:break-all;overflow-wrap:anywhere;background:rgba(127,127,127,.08);padding:10px 12px;border-radius:8px;margin:8px 0}
+.dmb-pair-fallback{margin-top:12px}
+.dmb-pair-fallback summary{cursor:pointer;color:var(--dsw-alias-label-tertiary,#666);font-size:12px;padding:6px 0;list-style:none}
+.dmb-pair-fallback summary::-webkit-details-marker{display:none}
+.dmb-pair-fallback > p{margin:4px 0}
 .dmb-sf-choice{display:flex;flex-wrap:wrap;gap:12px;margin-top:8px;font-size:13px}
 .dmb-sf-choice label{display:flex;align-items:center;gap:6px;cursor:pointer}
 .dmb-sf-choice input{width:auto;margin:0}
@@ -1689,12 +1699,11 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       )
     }
 
-    /** 绑定密码卡片：桌面端查看/复制/重生成/自定义密码；二维码只含地址、不含密码。 */
+    /** 连接手机卡片：一个二维码同时服务 APP 与浏览器；绑定密码收进折叠兜底区。 */
     function BindingCard() {
       ensureStyle()
       const [st, setSt] = react.useState(undefined)
       const [scanQr, setScanQr] = react.useState(undefined)
-      const [custom, setCustom] = react.useState('')
       const [busy, setBusy] = react.useState(false)
       const [msg, setMsg] = react.useState(undefined)
       const load = () => {
@@ -1704,8 +1713,8 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
             if (j && j.ok === true) setSt(j)
           })
           .catch(() => undefined)
-        // 一键配对二维码：loopback-only 端点签发一次性连接码并编码为 dshmobile:// 深链，
-        // 手机 APP 扫码后可直接回填地址+连接码完成配对（旧 pairing.json 二维码只含普通 URL，APP 不识别）。
+        // 扫码连接二维码：loopback-only 端点签发一次性连接码，编码为 https 配对 URL
+        // （APP 识别 URL 里的 base+code 自动配对；浏览器打开同一 URL 显示一键绑定按钮）。
         fetch(BASE + '/quick-link', {
           method: 'POST',
           credentials: 'same-origin',
@@ -1767,7 +1776,6 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
                 hasCustomBinding: j.hasCustomBinding,
                 createdAt: j.createdAt,
               }))
-              setCustom('')
               setMsg(chosen === '' ? T.bindRegened : T.bindSaved)
             } else if (j && j.error === 'binding-password-length') setMsg(T.bindBadLength)
             else setMsg(T.bindFailed)
@@ -1780,36 +1788,29 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       return h(
         'div',
         { className: 'dmb-bind' },
-        h('div', { className: 'dmb-devices-title' }, T.bindTitle),
+        h('div', { className: 'dmb-devices-title' }, T.pairCardTitle),
         h('div', { className: 'dmb-muted' }, T.bindHint),
-        st?.password ? h('div', { className: 'dmb-password' }, st.password) : null,
-        st?.hasCustomBinding === true ? h('div', { className: 'dmb-muted' }, T.bindCustomNote) : null,
         h('div', { className: 'dmb-muted' }, T.quickLinkQrHint),
-        scanQr ? h('img', { className: 'dmb-qr', src: scanQr, alt: T.quickLinkQrAlt }) : null,
-        st?.pairUrl ? h('div', { className: 'dmb-addr' }, st.pairUrl) : null,
-        st?.qrDataUrl ? h('img', { className: 'dmb-qr', src: st.qrDataUrl, alt: T.bindQrAlt }) : null,
+        scanQr
+          ? h('img', { className: 'dmb-qr', src: scanQr, alt: T.quickLinkQrAlt })
+          : h('div', { className: 'dmb-muted' }, T.bindFailed),
         h(
           'div',
           { className: 'dmb-device-actions' },
-          h('button', { type: 'button', className: 'dmb-btn', disabled: busy, onClick: load }, T.refresh),
-          h('button', { type: 'button', className: 'dmb-btn', disabled: busy || !st?.password, onClick: copy }, T.bindCopy),
-          h('button', { type: 'button', className: 'dmb-btn', disabled: busy, onClick: () => regenerate(undefined) }, T.bindRegen),
+          h('button', { type: 'button', className: 'dmb-btn', disabled: busy, onClick: load }, T.pairRefreshQr),
         ),
-        h('input', {
-          type: 'password',
-          placeholder: T.bindCustomPh,
-          value: custom,
-          maxLength: 64,
-          autoComplete: 'off',
-          onChange: (e) => setCustom(e.target.value),
-        }),
         h(
-          'div',
-          { className: 'dmb-device-actions' },
+          'details',
+          { className: 'dmb-pair-fallback' },
+          h('summary', null, T.pairFallback),
+          st?.pairUrl ? h('div', { className: 'dmb-addr' }, st.pairUrl) : null,
+          st?.password ? h('div', { className: 'dmb-password' }, st.password) : null,
+          st?.hasCustomBinding === true ? h('div', { className: 'dmb-muted' }, T.bindCustomNote) : null,
           h(
-            'button',
-            { type: 'button', className: 'dmb-btn primary', disabled: busy, onClick: () => regenerate(custom) },
-            T.bindCustom,
+            'div',
+            { className: 'dmb-device-actions' },
+            h('button', { type: 'button', className: 'dmb-btn', disabled: busy || !st?.password, onClick: copy }, T.bindCopy),
+            h('button', { type: 'button', className: 'dmb-btn', disabled: busy, onClick: () => regenerate(undefined) }, T.bindRegen),
           ),
         ),
         msg ? h('div', { className: 'dmb-muted' }, msg) : null,
@@ -2407,6 +2408,13 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       const data = useOverview()
 
       const desktop = data?.loopback === true
+      // 面板按「用户要完成的事」分组，而不是按实现模块：状态 → 连接 → 权限 → 网络 → 学习 → 通知。
+      const group = (title, ...children) => h(
+        'div',
+        { className: 'dmb-group' },
+        h('div', { className: 'dmb-group-title' }, title),
+        h('div', { className: 'dmb-group-body' }, ...children),
+      )
       const timeoutText =
         data?.timeout === undefined
           ? '—'
@@ -2456,41 +2464,11 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
           ? h(
               'div',
               null,
-              h(
-                'div',
-                { className: 'dmb-group' },
-                h('div', { className: 'dmb-group-title' }, T.groupFeature),
-                h(
-                  'div',
-                  { className: 'dmb-group-body' },
-                  h(BindingCard, null),
-                  h(DeviceManager, null),
-                  h(RulesCard, null),
-                  h(SakuraCard, null),
-                ),
-              ),
-              h(
-                'div',
-                { className: 'dmb-group' },
-                h('div', { className: 'dmb-group-title' }, T.groupLearn),
-                h(
-                  'div',
-                  { className: 'dmb-group-body' },
-                  h(AppLearningCard, null),
-                ),
-              ),
-              h(
-                'div',
-                { className: 'dmb-group' },
-                h('div', { className: 'dmb-group-title' }, T.groupNetwork),
-                h(
-                  'div',
-                  { className: 'dmb-group-body' },
-                  h(TailscaleCard, null),
-                  h(CloudflareCard, null),
-                  h(ChannelCard, null),
-                ),
-              ),
+              group(T.groupConnect, h(BindingCard, null)),
+              group(T.groupAccess, h(DeviceManager, null), h(RulesCard, null)),
+              group(T.groupNetwork, h(TailscaleCard, null), h(CloudflareCard, null), h(SakuraCard, null)),
+              group(T.groupLearn, h(AppLearningCard, null)),
+              group(T.groupNotify, h(ChannelCard, null)),
             )
           : h(
               'div',

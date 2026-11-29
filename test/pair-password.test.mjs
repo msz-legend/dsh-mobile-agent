@@ -19,6 +19,7 @@ import { registerRoutes, createPairAttemptLimiter, ROUTE_BASE } from '../lib/rou
 
 const PASSWORD = 'test-pass-123'
 const log = () => undefined
+const routesTextForQr = () => fs.readFileSync(new URL('../lib/routes.js', import.meta.url), 'utf8')
 
 const makeEnv = ({ maxDevices = 5, pairLimiter, presetDevices = 0, randomPassword = () => PASSWORD, quickLink } = {}) => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'dmb-bind-'))
@@ -366,8 +367,10 @@ const pass = (name) => {
     assert.equal(ok.json.publicBase, 'http://127.0.0.1:8787')
     assert.match(ok.json.deepLink, /^dshmobile:\/\/pair\/\?base=/)
     assert.match(ok.json.deepLink, /code=483905$/)
+    assert.equal(ok.json.webUrl, 'http://127.0.0.1:8787/plugins/dsh-mobile-bridge/pair?base=http%3A%2F%2F127.0.0.1%3A8787&code=483905')
     assert.equal(typeof ok.json.qrDataUrl, 'string')
     assert.match(ok.json.qrDataUrl, /^data:image\/png;base64,/)
+    assert.match(routesTextForQr(), /const qr = await qrDataUrl\(webUrl\)/, '二维码必须编码 webUrl 而非仅 APP 深链')
     assert.ok(ok.json.expiresAt > ok.json.ttlMs)
 
     const blocked = await env.request('POST', `${ROUTE_BASE}/quick-link`, {
@@ -406,6 +409,7 @@ const pass = (name) => {
       headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-dmb-forwarded-for': '7.7.7.7' },
     })
     assert.equal(replay.status, 403)
+    assert.match(replay.text, /name="code" value="777888"/, '失败重试应保留一次性码，不让用户重新扫码')
     assert.equal(env.pairing.listDevices().length, 1, 'replay must not issue a second device')
 
     const pw = await env.request('POST', `${ROUTE_BASE}/pair`, {
@@ -415,6 +419,31 @@ const pass = (name) => {
     assert.equal(pw.status, 303)
     assert.equal(env.pairing.listDevices().length, 2, 'legacy password path still works')
     pass('Q2 code issues device once, replay rejected, legacy password still works')
+  } finally {
+    await env.close()
+  }
+}
+
+// Q3：带 code 的 /pair 页面首屏给一键绑定（隐藏 code），密码表单收进折叠兜底区；非法 code 退回密码表单。
+{
+  const env = makeEnv()
+  try {
+    const oneTap = await env.request('GET', `${ROUTE_BASE}/pair?code=483905&base=http%3A%2F%2F127.0.0.1%3A8787`)
+    assert.equal(oneTap.status, 200)
+    assert.match(oneTap.text, /name="code" value="483905"/)
+    assert.match(oneTap.text, /class="onetap"/)
+    assert.match(oneTap.text, /<details class="manualbox">/)
+    assert.match(oneTap.text, /name="password"/, '兜底密码表单必须保留')
+    assert.doesNotMatch(oneTap.text, /name="password"[^>]*autofocus/, '一键入口不应把焦点抢到折叠区密码框')
+    assert.doesNotMatch(oneTap.text, /requestSubmit/)
+    assert.doesNotMatch(oneTap.text, /location\.hash/)
+
+    const invalid = await env.request('GET', `${ROUTE_BASE}/pair?code=abc`)
+    assert.equal(invalid.status, 200)
+    assert.doesNotMatch(invalid.text, /name="code"/)
+    assert.match(invalid.text, /name="password"[^>]*autofocus/)
+    assert.doesNotMatch(invalid.text, /<details class="manualbox">/)
+    pass('Q3 /pair?code= one-tap + collapsed password fallback; invalid code keeps password form')
   } finally {
     await env.close()
   }

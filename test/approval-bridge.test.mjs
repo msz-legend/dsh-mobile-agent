@@ -56,6 +56,7 @@ function makeHarness(options = {}) {
   const bridge = createApprovalBridge({
     config, hub, always, args, origins, log, now: Date.now, notify,
     getTitle: options.getTitle,
+    timeoutMsOf: options.timeoutMsOf,
   })
   return {
     bridge,
@@ -141,6 +142,33 @@ await test('card timeout with auto-allow disabled → unavailable (fail closed)'
   const h = makeHarness({ timeoutMs: 40, autoAllow: false })
   const outcome = await h.bridge.handler(req(), async () => 'next-value')
   assert.equal(outcome, 'unavailable')
+})
+
+// 4c) 动态超时覆盖：timeoutMsOf 的返回值同时作用于卡片展示与 timer（手机模式 5s 的基础）
+await test('dynamic timeout override applies to card and timer', async () => {
+  let observed
+  const h = makeHarness({
+    timeoutMs: 60_000,
+    timeoutMsOf: (ctx) => {
+      observed = ctx
+      return 30
+    },
+  })
+  const pending = h.bridge.handler(req(), async () => 'next-value')
+  const request = approvalOf(h.events)
+  assert.equal(request.timeoutMs, 30, '卡片 timeoutMs 使用覆盖值')
+  assert.equal(request.expiresAt - request.issuedAt, 30, 'expiresAt 同步覆盖值')
+  assert.equal(observed.baseTimeoutMs, 60_000, '回调收到配置基准值')
+  assert.equal(observed.toolName, 'bash')
+  assert.equal(await pending, 'allowed-once', 'timer 按覆盖值走完自动放行')
+})
+
+// 4d) timeoutMsOf 返回非法值（0/负数/NaN）时回落到配置基准
+await test('invalid dynamic timeout falls back to base', async () => {
+  const h = makeHarness({ timeoutMs: 40, timeoutMsOf: () => NaN })
+  const pending = h.bridge.handler(req(), async () => 'next-value')
+  assert.equal(approvalOf(h.events).timeoutMs, 40)
+  assert.equal(await pending, 'allowed-once')
 })
 
 // 5) 无设备 + 远程会话 → unavailable，绝不 next() 静默放行

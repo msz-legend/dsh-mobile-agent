@@ -352,4 +352,45 @@ const client = read('../client.js')
   pass('C22 dual-channel: PC whitelist routes + phone switch frame + auto-failover')
 }
 
+// 附加 C23：连接手机卡片只显示一个二维码；密码折叠兜底；面板按用户任务顺序分组。
+{
+  const client = read('../client.js')
+  assert.match(client, /pairCardTitle: ZH \? '连接手机'/)
+  assert.match(client, /pairRefreshQr: ZH \? '刷新二维码'/)
+  assert.match(client, /pairFallback: ZH \? '扫码失败？用绑定密码（备用方式）'/)
+  assert.match(client, /valid for 5 minutes/)
+  assert.doesNotMatch(client, /60 秒内有效|valid 60s/)
+  assert.match(client, /h\(\s*'details',\s*\{ className: 'dmb-pair-fallback' \}/)
+  assert.match(client, /\.dmb-qr\{[^}]*max-width:180px/)
+  // 自定义密码输入框已删除。
+  assert.doesNotMatch(client, /placeholder: T\.bindCustomPh/)
+  assert.doesNotMatch(client, /onClick: \(\) => regenerate\(custom\)/)
+  assert.doesNotMatch(client, /setCustom\(/)
+  // 只保留一个二维码 img（quick-link），pairing.json 的地址二维码不再渲染。
+  assert.doesNotMatch(client, /src: st\?\.qrDataUrl/)
+  // 分组顺序：连接状态 → 连接手机 → 手机与权限 → 网络接入 → 应用自动学习 → 通知与通道。
+  const markers = [
+    'group(T.groupConnect',
+    'group(T.groupAccess',
+    'group(T.groupNetwork',
+    'group(T.groupLearn',
+    'group(T.groupNotify',
+  ].map((token) => client.indexOf(token))
+  assert.ok(markers.every((index) => index > 0), 'all settings groups must be mounted')
+  assert.deepEqual(markers, [...markers].sort((a, b) => a - b), 'settings groups must follow task order')
+  pass('C23 single QR + collapsed password fallback + task-ordered settings groups')
+}
+
+// C24：手机模式开启时审批倒计时降到 5 秒（用户决定），通过动态超时覆盖实现。
+{
+  const index = read('../index.js')
+  const bridge = read('../lib/approval-bridge.js')
+  assert.match(index, /PHONE_MODE_APPROVAL_TIMEOUT_MS\s*=\s*5_000/)
+  assert.match(index, /phoneMode\.enabled === true \? PHONE_MODE_APPROVAL_TIMEOUT_MS : baseTimeoutMs/)
+  assert.match(index, /timeoutMsOf:/)
+  assert.match(bridge, /timeoutMsOf/)
+  assert.match(bridge, /Number\.isFinite\(dynamic\) && dynamic > 0/)
+  pass('C24 phone-mode 5s approval countdown via dynamic timeout override')
+}
+
 console.log(`\n${passed} checks passed`)
