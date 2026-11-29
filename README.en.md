@@ -17,6 +17,19 @@
 
 ---
 
+## 📥 Download the Android APP (v0.7.0, officially signed)
+
+**[⬇️ Download APK](https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.7.0/dsh-mobile-agent-v0.7.0.apk)** (Android 10+, 14 MB)
+
+Install steps:
+1. Download the APK on your phone and tap to install. When prompted about "unknown sources", choose **Allow** (first-time install requires enabling "install unknown apps" in settings).
+2. Open the APP, accept the notice, and **manually enable the Accessibility service** (the system does not allow apps to enable it programmatically).
+3. In DSH Desktop → Settings → Phone Bridge, get the pairing password or scan the QR code to finish pairing.
+
+> All versions and checksums are in [Releases](https://github.com/msz-legend/dsh-mobile-agent/releases). The APK is signed with this project's own key and is not a Google Play listing.
+
+---
+
 > 🤖 **Agent drives your phone**: 15 atomic capabilities behind a mandatory human-approval gate.
 > 🧠 **Teach once, reuse forever**: record a demonstration → verify → reuse the learned App recipe.
 > 🔐 **Safe by design**: every action needs your confirmation; high-risk actions are never auto-approved.

@@ -17,6 +17,19 @@
 
 ---
 
+## 📥 下载安卓 APP（v0.7.0 正式签名版）
+
+**[⬇️ 点击下载 APK 安装包](https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.7.0/dsh-mobile-agent-v0.7.0.apk)**（Android 10+，14 MB）
+
+安装步骤：
+1. 用手机下载上面的 APK 并点击安装；系统提示「未知来源」时选择**允许**（首次安装需在设置里开启「安装未知应用」权限）。
+2. 打开 APP，勾选知情同意，并**手动开启无障碍服务**（系统不允许程序代开）。
+3. 在电脑 DSH → 设置 → 手机分身 获取绑定密码或扫码，完成配对即可使用。
+
+> 全部历史版本与校验信息见 [Releases](https://github.com/msz-legend/dsh-mobile-agent/releases)。APK 使用本项目自签名密钥，非 Google Play 上架版本。
+
+---
+
 > 🤖 **Agent 操作手机**：15 项原子能力 + 强制人工审批，让 DSH 的 AI 安全地点亮你的手机屏幕。
 > 🧠 **教一次就会**：录制式示范 → 校验 → 复用，Agent 自己沉淀每个 App 的操作配方。
 > 🔐 **安全可控**：每一条操作都要经过你的确认，高危动作永不允许自动放行。
