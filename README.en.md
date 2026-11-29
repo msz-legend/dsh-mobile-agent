@@ -7,8 +7,8 @@
 **Let your AI Agent actually drive your Android phone — teach it once, it does it itself.**
 
 <img alt="MIT License" src="https://img.shields.io/badge/license-MIT-green" />
-<img alt="Node >= 22" src="https://img.shields.io/badge/node-v22-blue" />
-<img alt="DSH >= 0.1.0" src="https://img.shields.io/badge/dsh-v0.1.0-blue" />
+<img alt="Node 22+" src="https://img.shields.io/badge/node-v22-blue" />
+<img alt="DSH 0.1.0+" src="https://img.shields.io/badge/dsh-v0.1.0-blue" />
 <img alt="Android" src="https://img.shields.io/badge/Android-10-blue" />
 
 中文 · [English](./README.en.md) · [日本語](./README.ja.md)

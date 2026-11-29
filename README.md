@@ -7,8 +7,8 @@
 **让 AI Agent 真正接管你的安卓手机——教一次，它就会自己操作。**
 
 <img alt="MIT License" src="https://img.shields.io/badge/license-MIT-green" />
-<img alt="Node >= 22" src="https://img.shields.io/badge/node-v22-blue" />
-<img alt="DSH >= 0.1.0" src="https://img.shields.io/badge/dsh-v0.1.0-blue" />
+<img alt="Node 22+" src="https://img.shields.io/badge/node-v22-blue" />
+<img alt="DSH 0.1.0+" src="https://img.shields.io/badge/dsh-v0.1.0-blue" />
 <img alt="Android" src="https://img.shields.io/badge/Android-10-blue" />
 
 [English](./README.en.md) · [日本語](./README.ja.md) · 中文
