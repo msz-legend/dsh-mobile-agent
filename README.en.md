@@ -93,8 +93,8 @@ Restart Desktop; the edge gateway starts automatically (default `tunnelEnabled: 
 ## ⚙️ Configuration
 
 ```yaml
-- id: dsh-mobile-agent
-  name: 'dsh-mobile-agent'
+- id: dsh-mobile-bridge
+  name: 'dsh-mobile-bridge'
   config:
     enabled: true
     edgeHost: '127.0.0.1'        # 'auto' picks LAN + loopback

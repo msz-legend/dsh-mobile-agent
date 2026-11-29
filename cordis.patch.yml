@@ -1,12 +1,12 @@
-# dsh-mobile-agent bundle patch.
+# DSH Mobile Agent bundle patch.
 #
 # 只插入一行，不覆盖、不禁用任何既有行 —— 这是刻意的：
 # 业务约束要求「不修改 DSH 源码，只用官方插件机制」，而本插件连宿主配置都不需要改。
 # 原因见 README「零配置」一节：edge 反代会把 Host/Origin 改写成 loopback，
 # 因此不需要 connection.trustedHosts，也不需要 web-runtime.publicUrl。
 - insert:
-    - id: dsh-mobile-agent
-      name: 'dsh-mobile-agent'
+    - id: dsh-mobile-bridge
+      name: 'dsh-mobile-bridge'
       config:
         enabled: true
         # edge 监听端口（Tailscale serve 或局域网直连都指向它）。

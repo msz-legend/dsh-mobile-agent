@@ -93,8 +93,8 @@ plugin_manager action=install_bundle target=<本目录绝对路径>
 ## ⚙️ 配置
 
 ```yaml
-- id: dsh-mobile-agent
-  name: 'dsh-mobile-agent'
+- id: dsh-mobile-bridge
+  name: 'dsh-mobile-bridge'
   config:
     enabled: true
     edgeHost: '127.0.0.1'        # 'auto' 自动选 LAN + loopback

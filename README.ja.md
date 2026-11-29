@@ -93,8 +93,8 @@ Desktop を再起動するとエッジゲートウェイが自動起動します
 ## ⚙️ 設定
 
 ```yaml
-- id: dsh-mobile-agent
-  name: 'dsh-mobile-agent'
+- id: dsh-mobile-bridge
+  name: 'dsh-mobile-bridge'
   config:
     enabled: true
     edgeHost: '127.0.0.1'        # 'auto' で LAN + loopback を自動選択
