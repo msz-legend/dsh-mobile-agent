@@ -173,6 +173,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
   assert.match(client, /workspace\.picker\.directoryFlow/)
   assert.match(client, /fetch\(BASE \+ '\/directory\/pick'/, 'D6 目录流必须打自己的同源路由')
   assert.match(client, /installDirectoryFlow\(slots\)/, 'D6 apply 必须安装目录流')
+  // single 槽位同优先级会互相顶掉，宿主原生 directory-picker-native 占 0，我们必须在别的优先级。
+  assert.match(client, /priority: -1/, 'D6 目录流必须用非 0 优先级注册')
   assert.match(client, /function installTitleFix\(\)/, 'D6 标题修复必须存在')
   assert.match(client, /— ⬤/, 'D6 固定图标后缀必须存在')
   assert.match(index, /pickDirectory: async \(signal\)/, 'D6 Host 必须提供目录选择回调')

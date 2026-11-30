@@ -280,6 +280,42 @@ window.__ModuleLoader__.load({
       dirPickBusy: ZH ? '电脑上已有一个目录选择窗口' : 'A directory picker is already open on your computer',
       dirPickUnavailable: ZH ? '桌面目录选择不可用' : 'Desktop directory picker unavailable',
       dirPickTimeout: ZH ? '目录选择超时，请重试' : 'Directory picker timed out — try again',
+      // 首屏欢迎卡（只给手机面：APP 或手机浏览器；桌面那份欢迎仍归 windows-mcp）。
+      // 入口名写「Mobile Agent」——宿主设置分区的实际标题就是 T.settingsTitle。
+      welcomeEyebrow: 'DSH-MOBILE-AGENT',
+      welcomeTitle: ZH ? '欢迎使用 DSH Mobile Agent' : 'Welcome to DSH Mobile Agent',
+      welcomeLead: ZH
+        ? '手机上的这块屏幕，就是电脑那份 DSH 的同一份界面——会话、工具、审批全都在。开启「AI 控制手机」后，模型还能在你逐条确认下直接点按、输入、滑动这台手机。'
+        : 'This screen is the same DSH you run on the desktop — same conversations, same tools, same approvals. Turn on “AI control phone” and the model can tap, type and swipe this phone, one approval at a time.',
+      welcomeLeadDesktop: ZH
+        ? '这台电脑上的 DSH 可以接管你的手机：同一份界面、同一份会话，配对之后在电脑上点确认，模型就能按你的授权操作手机。'
+        : 'This DSH can drive your phone: same UI, same conversations. Pair once, approve here, and the model can operate the phone under your approval.',
+      welcomePair: ZH ? '绑定手机、管理已配对设备' : 'Pair a phone, manage paired devices',
+      welcomePairWhere: ZH
+        ? '设置 → Mobile Agent →「连接手机」扫码或输入绑定密码'
+        : 'Settings → Mobile Agent → Connect phone (QR or binding password)',
+      welcomeNet: ZH ? '公网地址、外部推送、设备画像' : 'Public address, push channels, device profile',
+      welcomeNetWhere: ZH
+        ? '设置 → Mobile Agent →「网络接入」「通知与通道」'
+        : 'Settings → Mobile Agent → Network access, Notifications & channels',
+      welcomeSwitch: ZH ? '「AI 控制手机」开关' : 'The “AI control phone” switch',
+      welcomeSwitchWhere: ZH
+        ? '输入框工具行；只影响当前会话，关闭时模型看不到手机工具'
+        : 'in the composer tool row; it covers the current session — while off the phone tools are hidden from the model',
+      welcomeStar: ZH ? '点个 Star' : 'Star on GitHub',
+      welcomeClose: ZH ? '知道了' : 'Got it',
+      welcomeStarCopied: ZH ? '仓库地址已复制，可在浏览器打开' : 'Repository link copied — open it in a browser',
+      welcomeStarAction: ZH ? '已尝试打开 GitHub' : 'Attempted to open GitHub',
+      // Star 按钮的兜底：不假定「点了就一定跳走」。WebView / 内网 / 无外网时给可见指引。
+      welcomeStarBlocked: ZH
+        ? '这个环境没能自动打开浏览器（已复制地址）'
+        : 'Could not open a browser here (link copied)',
+      welcomeStarHint: ZH ? '没跳转？手动打开这个地址：' : 'Didn’t open? Go here manually:',
+      welcomeStarCopy: ZH ? '复制地址' : 'Copy link',
+      welcomeStarOpen: ZH ? '在浏览器打开' : 'Open in browser',
+      welcomeStarTips: ZH
+        ? '还打不开时：① 确认这台设备能访问外网（内网/离线请先连上，或配置代理）；② 把上面的地址手动粘到浏览器地址栏打开；③ 也可以直接搜索「msz-legend dsh-mobile-agent」访问项目主页。'
+        : 'If it still fails: (1) check that this device can reach the internet (join a network or configure a proxy); (2) paste the address above into your browser’s address bar; (3) or search “msz-legend dsh-mobile-agent” to reach the project page.',
     }
 
     /**
@@ -787,6 +823,56 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
 .dmb-phone-toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:99999;
   padding:10px 16px;border-radius:10px;background:rgba(28,32,48,.92);color:#fff;font-size:13px;line-height:1.4;
   box-shadow:0 6px 24px rgba(0,0,0,.24);max-width:82vw;text-align:center;pointer-events:none}
+/* 首屏欢迎卡：磨砂遮罩 + 玻璃卡，结构对齐桌面插件那张（eyebrow/标题/导语/三行/两按钮）。
+   z-index 高于 .dmb-overlay(2147483000)：欢迎卡是「先读一遍」的前置信息，审批卡压在它下面时
+   用户先看到欢迎再处理审批；两张卡不会同时出现（欢迎卡只在首屏弹一次）。 */
+.dmb-welcome-scrim{position:fixed;inset:0;z-index:2147483003;display:flex;align-items:center;
+  justify-content:center;padding:18px;box-sizing:border-box;
+  background:rgba(0,0,0,.34);backdrop-filter:blur(8px) saturate(140%);-webkit-backdrop-filter:blur(8px) saturate(140%)}
+.dmb-welcome{position:relative;width:min(460px,100%);max-height:calc(100vh - 36px);overflow:auto;
+  box-sizing:border-box;padding:20px 18px 16px;border-radius:18px;
+  background:var(--dsw-alias-bg-module-platform,#fff);color:var(--dsw-alias-label-primary,#111);
+  border:1px solid rgba(127,127,127,.28);box-shadow:0 24px 64px rgba(0,0,0,.28);outline:none;
+  font:13px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif}
+.dmb-welcome-eyebrow{font-size:11px;letter-spacing:.12em;text-transform:uppercase;
+  color:var(--dsw-alias-label-tertiary,#666);margin-bottom:8px}
+.dmb-welcome-title{margin:0 0 8px;font-size:19px;font-weight:650;line-height:1.35;letter-spacing:-.01em}
+.dmb-welcome-lead{margin:0 0 14px;color:var(--dsw-alias-label-secondary,#555);font-size:13px;line-height:1.65}
+.dmb-welcome-list{list-style:none;margin:0 0 16px;padding:0;display:flex;flex-direction:column;gap:9px}
+.dmb-welcome-list li{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border-radius:11px;
+  background:rgba(127,127,127,.07);border:1px solid rgba(127,127,127,.2);min-width:0;overflow-wrap:anywhere}
+.dmb-welcome-list b{font-weight:600}
+.dmb-welcome-list span{color:var(--dsw-alias-label-secondary,#555)}
+.dmb-welcome-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.dmb-welcome-actions .dmb-btn{width:auto;max-width:none;margin:0;padding:0 18px;min-height:44px;font-size:13px}
+/* 主操作与宿主品牌色一致；fallback 用固定蓝（与 .dmb-btn.primary 同色）。 */
+.dmb-welcome-star{background:var(--dsw-alias-brand-primary,#2563eb);border-color:transparent;color:#fff;
+  box-shadow:0 6px 18px rgba(0,0,0,.18)}
+/* Star 的兜底指引：点了之后无论跳没跳走都铺开，地址可选中可复制。 */
+.dmb-welcome-starhint{margin:12px 0 0;padding:10px 12px;border-radius:11px;text-align:left;
+  background:rgba(37,99,235,.08);border:1px solid rgba(37,99,235,.32);overflow-wrap:anywhere}
+.dmb-welcome-starhint p{margin:0;font-size:12px;line-height:1.55;color:var(--dsw-alias-label-secondary,#555)}
+.dmb-welcome-starhint code{display:block;margin:6px 0 8px;padding:7px 9px;border-radius:8px;
+  background:rgba(0,0,0,.06);font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  -webkit-user-select:all;user-select:all}
+.dmb-welcome-starhint .dmb-welcome-starhint-actions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.dmb-welcome-starhint .dmb-welcome-starhint-note{margin:0 0 6px;font-weight:600;color:#1d4ed8}
+.dmb-welcome-starhint .dmb-btn{padding:0 12px;min-height:36px;font-size:12px}
+.dmb-welcome-starhint .dmb-welcome-starhint-tips{margin-top:6px;font-size:12px;line-height:1.55;
+  color:var(--dsw-alias-label-secondary,#555)}
+@media (prefers-color-scheme: dark){
+  .dmb-welcome-starhint{background:rgba(96,165,250,.14);border-color:rgba(96,165,250,.4)}
+  .dmb-welcome-starhint code{background:rgba(255,255,255,.1)}
+  .dmb-welcome-starhint p,.dmb-welcome-starhint .dmb-welcome-starhint-tips{color:#d1d5db}
+  .dmb-welcome-starhint .dmb-welcome-starhint-note{color:#93c5fd}
+}
+@media (prefers-color-scheme: dark){
+  .dmb-welcome{background:#26262a;color:#f3f4f6;border-color:#57534e}
+  .dmb-welcome-lead,.dmb-welcome-list span{color:#d1d5db}
+  .dmb-welcome-eyebrow{color:#a1a1aa}
+  .dmb-welcome-list li{background:rgba(127,127,127,.16);border-color:rgba(127,127,127,.3)}
+}
+@media (prefers-reduced-motion:reduce){.dmb-welcome-scrim,.dmb-welcome{animation:none}}
 `
 
     function ensureStyle() {
@@ -887,8 +973,11 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
         'workspace.picker.directoryFlow',
       ]
       for (const name of slotsToFill) {
+        // priority -1：这几条是 single 槽位，宿主自带的 directory-picker-native 固定占 priority 0。
+        // 同优先级会互相顶掉并让原生那条激活失败（实测 boot 日志：single slot ... already has a
+        // registration at priority 0），而「低优先级渲染」正好让我们这条接管窄屏目录流。
         slots.inject(name, () => slots.register(
-          { name, id: 'dsh-mobile-bridge-directory-flow', inject: () => ({ pick: pickDirectoryFromHost }) },
+          { name, id: 'dsh-mobile-bridge-directory-flow', priority: -1, inject: () => ({ pick: pickDirectoryFromHost }) },
           MobileDirectoryFlow,
         ))
       }
@@ -1198,6 +1287,315 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
         )
       }
       if (tree === null) return null
+      return reactDom ? reactDom.createPortal(tree, document.body) : tree
+    }
+
+    /* ------------------------------------------------------------------ *
+     * 首屏欢迎卡（手机面）
+     *
+     * 桌面那份欢迎弹窗归 dsh-windows-mcp；手机 APP 的 WebView 载入的是同一份
+     * Web UI，于是桌面插件那张「欢迎使用 DSH 桌面控制插件」会在手机首屏弹出来 ——
+     * 讲的是电脑操作，和手机用户无关。这里自带一张讲手机面的卡，并让那张卡不再出现：
+     *
+     * 1. 卡片走 `shell.overlay` slot（和审批卡同一条通道，portal 到 body），
+     *    **PC 与手机都显示**，只是导语按设备换视角：手机面讲「这台手机能做什么」，
+     *    桌面面讲「这台电脑能接管手机」。同一份 Web UI 两边都要有入口。
+     * 2. 压制 windows-mcp 的弹窗不能只写它的 localStorage 键：它的
+     *    `WindowsMcpSetupPrompt` 挂载时会 `requestWelcome({ force: true })`，
+     *    force 绕过 welcomeSeen()。所以在 window 捕获阶段拦它的
+     *    `dsh-windows-mcp:welcome` CustomEvent，并清掉它留下的 pending 键。
+     * ------------------------------------------------------------------ */
+    const WELCOME_SEEN_KEY = 'dsh-mobile-bridge:welcome'
+    const WINDOWS_MCP_WELCOME_EVENT = 'dsh-windows-mcp:welcome'
+    const WINDOWS_MCP_WELCOME_KEY = 'dsh-windows-mcp:welcome'
+    const WINDOWS_MCP_PENDING_KEY = 'dsh-windows-mcp:welcome-pending'
+    const REPO_URL = 'https://github.com/msz-legend/dsh-mobile-agent'
+
+    /** 是否手机面：APP 的 WebView（UA 带 wv）或窄屏浏览器；桌面浏览器返回 false。 */
+    function isPhoneSurface() {
+      try {
+        const ua = String((typeof navigator !== 'undefined' && navigator.userAgent) || '')
+        if (/;\s*wv\)/.test(ua) || /DshMobile|DshApp/i.test(ua)) return true
+        const screenWidth = typeof window.screen === 'object' ? Number(window.screen.width) || 0 : 0
+        return screenWidth > 0 && screenWidth <= 600
+      } catch {
+        return false
+      }
+    }
+
+    function welcomeSeen() {
+      try {
+        return window.localStorage.getItem(WELCOME_SEEN_KEY) === '1'
+      } catch {
+        return false
+      }
+    }
+
+    function welcomeRemember() {
+      try {
+        window.localStorage.setItem(WELCOME_SEEN_KEY, '1')
+      } catch {
+        /* 隐私模式：下次再弹一次，可接受 */
+      }
+    }
+
+    /** 只清 windows-mcp 的「弹一次」标记，不改它的其它配置。 */
+    function suppressDesktopWelcome() {
+      try {
+        window.localStorage.setItem(WINDOWS_MCP_WELCOME_KEY, '1')
+        window.localStorage.removeItem(WINDOWS_MCP_PENDING_KEY)
+      } catch {
+        /* 隐私模式：还有下面的捕获拦截兜底 */
+      }
+    }
+
+    /**
+     * 让桌面插件那张卡不再弹出来。
+     *
+     * 只写 localStorage 键压不住：它的 `WindowsMcpSetupPrompt` 挂载时
+     * `requestWelcome({ force: true })`，force 直接绕过 welcomeSeen()。
+     *
+     * 所以还要拦事件。但**只加监听器不够**：事件派发在 window 自己身上时，
+     * 目标阶段的监听器按注册顺序触发，桌面插件先注册就先跑，
+     * 我们后注册的 `stopImmediatePropagation()` 拦不住它（实测 desktopFired=1）。
+     * 于是直接把 `window.dispatchEvent` 包一层，该事件类型根本发不出去 ——
+     * 与注册顺序无关。捕获阶段监听器保留，作为 dispatchEvent 被别的包装覆盖时的兜底。
+     */
+    function installWelcomeSuppressor() {
+      if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return
+      if (window.__dmbWelcomeSuppressor === true) return
+      window.__dmbWelcomeSuppressor = true
+
+      const nativeDispatch = typeof window.dispatchEvent === 'function' ? window.dispatchEvent : undefined
+      if (nativeDispatch !== undefined) {
+        try {
+          window.dispatchEvent = function (event) {
+            if (event !== null && event !== undefined && event.type === WINDOWS_MCP_WELCOME_EVENT) {
+              // 吞掉：返回 true 表示「派发成功」，调用方不会因此报错或重试。
+              return true
+            }
+            return nativeDispatch.call(window, event)
+          }
+        } catch {
+          /* 冻结的 window：还有下面的监听器兜底 */
+        }
+      }
+
+      window.addEventListener(
+        WINDOWS_MCP_WELCOME_EVENT,
+        (event) => {
+          if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation()
+          else event.stopPropagation()
+        },
+        true,
+      )
+    }
+
+    /**
+     * 让浏览器/APP 打开外部链接，并告诉调用方「到底有没有可能跳走」。
+     *
+     * 三条路径，按可靠性排序：
+     * 1. APP 内的原生桥 `DmbNative.openExternal(url)`：走 Intent 拉起系统浏览器，
+     *    不依赖 WebView 的多窗口支持（APP 没覆写 onCreateWindow，window.open 等于没点）。
+     * 2. 普通浏览器里的 `window.open`：有返回值时 null 就说明被拦了。
+     * 3. 兜底用 `<a target="_blank" rel="noreferrer">` 合成一次点击。
+     *
+     * 返回值只表示「已发起」，不表示「对方打开了」——外网可达性在 WebView 里无法可靠判定，
+     * 所以调用方一律同时铺开可见的兜底指引，不依赖这里的返回值。
+     */
+    function openExternal(url) {
+      const bridge = typeof window !== 'undefined' ? window.DmbNative : undefined
+      if (bridge && typeof bridge.openExternal === 'function') {
+        try {
+          const accepted = bridge.openExternal(url)
+          return { via: 'native', started: accepted !== false }
+        } catch {
+          /* 落到下面的 Web 路径 */
+        }
+      }
+      try {
+        const opened = window.open(url, '_blank', 'noopener,noreferrer')
+        if (opened) {
+          try {
+            opened.opener = null
+          } catch {
+            /* 跨域时改不动，无妨 */
+          }
+          return { via: 'window', started: true }
+        }
+      } catch {
+        /* 落到下面的 <a> 兜底 */
+      }
+      try {
+        const anchor = document.createElement('a')
+        anchor.href = url
+        anchor.target = '_blank'
+        anchor.rel = 'noopener noreferrer'
+        anchor.style.display = 'none'
+        document.body.appendChild(anchor)
+        anchor.click()
+        document.body.removeChild(anchor)
+        return { via: 'anchor', started: true }
+      } catch {
+        return { via: 'none', started: false }
+      }
+    }
+
+    function copyText(text) {
+      const nav = typeof navigator !== 'undefined' ? navigator : undefined
+      if (nav?.clipboard?.writeText) {
+        return Promise.resolve(nav.clipboard.writeText(text)).then(
+          () => true,
+          () => false,
+        )
+      }
+      return Promise.resolve(false)
+    }
+
+    function WelcomeDialog(props) {
+      const cardRef = react.useRef(null)
+      react.useEffect(() => {
+        const card = cardRef.current
+        try {
+          if (card !== null && typeof card.focus === 'function') card.focus()
+        } catch {
+          /* 聚焦只是锦上添花 */
+        }
+        const onKeyDown = (event) => {
+          if (event?.key === 'Escape') {
+            event.preventDefault()
+            props.onClose()
+            return
+          }
+          if (event?.key !== 'Tab' || card === null) return
+          // 焦点锁在卡内：手机上有读屏/外接键盘时才走得到这里，锁住免得焦点跑到遮罩后面。
+          const focusables = Array.prototype.slice.call(
+            card.querySelectorAll("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])"),
+          )
+          if (focusables.length === 0) return
+          const first = focusables[0]
+          const last = focusables[focusables.length - 1]
+          const active = document.activeElement
+          if (event.shiftKey && (active === first || !card.contains(active))) {
+            event.preventDefault()
+            last.focus()
+          } else if (!event.shiftKey && active === last) {
+            event.preventDefault()
+            first.focus()
+          }
+        }
+        document.addEventListener('keydown', onKeyDown, true)
+        return () => document.removeEventListener('keydown', onKeyDown, true)
+      }, [])
+
+      const [starHint, setStarHint] = react.useState(false)
+      const [starNote, setStarNote] = react.useState('')
+
+      const row = (label, where, key) =>
+        h('li', { key }, h('b', null, label), h('span', null, where))
+
+      /**
+       * 点 Star：先真的试着打开 GitHub，然后**无条件**铺开兜底指引。
+       * 无法可靠判定「浏览器是否真的打开了外网页面」（WebView 里没有可靠信号，
+       * window.open 的返回值也只说明没被弹窗拦截），所以不做静默成功假设。
+       */
+      const openRepo = () => {
+        const result = openExternal(REPO_URL)
+        // 无条件铺开：即使发起成功，也没法确认对方真打开了 GitHub（内网/代理/无外网都会静默失败）。
+        setStarHint(true)
+        setStarNote(result.started ? T.welcomeStarAction : T.welcomeStarBlocked)
+        // 顺手把地址塞进剪贴板：用户下一步多半就是粘到浏览器里。
+        void copyText(REPO_URL)
+      }
+
+      const copyRepo = () => {
+        void copyText(REPO_URL).then((ok) => showPhoneModeToast(ok ? T.welcomeStarCopied : REPO_URL))
+      }
+
+      /** 兜底块里的「在浏览器打开」：再试一次，仍然打不开就再给一次可见反馈，不留哑按钮。 */
+      const openRepoAgain = () => {
+        const result = openExternal(REPO_URL)
+        if (!result.started) {
+          showPhoneModeToast(REPO_URL)
+          return
+        }
+        showPhoneModeToast(T.welcomeStarAction)
+      }
+
+      const starFallback = starHint
+        ? h(
+            'div',
+            { className: 'dmb-welcome-starhint', role: 'status' },
+            starNote === '' ? null : h('p', { className: 'dmb-welcome-starhint-note' }, starNote),
+            h('p', null, T.welcomeStarHint),
+            h('code', { title: REPO_URL }, REPO_URL),
+            h(
+              'div',
+              { className: 'dmb-welcome-starhint-actions' },
+              h('button', { type: 'button', className: 'dmb-btn', onClick: copyRepo }, T.welcomeStarCopy),
+              h(
+                'button',
+                { type: 'button', className: 'dmb-btn', onClick: openRepoAgain },
+                T.welcomeStarOpen,
+              ),
+            ),
+            h('p', { className: 'dmb-welcome-starhint-tips' }, T.welcomeStarTips),
+          )
+        : null
+
+      return h(
+        'div',
+        {
+          className: 'dmb-welcome-scrim',
+          onMouseDown: (event) => {
+            if (event.target === event.currentTarget) props.onClose()
+          },
+        },
+        h(
+          'div',
+          {
+            className: 'dmb-welcome',
+            role: 'dialog',
+            'aria-modal': 'true',
+            'aria-label': T.welcomeTitle,
+            tabIndex: -1,
+            ref: cardRef,
+          },
+          h('div', { className: 'dmb-welcome-eyebrow' }, T.welcomeEyebrow),
+          h('h2', { className: 'dmb-welcome-title' }, T.welcomeTitle),
+          h('p', { className: 'dmb-welcome-lead' }, props.phone ? T.welcomeLead : T.welcomeLeadDesktop),
+          h(
+            'ul',
+            { className: 'dmb-welcome-list' },
+            row(T.welcomePair, T.welcomePairWhere, 'pair'),
+            row(T.welcomeNet, T.welcomeNetWhere, 'net'),
+            row(T.welcomeSwitch, T.welcomeSwitchWhere, 'switch'),
+          ),
+          h(
+            'div',
+            { className: 'dmb-welcome-actions' },
+            h('button', { type: 'button', className: 'dmb-btn dmb-welcome-star', onClick: openRepo }, '★ ' + T.welcomeStar),
+            h('button', { type: 'button', className: 'dmb-btn', onClick: props.onClose }, T.welcomeClose),
+          ),
+          starFallback,
+        ),
+      )
+    }
+
+    function WelcomeOverlay() {
+      ensureStyle()
+      // 判断一次就够：首屏尺寸/UA 在会话内不变，避免 resize 时把已关掉的卡又弹回来。
+      // PC 端也弹（同一份 DSH，讲的是这台设备能接管手机），手机端弹手机视角的版本。
+      const [eligible] = react.useState(() => welcomeSeen() === false)
+      const [open, setOpen] = react.useState(eligible)
+      if (!open) return null
+      const tree = h(WelcomeDialog, {
+        phone: isPhoneSurface(),
+        onClose: () => {
+          setOpen(false)
+          welcomeRemember()
+        },
+      })
       return reactDom ? reactDom.createPortal(tree, document.body) : tree
     }
 
@@ -3615,11 +4013,17 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
         sendHello('no-slots-service')
         return
       }
+      // 压掉桌面插件那张欢迎卡，再挂自己的卡：顺序反了会先闪一下那张卡。
+      // PC 和手机都要压 —— 两边都只留这一张卡，避免「两个欢迎弹窗」同时出现。
+      suppressDesktopWelcome()
+      installWelcomeSuppressor()
       const registrations = [
         ['shell.overlay', { name: 'shell.overlay', id: 'dsh-mobile-bridge-approval', order: 900, label: () => T.title }, ApprovalOverlay],
         ['settings.section', { name: 'settings.section', id: 'dsh-mobile-bridge', order: 120, label: () => T.settingsTitle }, SettingsPanel],
         // 输入框工具行左侧（与 Windows-MCP「AI 控制电脑」同栏），slot 机制而非 DOM 硬塞。
         ['conversation.input.left', { name: 'conversation.input.left', id: 'dsh-mobile-bridge-phone-mode', order: 26, label: () => T.phoneModeBtn }, PhoneModeToggle],
+        // 首屏欢迎卡：PC 与手机都弹（内容按设备切），桌面插件那张已被上面的压制逻辑拦掉。
+        ['shell.overlay', { name: 'shell.overlay', id: 'dsh-mobile-bridge-welcome', order: 950, label: () => T.welcomeTitle }, WelcomeOverlay],
       ]
       const failed = []
       for (const [slotName, options, Component] of registrations) {

@@ -471,4 +471,113 @@ const client = read('../client.js')
   pass('C26 show_notification wired from PC schema through approval gate to Android notification channel')
 }
 
+// C27：PC 宿主事件直推手机通知（会话完成 / 需要澄清 / 工具审批）——
+// 事件桥 + 控制通道 notify 帧 + App 端解码/去重/通知槽 + MainActivity 接线，全链路静态守卫。
+{
+  const index = read('../index.js')
+  const notifier = read('../lib/phone-notify.js')
+  const cp = read('../lib/control-plane.js')
+  const bridge = read('../lib/approval-bridge.js')
+  const kt = read('../android/app/src/main/java/com/dsh/mobilebridge/control/FrameCodec.kt')
+  const wm = read('../android/app/src/main/java/com/dsh/mobilebridge/control/WebSocketManager.kt')
+  const notify = read('../android/app/src/main/java/com/dsh/mobilebridge/PhoneNotify.kt')
+  const ma = read('../android/app/src/main/java/com/dsh/mobilebridge/MainActivity.kt')
+  // PC：事件订阅 + 控制通道下发
+  assert.match(index, /createPhoneNotifier\(/)
+  assert.match(index, /ctx\.on\('session\/event', phoneNotifier\.handle/)
+  assert.match(index, /send: \(payload\) => controlPlane\.notifyPhone\(payload\)/)
+  assert.match(notifier, /'ask_user_question'/)
+  assert.match(notifier, /'turn\/end'/)
+  assert.match(notifier, /notifyApproval/)
+  assert.match(cp, /const notifyPhone = \(payload/)
+  assert.match(cp, /type: 'notify'/)
+  // 审批卡出现即推手机
+  assert.match(index, /notifyPhone: \(payload\) => phoneNotifier\.notifyApproval\(payload\)/)
+  assert.match(bridge, /notifyPhone\(\{ id, toolName: name/)
+  // App：notify 帧解码 + 去重 + 发通知（会话完成/澄清/审批）
+  assert.match(kt, /"notify" -> ParsedFrame\.Notify/)
+  assert.match(wm, /is FrameCodec\.ParsedFrame\.Notify -> dispatchNotify/)
+  assert.match(wm, /seenNotifySeq/)
+  assert.match(ma, /onNotify = \{ frame ->/)
+  assert.match(ma, /PhoneNotify\.show\(/)
+  assert.match(notify, /CHANNEL_ID = "dmb_alert"/)
+  assert.match(notify, /KIND_APPROVAL/)
+  assert.match(notify, /KIND_CLARIFY/)
+  pass('C27 host events (turn end / clarify / approval) push phone notifications end-to-end')
+}
+
+// C28：手机首屏欢迎卡 —— 文案换成 DSH Mobile Agent 自己的说法，并压掉桌面插件的
+// 「欢迎使用 DSH 桌面控制插件」弹窗（它的 WindowsMcpSetupPrompt 挂载即 force:true，
+// 只写 localStorage 键压不住，必须拦 CustomEvent）。
+{
+  const client = read('../client.js')
+  // 文案：讲手机面，不再讲电脑操作
+  assert.match(client, /welcomeEyebrow: 'DSH-MOBILE-AGENT'/)
+  assert.match(client, /welcomeTitle: ZH \? '欢迎使用 DSH Mobile Agent'/)
+  assert.match(client, /welcomeLead: ZH/)
+  assert.match(client, /AI 控制手机/)
+  assert.match(client, /welcomeStar: ZH \? '点个 Star'/)
+  assert.match(client, /welcomeClose: ZH \? '知道了'/)
+  // 入口名必须是宿主实际的设置分区名，不能写成 README 里的旧说法
+  assert.match(client, /设置 → Mobile Agent →「连接手机」/)
+  assert.match(client, /设置 → Mobile Agent →「网络接入」「通知与通道」/)
+  assert.doesNotMatch(client, /welcome[A-Za-z]*: ZH \? '[^']*手机分身/)
+  // PC 端也弹（同一份 DSH），手机端按手机视角；两边都只弹一次
+  assert.match(client, /function isPhoneSurface\(\)/)
+  assert.match(client, /const WELCOME_SEEN_KEY = 'dsh-mobile-bridge:welcome'/)
+  assert.match(client, /function WelcomeOverlay\(\)/)
+  assert.match(client, /useState\(\(\) => welcomeSeen\(\) === false\)/)
+  assert.match(client, /phone: isPhoneSurface\(\)/)
+  // 压制桌面插件那张卡：清标记 + 捕获阶段拦事件；PC 与手机都压，避免两个欢迎弹窗
+  assert.match(client, /const WINDOWS_MCP_WELCOME_EVENT = 'dsh-windows-mcp:welcome'/)
+  assert.match(client, /function suppressDesktopWelcome\(\)/)
+  assert.match(client, /function installWelcomeSuppressor\(\)/)
+  assert.match(client, /stopImmediatePropagation\(\)/)
+  assert.doesNotMatch(client, /if \(isPhoneSurface\(\)\) \{\s*\n\s*suppressDesktopWelcome\(\)/)
+  assert.match(client, /^\s*suppressDesktopWelcome\(\)$/m)
+  // 挂载到 shell.overlay，order 排在审批卡之后
+  assert.match(client, /id: 'dsh-mobile-bridge-welcome', order: 950/)
+  assert.match(client, /\}, WelcomeOverlay\]/)
+  // 样式：磨砂遮罩 + 玻璃卡，z-index 高于审批卡的 2147483000
+  assert.match(client, /\.dmb-welcome-scrim\{position:fixed;inset:0;z-index:2147483003/)
+  assert.match(client, /\.dmb-welcome-list li\{/)
+  assert.match(client, /min-height:44px/)
+  // Star 按钮：真跳转 + 兜底指引，绝不静默失败
+  assert.match(client, /function openExternal\(url\)/)
+  assert.match(client, /bridge\.openExternal\(url\)/)
+  assert.match(client, /welcomeStarHint: ZH/)
+  assert.match(client, /className: 'dmb-welcome-starhint', role: 'status'/)
+  assert.match(client, /h\('code', \{ title: REPO_URL \}, REPO_URL\)/)
+  assert.match(client, /welcomeStarCopy: ZH/)
+  assert.match(client, /welcomeStarTips: ZH/)
+  assert.match(client, /const result = openExternal\(REPO_URL\)/)
+  assert.match(client, /\.dmb-welcome-starhint\{margin:12px 0 0/)
+  // 点击后必须有可见反馈：成功/失败两种 note 都要真的渲染出来，不能只 setState 不画
+  assert.match(client, /welcomeStarAction: ZH/)
+  assert.match(client, /welcomeStarBlocked: ZH/)
+  assert.match(client, /setStarNote\(result\.started \? T\.welcomeStarAction : T\.welcomeStarBlocked\)/)
+  assert.match(client, /starNote === '' \? null : h\('p', \{ className: 'dmb-welcome-starhint-note' \}, starNote\)/)
+  assert.match(client, /const openRepoAgain = \(\) =>/)
+  assert.match(client, /onClick: openRepoAgain/)
+  pass('C28 welcome card: PC + phone, Mobile Agent wording, desktop plugin popup suppressed')
+}
+
+// C29：Star 按钮在 APP 里必须真的能跳出去 —— JS 走 DmbNative.openExternal，
+// 原生侧用 Intent 拉起浏览器；没有多窗口支持时 window.open 等于没反应。
+{
+  const client = read('../client.js')
+  const activity = read('../android/app/src/main/java/com/dsh/mobilebridge/MainActivity.kt')
+  const manifest = read('../android/app/src/main/AndroidManifest.xml')
+  assert.match(client, /function openExternal\(url\)/)
+  assert.match(client, /window\.DmbNative/)
+  assert.match(client, /target: '_blank'/)
+  assert.match(activity, /fun openExternal\(url: String\?\): Boolean = openExternalUrl\(url\)/)
+  assert.match(activity, /private fun openExternalUrl\(url: String\?\): Boolean/)
+  assert.match(activity, /Intent\.ACTION_VIEW/)
+  assert.match(activity, /packageManager\.resolveActivity/)
+  assert.match(manifest, /<queries>/)
+  assert.match(manifest, /android:scheme="https"/)
+  pass('C29 Star opens the system browser through the DmbNative bridge (queries declared)')
+}
+
 console.log(`\n${passed} checks passed`)
