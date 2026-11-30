@@ -440,4 +440,20 @@ const client = read('../client.js')
   pass('C26 show_notification wired from PC schema through approval gate to Android notification channel')
 }
 
+// C27：设置页概览六项指标改为明确语义，移除有歧义的「手机端已加载」。
+{
+  const routes = read('../lib/routes.js')
+  assert.doesNotMatch(client, /手机端已加载|Client half loaded|T\.clientLoaded/)
+  assert.match(client, /online: ZH \? '在线设备数'/)
+  assert.match(client, /pending: ZH \? '待审批请求数'/)
+  assert.match(client, /rules: ZH \? 'always 规则数'/)
+  assert.match(client, /appOnline: ZH \? 'APP 连接设备数'/)
+  assert.match(client, /webOnline: ZH \? 'Web 浏览器连接设备数'/)
+  assert.match(client, /h\(Cell, \{ label: T\.appOnline, value: data === undefined \? '—' : String\(data\.devices\.app\) \}\)/)
+  assert.match(client, /h\(Cell, \{ label: T\.webOnline, value: data === undefined \? '—' : String\(data\.devices\.web\) \}\)/)
+  assert.match(routes, /const appOnline = activeOnline\.filter\(\(entry\) => entry\.kind === 'app'\)\.length/)
+  assert.match(routes, /devices: \{ total: active\.length, online: activeOnline\.length, app: appOnline, web: webOnline \}/)
+  pass('C27 overview shows six unambiguous device/request metrics')
+}
+
 console.log(`\n${passed} checks passed`)

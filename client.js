@@ -47,9 +47,9 @@ window.__ModuleLoader__.load({
       seconds: ZH ? '秒' : 's',
       settingsTitle: ZH ? '手机分身' : 'Phone Mirror',
       paired: ZH ? '已配对设备' : 'Paired devices',
-      online: ZH ? '在线' : 'online',
-      pending: ZH ? '待审批' : 'Pending approvals',
-      rules: ZH ? 'always 规则' : 'Always rules',
+      online: ZH ? '在线设备数' : 'Online devices',
+      pending: ZH ? '待审批请求数' : 'Pending approvals',
+      rules: ZH ? 'always 规则数' : 'Always rules',
       approvalTimeout: ZH ? '审批超时' : 'Approval timeout',
       address: ZH ? '访问地址' : 'Access URL',
       bindTitle: ZH ? '绑定密码' : 'Binding password',
@@ -106,7 +106,8 @@ window.__ModuleLoader__.load({
       devicesLoadError: ZH
         ? '设备列表加载失败：请刷新页面；若仍失败，说明桌面插件未加载最新版本，请重启 DSH Desktop 后再试。'
         : 'Failed to load devices. Refresh; if it persists, restart DSH Desktop so the plugin loads the latest version.',
-      clientLoaded: ZH ? '手机端已加载' : 'Client half loaded',
+      appOnline: ZH ? 'APP 连接设备数' : 'APP devices online',
+      webOnline: ZH ? 'Web 浏览器连接设备数' : 'Web devices online',
       groupBasic: ZH ? '连接状态' : 'Connection status',
       groupFeature: ZH ? '插件功能' : 'Features',
       groupConnect: ZH ? '连接手机' : 'Connect phone',
@@ -2414,11 +2415,6 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
         h('div', { className: 'dmb-group-title' }, title),
         h('div', { className: 'dmb-group-body' }, ...children),
       )
-      const timeoutText =
-        data?.timeout === undefined
-          ? '—'
-          : `${Math.round(data.timeout.local / 1000)}s / ${Math.round(data.timeout.remote / 1000)}s`
-
       return h(
         'div',
         { className: 'dmb-settings' },
@@ -2454,8 +2450,8 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
               h(Cell, { label: T.online, value: data === undefined ? '—' : String(data.devices.online) }),
               h(Cell, { label: T.pending, value: data === undefined ? '—' : String(data.pendingApprovals) }),
               h(Cell, { label: T.rules, value: data === undefined ? '—' : String(data.alwaysRules) }),
-              h(Cell, { label: T.approvalTimeout, value: timeoutText }),
-              h(Cell, { label: T.clientLoaded, value: data === undefined ? '—' : String(data.clientHalf) }),
+              h(Cell, { label: T.appOnline, value: data === undefined ? '—' : String(data.devices.app) }),
+              h(Cell, { label: T.webOnline, value: data === undefined ? '—' : String(data.devices.web) }),
             ),
           ),
         ),

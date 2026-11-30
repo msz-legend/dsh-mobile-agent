@@ -72,7 +72,7 @@ cd android
 - `publicBase` 与令牌存入 `EncryptedSharedPreferences`；App 以 WebView 加载 `publicBase`（复用 DSH Web UI），并以 `Cookie: dmb=<token>` 建立 `ws(s)://<publicBase>/plugins/dsh-mobile-bridge/control` 控制通道。
 - **关键**：配对令牌会同步写入 WebView 的 `CookieManager`（`dmb` cookie）。否则 DSH Web UI 的审批 SSE（`/events`, `withCredentials`）拿不到设备 cookie → 宿主判定无在线设备 → 审批 fail-closed，模拟点击指令无法下发。此缺陷已修复并真机验证。
 - 地址需为 `http(s)` 且带 host；开发阶段明文 HTTP 通过 `network_security_config.xml` 放行，生产建议 HTTPS。
-- 设备在线状态由 SSE `/events` 的设备连接判定（`devices.online` / `clientHalf`），`overview` 中二者 ≥1 表示双通道就绪。
+- 设备在线状态由 SSE `/events` 的设备连接判定；`overview` 中 `devices.online`、`devices.app`、`devices.web` 分别表示在线总数、APP 在线数、Web 浏览器在线数，后两项用于确认双通道就绪。浏览器半身加载回执 `clientHalf` 仍保留在 `/status` 供调试，但不再出现在设置页概览。
 
 ## 开启无障碍服务
 
