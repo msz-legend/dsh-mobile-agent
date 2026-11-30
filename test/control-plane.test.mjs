@@ -338,4 +338,33 @@ await test('replayPending keeps sending after a send error', async () => {
   plane.stop()
 })
 
+// N1) notify 帧：会话完成/澄清/审批直连 App —— 带单调 seq、按在线设备下发、未在线不发、空标题不发
+await test('notifyPhone sends notify frame only to online devices with increasing seq', async () => {
+  const { plane } = makePlane()
+  const ws = new MockWS()
+  plane.register('dev_test', ws)
+  assert.equal(
+    plane.notifyPhone({ kind: 'session', title: '任务完成', body: '第 1 轮已完成', sessionId: 'sess_1', notificationId: 42 }),
+    1,
+  )
+  assert.equal(ws.sent.length, 1)
+  const frame = parseTextFrame(ws.sent[0])
+  assert.equal(frame.type, 'notify')
+  assert.equal(frame.kind, 'session')
+  assert.equal(frame.title, '任务完成')
+  assert.equal(frame.body, '第 1 轮已完成')
+  assert.equal(frame.notificationId, 42)
+  assert.equal(frame.ongoing, false)
+  assert.equal(typeof frame.seq, 'number')
+  assert.equal(plane.notifyPhone({ kind: 'approval', title: '审批', body: '等待审批', ongoing: true, timeoutMs: 5000 }), 1)
+  const second = parseTextFrame(ws.sent[1])
+  assert.ok(second.seq > frame.seq, 'seq 必须单调递增供手机端去重')
+  assert.equal(second.ongoing, true)
+  assert.equal(second.timeoutMs, 5000)
+  // 标题/正文为空不得下发（避免通知栏出现空卡片）
+  assert.equal(plane.notifyPhone({ title: ' ', body: 'x' }), 0)
+  plane.disconnectDevice('dev_test')
+  assert.equal(plane.notifyPhone({ title: '任务完成', body: 'x' }), 0, '设备离线时不下发')
+})
+
 console.log(`\n${passed} checks passed`)

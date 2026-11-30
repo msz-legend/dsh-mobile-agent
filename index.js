@@ -49,6 +49,7 @@ import { createHostLogin } from './lib/host-login.js'
 import { registerRoutes, DEVICE_COOKIE } from './lib/routes.js'
 import { createNotifyDispatcher } from './lib/push.js'
 import { createTaskNotifier } from './lib/task-notify.js'
+import { createPhoneNotifier } from './lib/phone-notify.js'
 import { createTunnelAlert } from './lib/tunnel-alert.js'
 import { resolvePublicBase } from './lib/tunnel.js'
 import { installIndexInjection } from './lib/index-inject.js'
@@ -1023,6 +1024,8 @@ export function apply(ctx, raw) {
 
   const bridge = createApprovalBridge({
     config, hub, always, args, origins, log, notify, getTitle: sessionTitleOf,
+    // 审批卡出现时同时推给已配对 App（点通知直接处理），由后面的 phoneNotifier 提供。
+    notifyPhone: (payload) => phoneNotifier.notifyApproval(payload),
     // 手机模式开启时把审批倒计时缩短到 5 秒（仅作用于已推送审批卡的 timer 路径，
     // 符合用户"打开 AI 控制手机后倒计时降到 5 秒加快运行"的决定）；关闭时回落到配置值。
     timeoutMsOf: ({ baseTimeoutMs }) => (phoneMode.enabled === true ? PHONE_MODE_APPROVAL_TIMEOUT_MS : baseTimeoutMs),
@@ -1065,6 +1068,18 @@ export function apply(ctx, raw) {
   const planRunner = createPlanRunner({ bridge, controlPlane, riskByCap: PHONE_RISK_BY_CAP, log })
   const phoneControlTool = createPhoneControlTool({ bridge, controlPlane, planRunner, riskByCap: PHONE_RISK_BY_CAP })
   if (typeof ctx.provide === 'function') ctx.provide('dshMobileBridgePhoneControl', phoneControlTool)
+
+  /**
+   * 手机通知直连（会话完成 / 需要澄清 / 工具审批）→ 控制通道 `notify` 帧 → App 系统通知。
+   * 之前只有 notify（第三方外部通道）+ 主动下发的 show_notification 指令，配对 App 收不到宿主事件。
+   */
+  const phoneNotifier = createPhoneNotifier({
+    log,
+    getTitle: sessionTitleOf,
+    send: (payload) => controlPlane.notifyPhone(payload),
+  })
+  const disposePhoneNotify = ctx.on('session/event', phoneNotifier.handle, { global: true })
+  if (typeof disposePhoneNotify === 'function') ctx.effect(() => () => disposePhoneNotify())
 
   // 把画像注册为 agent 可读的只读工具（如宿主提供公开注册 API）。
   // 取 weakest mechanism：注册表缺失时静默降级为 ctx.provide + HTTP 入口，
@@ -1330,6 +1345,11 @@ export function apply(ctx, raw) {
       }
       try {
         taskNotifier.dispose()
+      } catch {
+        /* ignore */
+      }
+      try {
+        phoneNotifier.dispose()
       } catch {
         /* ignore */
       }
