@@ -839,16 +839,14 @@ class MainActivity : AppCompatActivity() {
      *   2) https://host/.../plugins/dsh-mobile-bridge/pair —— 旧版地址二维码（回填 base，提示手动输连接码）
      *   3) https://host/.../pair?base=..&code=NNNNNN —— URL 形式深链（回填并配对） */
     private fun applyPairingLink(raw: String): Boolean {
-        val uri = try { Uri.parse(raw) } catch (_: Exception) { return false }
-        // 形态 1 / 3：带 base + code 的一键配对
-        val isDeepScheme = "dshmobile".equals(uri.scheme, ignoreCase = true)
-        val isPairHost = "pair".equals(uri.host, ignoreCase = true)
-        val baseRaw = uri.getQueryParameter("base")
-        val code = uri.getQueryParameter("code")?.trim().orEmpty()
-        if (baseRaw != null && code.matches(Regex("^\\d{6}$")) && (isDeepScheme || isPairHost || baseRaw.startsWith("http"))) {
-            val base = normalizeBase(baseRaw) ?: return false
+        // 不用 Uri.getQueryParameter：一键深链是 dshmobile://pair/?base=..&code=..，
+        // 层级式 URI 的 authority 之后的参数会被 Uri 丢掉，code 永远解析成 null，
+        // 于是扫码/深链被误判成「旧版纯地址二维码」，永远配不上对。
+        val parsed = PairingLinkValidator.parse(raw) { android.net.Uri.decode(it) }
+        if (parsed != null) {
+            val base = normalizeBase(parsed.base) ?: return false
             scannedBase = base
-            scannedCode = code
+            scannedCode = parsed.code
             pendingAutoPair = true
             if (!prefs.getBoolean(KEY_CONSENT_GIVEN, false)) {
                 showConsentPage()
@@ -859,9 +857,8 @@ class MainActivity : AppCompatActivity() {
             }
             return true
         }
-        // 形态 2：旧版纯地址二维码（无一次性连接码）。仅保留扫码一种方式，
-        // 无法自动配对，提示用电脑上「一键配对」生成的二维码。
-        if (isPairHost || (uri.path?.endsWith("/pair") == true && (uri.scheme == "http" || uri.scheme == "https"))) {
+        // 旧版纯地址二维码（无一次性连接码）：提示改用电脑「一键配对」二维码。
+        if (PairingLinkValidator.isLegacyPairUrl(raw)) {
             Toast.makeText(this, getString(R.string.pairing_scan_legacy_url), Toast.LENGTH_LONG).show()
             return true
         }
@@ -1168,5 +1165,13 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         // 无障碍未开启只刷新顶部 Banner，不再强制跳转到引导页打断主流程
         refreshBanners()
+        // 冷启动/被系统回收后重建时，onCreate 里的「同意须知」分支会盖掉深链带来的
+        // pendingAutoPair（或弹窗把空态页藏起来）。回到前台补一次自动配对，
+        // 保证「扫码/深链 → 配对成功」不依赖用户再点一次按钮。
+        if (pendingAutoPair && prefs.getBoolean(KEY_CONSENT_GIVEN, false)) {
+            hideOverlays()
+            refreshBanners()
+            maybeAutoPair()
+        }
     }
 }

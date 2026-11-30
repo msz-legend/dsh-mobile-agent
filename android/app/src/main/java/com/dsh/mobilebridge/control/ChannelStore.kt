@@ -67,7 +67,9 @@ object ChannelStore {
     }
 
     /**
-     * 自动容灾：从当前 base 之后的下一个可用通道开始轮换，跳过 lastFailedBase。
+     * 自动容灾：优先回到公网主通道，其次 Tailscale，最后才局域网。
+     * 撤销 token 后必须尽快从公网主通道拿到 401 回到扫码页；
+     * 若按服务端返回顺序从 Tailscale-IP/LAN 轮换，蜂窝网络下会先空耗两次超时。
      * 返回 null 表示没有可切换的候选（保持当前通道，继续指数退避）。
      */
     fun nextFailover(
@@ -78,16 +80,18 @@ object ChannelStore {
         if (channels.isEmpty()) return null
         val current = normalize(currentBase)
         val failed = normalize(lastFailedBase)
-        val startIndex = channels.indexOfFirst { normalize(it.base) == current }
-        val ordered = if (startIndex >= 0) {
-            channels.drop(startIndex + 1) + channels.take(startIndex)
-        } else {
-            channels
-        }
-        // 只在有 >1 条不同通道时才轮换；排除当前与上次失败目标。
-        return ordered.firstOrNull { c ->
+        val candidates = channels.filter { c ->
             val b = normalize(c.base)
-            b != current && b != failed
+            b != null && b != current && b != failed
         }
+        return candidates.minByOrNull { failoverRank(it) }
     }
+
+    private fun failoverRank(channel: Channel): Int =
+        when (channel.kind.trim().lowercase()) {
+            "primary" -> 0
+            "tailscale" -> 1
+            "lan" -> 3
+            else -> 2
+        }
 }
