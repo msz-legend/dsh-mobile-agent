@@ -2406,6 +2406,20 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
     function SettingsPanel() {
       ensureStyle()
       const data = useOverview()
+      const deviceStats = useDevices(data?.loopback === true)
+      // 旧版 /overview（宿主进程未重启）不返回 devices.app/web；
+      // 桌面端用 devices.json 兜底，手机端没有该接口就保持「—」，不再显示 undefined。
+      const fallbackDevices = deviceStats.devices ?? []
+      const fallbackOnline = new Set(deviceStats.online ?? [])
+      const channelCounts = data?.devices?.app !== undefined
+        ? { app: data.devices.app, web: data.devices.web }
+        : data?.loopback === true
+          ? {
+              app: fallbackDevices.filter((entry) => fallbackOnline.has(entry.deviceId) && entry.kind === 'app').length,
+              web: fallbackDevices.filter((entry) => fallbackOnline.has(entry.deviceId) && entry.kind !== 'app').length,
+            }
+          : { app: undefined, web: undefined }
+      const countText = (value) => (value === undefined ? '—' : String(value))
 
       const desktop = data?.loopback === true
       // 面板按「用户要完成的事」分组，而不是按实现模块：状态 → 连接 → 权限 → 网络 → 学习 → 通知。
@@ -2450,8 +2464,8 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
               h(Cell, { label: T.online, value: data === undefined ? '—' : String(data.devices.online) }),
               h(Cell, { label: T.pending, value: data === undefined ? '—' : String(data.pendingApprovals) }),
               h(Cell, { label: T.rules, value: data === undefined ? '—' : String(data.alwaysRules) }),
-              h(Cell, { label: T.appOnline, value: data === undefined ? '—' : String(data.devices.app) }),
-              h(Cell, { label: T.webOnline, value: data === undefined ? '—' : String(data.devices.web) }),
+              h(Cell, { label: T.appOnline, value: countText(channelCounts.app) }),
+              h(Cell, { label: T.webOnline, value: countText(channelCounts.web) }),
             ),
           ),
         ),
