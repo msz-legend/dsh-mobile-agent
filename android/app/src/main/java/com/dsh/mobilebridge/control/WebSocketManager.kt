@@ -50,8 +50,26 @@ class WebSocketManager(
      * 回调切到主线程执行；宿主应清除本地 token 回到未配对态，避免用僵尸 token 反复重连/白屏。
      */
     private val onUnauthorized: (() -> Unit)? = null,
+    /**
+     * PC 下发的手机通知（会话完成 / 需要澄清 / 工具审批）。
+     * 回调里只做轻量动作（发系统通知），绝不阻塞 WS 读线程；seq 由 App 侧去重。
+     */
+    private val onNotify: ((NotifyFrame) -> Unit)? = null,
 ) {
     enum class ConnectionStatus { CONNECTING, CONNECTED, DISCONNECTED, RECONNECTING }
+
+    /** PC `{"type":"notify"}` 帧在 App 侧的解码形态（与 FrameCodec.ParsedFrame.Notify 对齐）。 */
+    data class NotifyFrame(
+        val seq: Long,
+        val kind: String,
+        val title: String,
+        val body: String,
+        val sessionId: String?,
+        val notificationId: Int?,
+        val ongoing: Boolean,
+    )
+
+    private val seenNotifySeq = LinkedHashSet<Long>()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val client = OkHttpClient.Builder()
@@ -217,7 +235,38 @@ class WebSocketManager(
                 Log.i(TAG, "switch_channel requested: ${parsed.base}")
                 onSwitchChannel?.invoke(parsed.base, parsed.label)
             }
+            is FrameCodec.ParsedFrame.Notify -> dispatchNotify(parsed)
             is FrameCodec.ParsedFrame.Unknown -> Log.w(TAG, "Unknown frame type received")
+        }
+    }
+
+    /** PC notify 帧 → 通知回调；按 seq 去重（重连重放不重复弹），异常绝不打断读线程。 */
+    private fun dispatchNotify(parsed: FrameCodec.ParsedFrame.Notify) {
+        val frame = NotifyFrame(
+            seq = parsed.seq,
+            kind = parsed.kind,
+            title = parsed.title,
+            body = parsed.body,
+            sessionId = parsed.sessionId,
+            notificationId = parsed.notificationId,
+            ongoing = parsed.ongoing,
+        )
+        if (frame.seq > 0L) {
+            if (seenNotifySeq.contains(frame.seq)) {
+                Log.i(TAG, "notify ${frame.seq} already shown, skip")
+                return
+            }
+            seenNotifySeq.add(frame.seq)
+            while (seenNotifySeq.size > MAX_SEEN_SEQ) {
+                val oldest = seenNotifySeq.first()
+                seenNotifySeq.remove(oldest)
+            }
+        }
+        Log.i(TAG, "notify received: kind=${frame.kind} seq=${frame.seq}")
+        try {
+            onNotify?.invoke(frame)
+        } catch (e: Exception) {
+            Log.e(TAG, "notify callback failed", e)
         }
     }
 
@@ -354,6 +403,8 @@ class WebSocketManager(
 
     companion object {
         private const val TAG = "WebSocketManager"
+        /** 同一次进程内已弹过的最大 seq：重连/重放时 PC 重发通知不会重复弹。 */
+        private const val MAX_SEEN_SEQ = 512
         /** 连续重连失败多少次后触发通道容灾（每次间隔 1s→2s→4s...，约 7-15s）。 */
         private const val FAILOVER_AFTER_FAILURES = 3
     }

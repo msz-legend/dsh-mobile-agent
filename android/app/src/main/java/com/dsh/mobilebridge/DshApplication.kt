@@ -1,0 +1,57 @@
+package com.dsh.mobilebridge
+
+import android.app.Application
+import android.util.Log
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewStartUpConfig
+import java.util.concurrent.Executors
+
+/**
+ * 进程级 WebView 预热：把「加载 WebView provider / 拉起渲染进程」从 Activity 首帧之后
+ * 提前到进程创建时、在后台线程完成，冷启动时 WebView 首个可见帧能明显提前。
+ *
+ * 只预热，不 new WebView、不加载任何 URL，不改变任何安全边界；
+ * WebView 版本不支持该能力时（老 provider / 厂商阉割）静默跳过，走原来的冷启动路径。
+ *
+ * 依赖 androidx.webkit 1.13.0 的 `WebViewCompat.startUpWebView`（该版本回调只有 onSuccess）。
+ */
+class DshApplication : Application() {
+
+    override fun onCreate() {
+        super.onCreate()
+        StartupInstrument.mark("app.onCreate.start")
+        warmUpWebView()
+        StartupInstrument.mark("app.onCreate.end")
+    }
+
+    private fun warmUpWebView() {
+        val executor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "dsh-webview-warmup").apply { isDaemon = true }
+        }
+        try {
+            val config = WebViewStartUpConfig.Builder(executor)
+                // UI 线程相关的启动任务留到真正 attach WebView 时做，避免拖慢首帧。
+                .setShouldRunUiThreadStartUpTasks(false)
+                .build()
+            WebViewCompat.startUpWebView(
+                config,
+                object : WebViewCompat.WebViewStartUpCallback {
+                    override fun onSuccess(result: androidx.webkit.WebViewStartUpResult) {
+                        StartupInstrument.markOnce("webview.warmup.done")
+                        val uiMs = result.totalTimeInUiThreadMillis
+                        val maxTaskMs = result.maxTimePerTaskInUiThreadMillis
+                        StartupInstrument.logMilestone(
+                            "webview warmup done",
+                            "uiThread=${uiMs ?: -1}ms maxTask=${maxTaskMs ?: -1}ms"
+                        )
+                    }
+                }
+            )
+            StartupInstrument.mark("webview.warmup.start")
+        } catch (e: Throwable) {
+            // 不支持的 provider 会抛 UnsupportedOperationException；预热失败不影响主流程。
+            StartupInstrument.mark("webview.warmup.unsupported")
+            Log.w(StartupInstrument.TAG, "webview warmup unavailable: ${e.javaClass.simpleName}: ${e.message}")
+        }
+    }
+}

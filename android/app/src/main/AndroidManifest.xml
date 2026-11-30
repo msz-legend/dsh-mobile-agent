@@ -21,7 +21,21 @@
     <!-- 后台稳定性：请求忽略电池优化（应用商店可能限制，本项目为侧载工具） -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+    <!-- Android 11+ 包可见性：欢迎卡 Star / 兜底指引要用系统浏览器打开 GitHub，
+         不声明的话 packageManager.resolveActivity() 恒为 null，Intent 会静默失败。 -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="http" />
+        </intent>
+    </queries>
+
     <application
+        android:name=".DshApplication"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"

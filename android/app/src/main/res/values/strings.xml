@@ -143,4 +143,16 @@
     <string name="profile_capture_failed">无法发起授权：%1$s</string>
     <string name="channel_switch_ok">已切换到：%1$s</string>
     <string name="channel_switch_rejected">该通道不在允许列表中，已拒绝切换</string>
+
+    <!-- 原生首屏（冷启动会话缓存） -->
+    <string name="native_sessions_title">最近会话</string>
+    <string name="native_sessions_loading">正在同步会话列表…</string>
+    <string name="native_sessions_offline">当前展示的是本地缓存，联网后自动刷新</string>
+    <string name="native_sessions_empty">还没有会话，下拉刷新或直接在下方开始新对话</string>
+    <string name="native_sessions_retry">重新加载</string>
+    <string name="native_session_running">进行中</string>
+    <string name="native_session_untitled">未命名会话</string>
+    <string name="native_session_jump_pending">已记住选择，控制台加载完成后自动打开该会话</string>
+    <string name="native_session_jump_failed">没能打开这个会话，请在控制台里手动选择</string>
+    <string name="native_sessions_offline_count">已同步 %1$d 个会话</string>
 </resources>

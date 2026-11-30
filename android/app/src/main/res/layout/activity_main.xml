@@ -159,6 +159,66 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />
 
+    <!-- 原生首屏：WebView 还没出图时先展示缓存的会话列表，避免整屏 spinner。
+         点击卡片走 DSH Web 的 localStorage 选会话机制，直接落到对应对话。 -->
+    <LinearLayout
+        android:id="@+id/nativeFirstFrame"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:background="@color/white"
+        android:orientation="vertical"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="16dp"
+        android:visibility="gone"
+        app:layout_constraintTop_toBottomOf="@id/accessibilityBanner"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/native_sessions_title"
+            android:textColor="@color/text_primary"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/nativeSessionsHint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="@string/native_sessions_loading"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="8dp"
+            android:layout_weight="1"
+            android:fillViewport="true">
+
+            <LinearLayout
+                android:id="@+id/nativeSessionList"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </ScrollView>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/nativeSessionsRetry"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:text="@string/native_sessions_retry"
+            android:visibility="gone"
+            style="@style/SecondaryButton" />
+
+    </LinearLayout>
+
+
     <!-- WebView 加载/错误兜底：覆盖 WebView 区域，避免冷启动或加载失败时白屏 -->
     <LinearLayout
         android:id="@+id/webLoadOverlay"

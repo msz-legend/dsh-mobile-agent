@@ -17,6 +17,7 @@ import android.view.View
 import android.view.accessibility.AccessibilityManager
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
+import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient.FileChooserParams
 import android.webkit.JavascriptInterface
 import android.webkit.JsResult
@@ -71,6 +72,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webLoadMessage: TextView
     private lateinit var webLoadProgress: ProgressBar
 
+    // 原生首屏：WebView 首帧前先展示会话列表（缓存优先，后台刷新），点击直接落到对应会话。
+    private lateinit var nativeFirstFrame: View
+    private lateinit var nativeSessionList: LinearLayout
+    private lateinit var nativeSessionsHint: TextView
+    private lateinit var nativeSessionsRetry: MaterialButton
+    private var nativeSessionsShown = false
+    private var sessionFetchInFlight = false
+    private var webUiReady = false
+    private var pendingSessionJump: String? = null
+
     // WebView 加载兜底：cookie 同步后只 load 一次；可视信号隐藏 loading，失败时显示重试而不是白屏。
     private var webLoadFailed = false
     private var lastWebErrorAt = 0L
@@ -122,6 +133,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        StartupInstrument.mark("activity.onCreate.start")
         // Android 15（targetSdk 35）默认强制 edge-to-edge：内容会画到状态栏/导航栏下面。
         // 这里显式关闭 decorFitsSystemWindows，再把系统栏和刘海高度作为根布局 padding，
         // 让原生顶栏（已连接 / 设备画像）不会被状态栏时间和图标盖住。
@@ -150,6 +162,7 @@ class MainActivity : AppCompatActivity() {
         checkFirstLaunch()
         // 深链冷启动：dshmobile://pair/?base=...&code=...
         intent?.let { handleIncomingIntent(it) }
+        StartupInstrument.mark("activity.onCreate.end")
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -169,6 +182,11 @@ class MainActivity : AppCompatActivity() {
         accessibilityBannerChevron = findViewById(R.id.accessibilityBannerChevron)
         emptyState = findViewById(R.id.emptyState)
         webLoadOverlay = findViewById(R.id.webLoadOverlay)
+        nativeFirstFrame = findViewById(R.id.nativeFirstFrame)
+        nativeSessionList = findViewById(R.id.nativeSessionList)
+        nativeSessionsHint = findViewById(R.id.nativeSessionsHint)
+        nativeSessionsRetry = findViewById(R.id.nativeSessionsRetry)
+        nativeSessionsRetry.setOnClickListener { refreshNativeSessions(force = true) }
         // 覆盖层只用于视觉遮挡加载态，绝不能吃掉 WebView 表单/按钮的点击事件。
         webLoadOverlay.isClickable = false
         webLoadOverlay.isFocusable = false
@@ -212,6 +230,155 @@ class MainActivity : AppCompatActivity() {
 
         // WebView 加载失败后的显式重试：重新同步 cookie 再 loadUrl，而不是盲目 reload。
         findViewById<MaterialButton>(R.id.webLoadRetry).setOnClickListener { loadWebUi(force = true) }
+        StartupInstrument.logMilestone("initViews done")
+    }
+
+    /**
+     * 原生首屏：WebView 还没出图时先展示会话列表（缓存 → 实时 RPC）。
+     *
+     * 只在已配对时启用；未配对仍走空态扫码页。整个过程不阻塞 WebView 加载：
+     * 实时拉取失败就静默保留缓存内容，用户点不到列表时也总能点「重新加载」。
+     */
+    private fun refreshNativeSessions(force: Boolean = false) {
+        if (!hasPairing()) return
+        if (nativeSessionsShown && !force) return
+        if (sessionFetchInFlight && !force) return
+        nativeSessionsShown = true
+        nativeFirstFrame.visibility = View.VISIBLE
+        nativeSessionsRetry.visibility = View.GONE
+        nativeSessionsHint.text = getString(R.string.native_sessions_loading)
+        renderNativeSessions(SessionCache.recent(SessionCache.load(prefs), System.currentTimeMillis()))
+        val base = authStoreSafeBase() ?: return
+        val token = authStore.deviceToken ?: return
+        sessionFetchInFlight = true
+        scope.launch(Dispatchers.IO) {
+            val started = android.os.SystemClock.elapsedRealtime()
+            try {
+                val items = SessionListFetcher.fetch(base, token)
+                SessionCache.save(prefs, items)
+                val shown = SessionCache.recent(items, System.currentTimeMillis())
+                withContext(Dispatchers.Main) {
+                    renderNativeSessions(shown)
+                    nativeSessionsHint.text = getString(R.string.native_sessions_offline_count, shown.size)
+                    StartupInstrument.mark("native.sessions.fetched")
+                    StartupInstrument.logMilestone(
+                        "native sessions fetched",
+                        "count=${shown.size} cost=${android.os.SystemClock.elapsedRealtime() - started}ms",
+                    )
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    StartupInstrument.mark("native.sessions.fetchFailed")
+                    // 有缓存就继续展示缓存，只在完全没有内容时才提示空态 + 重试，
+                    // 避免一次网络抖动把已经画出来的会话列表清掉。
+                    val cached = SessionCache.recent(SessionCache.load(prefs), System.currentTimeMillis())
+                    renderNativeSessions(cached)
+                    if (cached.isEmpty()) {
+                        nativeSessionsHint.text = getString(R.string.native_sessions_empty)
+                        nativeSessionsRetry.visibility = View.VISIBLE
+                    } else {
+                        nativeSessionsHint.text =
+                            getString(R.string.native_sessions_offline_count, cached.size)
+                        nativeSessionsRetry.visibility = View.GONE
+                    }
+                    StartupInstrument.logMilestone("native sessions fetch failed", e.message)
+                }
+            } finally {
+                sessionFetchInFlight = false
+            }
+        }
+    }
+
+    private fun renderNativeSessions(items: List<SessionCache.SessionSummary>) {
+        nativeSessionList.removeAllViews()
+        if (items.isEmpty()) {
+            val empty = TextView(this).apply {
+                setText(R.string.native_sessions_empty)
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+                setPadding(0, 24, 0, 24)
+            }
+            nativeSessionList.addView(empty)
+            return
+        }
+        items.forEach { item ->
+            val card = layoutInflater.inflate(R.layout.view_native_session, nativeSessionList, false)
+            card.findViewById<TextView>(R.id.nativeSessionTitle).text = SessionCache.displayTitle(item)
+            val meta = card.findViewById<TextView>(R.id.nativeSessionMeta)
+            meta.text = if (item.running) {
+                getString(R.string.native_session_running)
+            } else {
+                SessionCache.displayRelative(item.updatedAt, System.currentTimeMillis())
+            }
+            card.setOnClickListener { jumpToSession(item.sessionId) }
+            nativeSessionList.addView(card)
+        }
+    }
+
+    /**
+     * 点击原生首屏卡片 → 打开对应会话。
+     *
+     * DSH Web 没有「会话 URL」，当前会话写在 `localStorage['dsh.sessions.current']`（形如
+     * `{"sessionId":"session-xxx"}`，宿主 UiWorkspaceService 启动时读取它恢复主视图）。
+     * 所以这里不能在页面加载前写 storage，而是：Web 就绪后写入并触发宿主 UI 的会话切换。
+     */
+    private fun jumpToSession(sessionId: String) {
+        if (sessionId.isBlank()) return
+        StartupInstrument.sessionJumpRequested(sessionId, "native-first-frame")
+        StartupInstrument.logMilestone("session jump requested", sessionId)
+        if (!webUiReady) {
+            pendingSessionJump = sessionId
+            nativeFirstFrame.visibility = View.VISIBLE
+            Toast.makeText(this, R.string.native_session_jump_pending, Toast.LENGTH_SHORT).show()
+            return
+        }
+        applySessionJump(sessionId)
+    }
+
+    private fun applySessionJump(sessionId: String) {
+        // 宿主的选会话 store 只在页面启动时从 localStorage 读一次（之后只写不读），
+        // 所以「写 key + 回首页重载」是唯一可靠路径；同时清掉 subagentAddress，
+        // 否则宿主会优先恢复子代理视图而不是目标会话。
+        val base = authStoreSafeBase() ?: run {
+            Toast.makeText(this, R.string.native_session_jump_failed, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val payload = org.json.JSONObject.quote(sessionId)
+        val home = org.json.JSONObject.quote(base.trimEnd('/') + "/")
+        webView.evaluateJavascript(
+            """
+            (function(){
+              try{
+                var key='dsh.sessions.current';
+                var current={};
+                try{
+                  var raw=localStorage.getItem(key);
+                  if(raw){ current=JSON.parse(raw)||{}; }
+                }catch(e){ current={}; }
+                if(current.sessionId===$payload && current.subagentAddress===undefined){
+                  location.replace($home);
+                  return true;
+                }
+                delete current.subagentAddress;
+                current.sessionId=$payload;
+                localStorage.setItem(key,JSON.stringify(current));
+                location.replace($home);
+                return true;
+              }catch(e){ return false; }
+            })();
+            """.trimIndent(),
+        ) { result ->
+            val ok = result == "true"
+            StartupInstrument.sessionJumpResult(ok, "js-reload")
+            StartupInstrument.logMilestone("session jump result", "ok=$ok target=$sessionId")
+            if (!ok) {
+                Toast.makeText(this, R.string.native_session_jump_failed, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun hideNativeFirstFrame() {
+        nativeFirstFrame.visibility = View.GONE
+        nativeSessionsShown = false
     }
 
     private fun initPreferences() {
@@ -256,6 +423,9 @@ class MainActivity : AppCompatActivity() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 super.onPageStarted(view, url, favicon)
                 webLoadFailed = false
+                StartupInstrument.mark("webview.pageStarted")
+                // 新的一次导航：先认为 Web 未就绪，避免把跳转命令写进旧页面。
+                if (!isPairUrl(url)) webUiReady = false
                 if (isPairUrl(url)) hideWebLoading() else showWebLoading()
             }
 
@@ -263,6 +433,16 @@ class MainActivity : AppCompatActivity() {
                 super.onPageCommitVisible(view, url)
                 // 内容开始可见即可撤掉 loading；不再为 cookie 做第二次 reload（会造成二次白屏）。
                 // 绑定页尤其不能被遮罩盖住，否则用户点不到「绑定」按钮。
+                StartupInstrument.markOnce("webview.firstCommitVisible")
+                StartupInstrument.logMilestone("webview first commit visible")
+                webUiReady = true
+                // 原生首屏在 Web 出图后让位；若用户在此之前点了会话卡，这里补上跳转。
+                hideNativeFirstFrame()
+                pendingSessionJump?.let {
+                    val target = it
+                    pendingSessionJump = null
+                    applySessionJump(target)
+                }
                 if (!webLoadFailed || isPairUrl(url)) hideWebLoading()
             }
 
@@ -357,13 +537,34 @@ class MainActivity : AppCompatActivity() {
                 result?.confirm()
                 return true
             }
+
+            /**
+             * 把 Web 侧 console 转发到 logcat（tag `DshWeb`）。
+             *
+             * 真机排查白屏时这是唯一能看到页面内部报错的通道：release 包没有 devtools，
+             * adb logcat 里只看得到 WebView 进程，看不到 JS 异常。
+             */
+            override fun onConsoleMessage(message: ConsoleMessage?): Boolean {
+                val m = message ?: return true
+                android.util.Log.i(
+                    "DshWeb",
+                    "[${m.messageLevel()}] ${m.message()} @${m.sourceId()}:${m.lineNumber()}",
+                )
+                return true
+            }
         }
         // JS → 原生：解绑成功后立刻停 WS，避免用已撤销 token 反复 forceReconnect。
+        // openExternal：用系统浏览器打开外链（欢迎卡 Star、兜底指引都走这条）。
+        // WebView 没有覆写 onCreateWindow/setSupportMultipleWindows，window.open 在 APP 里
+        // 等于没反应；这里用 Intent 拉起浏览器，返回 true 表示「已交给系统」。
         webView.addJavascriptInterface(object {
             @JavascriptInterface
             fun onUnbound() {
                 runOnUiThread { handleUnboundFromWeb() }
             }
+
+            @JavascriptInterface
+            fun openExternal(url: String?): Boolean = openExternalUrl(url)
         }, "DmbNative")
     }
 
@@ -399,6 +600,28 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, "本机已解绑，控制连接已停止", Toast.LENGTH_SHORT).show()
     }
 
+    /**
+     * 用系统浏览器打开 http(s) 外链。只接受 http/https，别的一律拒掉，
+     * 免得网页侧借这个桥拉起任意 scheme（intent:// 之类）。
+     * 返回 true 表示「已交给系统」；false 时 JS 侧会显示可复制的地址兜底。
+     */
+    private fun openExternalUrl(url: String?): Boolean {
+        val target = url?.trim().orEmpty()
+        if (!target.startsWith("http://") && !target.startsWith("https://")) return false
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY) == null) {
+                false
+            } else {
+                runOnUiThread { try { startActivity(intent) } catch (_: Exception) {} }
+                true
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     /** 服务端返回 401：桌面端已撤销此设备（或 token 过期）。清掉本地凭证回到未配对态，
      *  让用户看到扫码入口，而不是用僵尸 token 无限重连 + WebView 停在「正在加载控制台」。 */
     private fun handleUnauthorized() {
@@ -431,6 +654,11 @@ class MainActivity : AppCompatActivity() {
     private fun showWebLoading() {
         cancelWebLoadTimers()
         if (isPairUrl(webView.url) || isPairUrl(webView.originalUrl)) {
+            hideWebLoading()
+            return
+        }
+        // 原生首屏已经顶上来了就不要再盖全屏遮罩，否则用户看到的是转圈而不是会话列表。
+        if (nativeFirstFrame.visibility == View.VISIBLE) {
             hideWebLoading()
             return
         }
@@ -496,6 +724,7 @@ class MainActivity : AppCompatActivity() {
         if (hasPairing()) {
             emptyState.visibility = View.GONE
             webView.visibility = View.VISIBLE
+            refreshNativeSessions()
             initializeConnection()
         } else {
             // P0-1：未配对时展示持久空态页（含扫码/手动按钮），再弹一次引导弹窗
@@ -1066,6 +1295,23 @@ class MainActivity : AppCompatActivity() {
                 if (status == WebSocketManager.ConnectionStatus.CONNECTED) refreshChannels()
             },
             onSwitchChannel = { base, label -> runOnUiThread { switchToChannel(base, label) } },
+      // PC 直连通知：会话完成 / 需要澄清 / 工具审批 → 系统通知（点开回到 App 里的 Web UI 处理）。
+      onNotify = { frame ->
+        runOnUiThread {
+          try {
+            PhoneNotify.show(
+              this,
+              kind = frame.kind,
+              title = frame.title,
+              body = frame.body,
+              notificationId = frame.notificationId,
+              ongoing = frame.ongoing,
+            )
+          } catch (e: Exception) {
+            android.util.Log.w("MainActivity", "phone notify show failed: ${e.message}")
+          }
+        }
+      },
             onFailover = { failoverToNextChannel() },
             onUnauthorized = { handleUnauthorized() },
             profileProvider = {

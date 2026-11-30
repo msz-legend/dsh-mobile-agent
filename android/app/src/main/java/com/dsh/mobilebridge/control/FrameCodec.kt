@@ -66,6 +66,16 @@ object FrameCodec {
                 base = json.optString("base", ""),
                 label = json.optString("label", ""),
             )
+            // 手机通知（会话完成 / 需要澄清 / 工具审批）：PC 直连推给已配对 App，弹系统通知。
+            "notify" -> ParsedFrame.Notify(
+                seq = json.optLong("seq", 0L),
+                kind = json.optString("kind", "session"),
+                title = json.optString("title", ""),
+                body = json.optString("body", ""),
+                sessionId = json.optString("sessionId").ifEmpty { null },
+                notificationId = if (json.has("notificationId")) json.optInt("notificationId", 0) else null,
+                ongoing = json.optBoolean("ongoing", false),
+            )
             "event" -> ParsedFrame.Event(EventFrame(
                 event = json.optString("event", ""),
                 payload = json.optJSONObject("payload")?.toMap() ?: emptyMap()
@@ -137,6 +147,16 @@ object FrameCodec {
         data class Event(val frame: EventFrame) : ParsedFrame()
         /** PC 指令：手机切换到指定通道 base（白名单校验在 WebSocketManager 侧）。 */
         data class SwitchChannel(val base: String, val label: String) : ParsedFrame()
+        /** PC 指令：弹手机通知（kind = session / clarify / approval；seq 单调递增，手机端据此去重）。 */
+        data class Notify(
+            val seq: Long,
+            val kind: String,
+            val title: String,
+            val body: String,
+            val sessionId: String?,
+            val notificationId: Int?,
+            val ongoing: Boolean,
+        ) : ParsedFrame()
         object Ping : ParsedFrame()
         object Pong : ParsedFrame()
         object Unknown : ParsedFrame()

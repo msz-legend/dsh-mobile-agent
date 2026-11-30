@@ -85,6 +85,9 @@ dependencies {
     
     // OkHttp WebSocket client
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    // WebView 预热 / Profile 预取（冷启动优化）
+    implementation("androidx.webkit:webkit:1.13.0")
     
     // Security - EncryptedSharedPreferences
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
@@ -99,4 +102,7 @@ dependencies {
     // Kotlin unit tests (Task 1/3/4/6/9 capability architecture)
     testImplementation(kotlin("test"))
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")
+    // JVM 单测里 android.jar 的 org.json 是空壳（方法返回默认值），
+    // 会话缓存/RPC 解析这类纯 JSON 逻辑必须用真实实现才能被验证。
+    testImplementation("org.json:json:20240303")
 }
