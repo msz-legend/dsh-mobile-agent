@@ -48,7 +48,7 @@ window.__ModuleLoader__.load({
       timeoutAutoAllow: ZH ? '倒计时结束将自动通过（仅本次）：' : 'Auto-allows once when timer ends: ',
       argsUnknown: ZH ? '（参数不可得，仅按工具名记忆）' : '(args unavailable; remembers tool only)',
       seconds: ZH ? '秒' : 's',
-      settingsTitle: ZH ? '手机分身' : 'Phone Mirror',
+      settingsTitle: 'Mobile Agent',
       paired: ZH ? '已配对设备' : 'Paired devices',
       online: ZH ? '在线设备数' : 'Online devices',
       pending: ZH ? '待审批请求数' : 'Pending approvals',
@@ -239,8 +239,8 @@ window.__ModuleLoader__.load({
       back: ZH ? '返回设置列表' : 'Back to settings list',
       qcardBack: ZH ? '返回对话' : 'Back to chat',
       linkLost: ZH
-        ? '连接已中断：隧道地址可能已更换。请刷新页面；仍失败就回电脑上查看「设置 → 手机分身」的新地址，绑定密码不变。'
-        : 'Connection lost: the tunnel address may have changed. Refresh; if it persists, check the new address under Settings → Phone Mirror. The binding password is unchanged.',
+        ? '连接已中断：隧道地址可能已更换。请刷新页面；仍失败就回电脑上查看「设置 → Mobile Agent」的新地址，绑定密码不变。'
+        : 'Connection lost: the tunnel address may have changed. Refresh; if it persists, check the new address under Settings → Mobile Agent. The binding password is unchanged.',
       channelTitle: ZH ? '外部推送通道（审批通知）' : 'External push channels (approval notifications)',
       channelHint: ZH
         ? '审批产生时，本机把消息推送到这里配置的通道 APP。不依赖浏览器，任何手机都能收。每个通道展开后有具体配置步骤。'
@@ -470,7 +470,7 @@ window.__ModuleLoader__.load({
 /* DMB-019：宿主新版设置抽屉（panel 子元素 navTitle/nav/header/options）的适配。
    ① 内容区绑定到 _options（bind 侧），list 态隐藏、detail 态全宽沿用上面通用规则；
    ② 新版 navList 是横向一排 navCell（grid 204px+156px 双栏 + 列向溢出），
-      360px 下「手机分身」等后半段被排到视口外（x≈600）完全点不到。
+      360px 下「Mobile Agent」等后半段被排到视口外（x≈600）完全点不到。
       这里在 data-dmb-settings（即窄屏补丁已 bind）范围内把导航纵向化。 */
 [data-dmb-settings] [class*="_panel"]{grid-template-columns:1fr !important;overflow-y:auto !important}
 [data-dmb-settings] [class*="_navList"]{
@@ -2586,7 +2586,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
         // ① 旧版：panel 直接子元素含语义后缀 _content（nav + content 双栏）。
         // ② 新版：panel 子元素为 navTitle/nav/header/options —— _content 没了，
         //    内容区就是 _options 本身；且 navList 改为横向 grid 一排 navCell，
-        //    360px 下整排溢出视口（「手机分身」被排到 x≈600，点不到）。
+        //    360px 下整排溢出视口（「Mobile Agent」被排到 x≈600，点不到）。
         //    新版把 content 绑到 _options，CSS 侧再对 navList 做纵向化。
         const legacyContent = childWith(panel, '_content')
         const content = legacyContent !== undefined ? legacyContent : options

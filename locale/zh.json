@@ -1,10 +1,10 @@
 {
   "meta": {
-    "title": "手机分身",
+    "title": "Mobile Agent",
     "description": "手机浏览器输入绑定密码即可接入本机 Desktop：共用现有 Web UI、流式回显、工具审批（仅本次 / 始终允许 / 拒绝）。"
   },
   "pair": {
-    "title": "绑定手机 · 手机分身",
+    "title": "绑定手机 · Mobile Agent",
     "h1": "绑定手机",
     "hint": "输入电脑上显示的绑定密码完成绑定。",
     "password": "绑定密码",
@@ -35,11 +35,11 @@
     "riskNormal": "需要确认"
   },
   "push": {
-    "testTitle": "手机分身推送测试",
+    "testTitle": "Mobile Agent推送测试",
     "testBody": "这是一条测试推送，收到即代表通道配置有效。"
   },
   "tunnel": {
-    "alertDown": "手机分身隧道已断开",
-    "alertFailing": "手机分身隧道持续失败"
+    "alertDown": "Mobile Agent隧道已断开",
+    "alertFailing": "Mobile Agent隧道持续失败"
   }
 }

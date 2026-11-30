@@ -1,10 +1,10 @@
 {
   "meta": {
-    "title": "Phone Mirror",
+    "title": "Mobile Agent",
     "description": "Enter the binding password in your phone browser to connect to this Desktop instance: shared Web UI, streaming output, and tool-call approvals (once / always / reject)."
   },
   "pair": {
-    "title": "Bind Phone · Phone Mirror",
+    "title": "Bind Phone · Mobile Agent",
     "h1": "Bind Phone",
     "hint": "Enter the binding password shown on your computer to finish binding.",
     "password": "Binding password",
@@ -35,11 +35,11 @@
     "riskNormal": "Needs confirmation"
   },
   "push": {
-    "testTitle": "Phone Mirror push test",
+    "testTitle": "Mobile Agent push test",
     "testBody": "This is a test push. Receiving it means the channel is configured correctly."
   },
   "tunnel": {
-    "alertDown": "Phone Mirror tunnel disconnected",
-    "alertFailing": "Phone Mirror tunnel keeps failing"
+    "alertDown": "Mobile Agent tunnel disconnected",
+    "alertFailing": "Mobile Agent tunnel keeps failing"
   }
 }

@@ -20,9 +20,10 @@ const pass = (name) => {
 
 const client = read('../client.js')
 
-// C1：插件在 DSH 插件列表/设置里显示「手机分身」；绑定密码卡片已挂载；旧配对确认 UI 消失。
+// C1：插件在 DSH 插件列表/设置里显示 Mobile Agent；绑定密码卡片已挂载；旧配对确认 UI 消失。
 {
-  assert.match(client, /settingsTitle: ZH \? '手机分身' : 'Phone Mirror'/)
+  assert.match(client, /settingsTitle: 'Mobile Agent'/)
+  assert.doesNotMatch(client, /手机分身|Phone Mirror/)
   assert.match(client, /bindTitle: ZH \? '绑定密码'/)
   assert.match(client, /h\(BindingCard, null\)/)
   assert.doesNotMatch(client, /pair-request-resolved/)
@@ -30,7 +31,7 @@ const client = read('../client.js')
   assert.doesNotMatch(client, /pairCode/)
   assert.doesNotMatch(client, /pairHint/)
   assert.doesNotMatch(client, /手机桥接|Mobile Bridge|配对码|扫码配对/)
-  pass('C1 rename to 手机分身, BindingCard mounted, old pairing UI removed')
+  pass('C1 rename to Mobile Agent, BindingCard mounted, old pairing UI removed')
 }
 
 // C2：SakuraFrp 卡片与 Tailscale 国外用户备注并存。
@@ -51,8 +52,10 @@ const client = read('../client.js')
 {
   const zh = JSON.parse(read('../locale/zh.json'))
   const en = JSON.parse(read('../locale/en.json'))
-  assert.equal(zh.meta.title, '手机分身')
-  assert.equal(en.meta.title, 'Phone Mirror')
+  assert.equal(zh.meta.title, 'Mobile Agent')
+  assert.equal(en.meta.title, 'Mobile Agent')
+  assert.doesNotMatch(read('../locale/zh.json'), /手机分身/)
+  assert.doesNotMatch(read('../locale/en.json'), /Phone Mirror/)
   for (const locale of [zh, en]) {
     assert.equal('wait' in locale.pair, false)
     assert.equal('code' in locale.pair, false)
@@ -72,10 +75,11 @@ const client = read('../client.js')
   const icon = read('../icon.svg')
   assert.ok(Buffer.byteLength(icon, 'utf8') <= 256 * 1024, 'icon.svg must fit the DSH 256 KiB inline icon limit')
   assert.doesNotMatch(icon, /c2pa|jumbf/i, 'icon.svg must not carry C2PA provenance payloads')
-  assert.match(pwa, /name: '手机分身'/)
-  assert.doesNotMatch(pwa, /Mobile Bridge/)
-  assert.match(icon, /aria-label="手机分身"/)
-  pass('C6 PWA manifest + icon renamed to 手机分身')
+  assert.match(pwa, /name: 'Mobile Agent'/)
+  assert.doesNotMatch(pwa, /手机分身|Phone Mirror|Mobile Bridge/)
+  assert.match(icon, /aria-label="Mobile Agent"/)
+  assert.doesNotMatch(icon, /手机分身|Phone Mirror/)
+  pass('C6 PWA manifest + icon renamed to Mobile Agent')
 }
 
 // 附加：旧确认轮询/自动同意逻辑在生产代码里没有半删残留（历史文档与测试断言除外）。
