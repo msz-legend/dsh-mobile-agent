@@ -60,7 +60,7 @@ DSH Desktop's Web UI only listens on `127.0.0.1`. This plugin puts an **edge gat
 - **Dual public channels**: Cloudflare named tunnel + Tailscale configured side by side, manual switch with automatic failover.
 - **Mobile network**: Wi-Fi ↔ 4G/5G handover triggers immediate WS + SSE reconnect via `NetworkMonitor`; 20s heartbeat; cellular-only works.
 - **Multi-client**: phone browser / PWA with a binding password; Android APP via QR pairing; 1 APP + 3 Web device quota.
-- **Approval push**: ntfy / Bark / WeCom / Feishu / DingTalk / Telegram / generic Webhook — approval cards and task-end notices visible on the lock screen.
+- **Approval push**: ntfy / Bark / WeCom self-built app / WeCom message push / Feishu bot / DingTalk bot / generic Webhook — approval cards and task-end notices visible on the lock screen.
 
 ---
 
@@ -141,6 +141,15 @@ Restart Desktop; the edge gateway starts automatically (default `tunnelEnabled: 
 - Never use someone else's domain as a default or sample: pointing at their instance either fails to pair (you lack their binding password) or, if they share it, hands you owner-level control over their machine — and the reverse applies to your users.
 - The real address is whatever Desktop **Settings → Phone Bridge** shows; `dsh.example.com` is a placeholder, not a live service.
 - `tunnelToken`, the binding password, and device tokens live only in local `0600` files — keep them out of the repository.
+
+### Choosing an approval-notification channel
+
+Configure under Desktop **Settings → Phone Bridge → External push channels**; each channel expands to step-by-step backfill instructions from the vendor console.
+
+- First choices: ntfy (use a random topic; public server offers no privacy), Bark (iOS only), WeCom self-built app (WeChat service notifications; needs trusted IP + visible scope).
+- Group bots: Feishu / DingTalk / WeCom message push (the new name for WeCom group robots). If you enable signature or keyword security, fill the secret/keyword in the matching field — the plugin generates the official HMAC signature and prefixes the keyword to every message.
+- Advanced escape hatch: generic Webhook — you provide the HTTPS receiver and Bearer auth; it is not a turnkey push service.
+- Removed: Telegram (Bot API blocked in mainland China; community workarounds require a proxy/VPS) and WeCom AI bot long connection (BotID/Secret + chatid backfill + persistent WebSocket state, too high a configuration/ops barrier).
 
 ---
 

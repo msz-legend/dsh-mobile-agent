@@ -26,7 +26,7 @@ AppMemory：录一遍示范 → 生成操作配方 → VerifyLoop 用宿主证�
 ✨ 爽点三 · 审批闸门很安全
 每一步强制人工审批：电脑弹确认卡，选「仅本次 / 始终允许 / 拒绝」，超时直接 fail-closed。解锁、关机、支付、删除等高危动作双层黑名单禁止自动放行；令牌密码只存本机 0600。设置里开「AI 控制手机模式」，审批倒计时降到 5 秒。
 
-🌐 双公网通道：Cloudflare 命名隧道 + Tailscale，手动切换、失败自动容灾；Wi-Fi↔4G/5G 切换由 NetworkMonitor 触发 WS+SSE 立即重连，心跳 20s。审批还能推到 ntfy / Bark / 企业微信 / 飞书 / 钉钉 / Telegram / Webhook。
+🌐 双公网通道：Cloudflare 命名隧道 + Tailscale，手动切换、失败自动容灾；Wi-Fi↔4G/5G 切换由 NetworkMonitor 触发 WS+SSE 立即重连，心跳 20s。审批还能推到 ntfy / Bark / 企业微信自建应用 / 企业微信消息推送 / 飞书 / 钉钉 / Webhook。
 
 Node.js>=22 + DSH>=0.1.0 插件，Android 端 Kotlin（minSdk29/targetSdk35），MIT 协议（附加署名条款：引用须在引用方 README 注明来源）。
 
@@ -67,7 +67,7 @@ DSH Mobile Agent：带人工审批闸门的安卓 Agent 操作层与 AppMemory �
 - **原子 Capability + PlanRouter**：把手机操作收敛为 15 项原子能力（点击、输入、滑动、启动应用、返回主页、亮度、音量、拨号、短信、截图等），由无障碍服务执行；PlanRouter 负责把任务编排到这些原子能力上，而不是让模型直接碰设备 API。
 - **AppMemory 录制-校验-复用闭环**：录制式示范 → 生成操作配方 → VerifyLoop 用宿主证据校验 → 升级为「已验证配方」后复用。视觉定位走当前会话引用的视觉模型，不经外部识图网关；论文级思路参考 Coati（AndroidWorld 基准 86.5%）。
 - **人工审批闸门**：所有操作强制审批——桌面弹确认卡，可选「仅本次 / 始终允许 / 拒绝」，超时 fail-closed；高危动作（解锁、关机、支付、删除等）走双层黑名单，禁止自动放行；令牌与密码仅存本机 0600。设置里打开「AI 控制手机模式」后，Agent 提示词切换为全走手机控制通道，审批倒计时降到 5 秒。
-- **双通道容灾**：Cloudflare 命名隧道 + Tailscale 同时配置，支持手动切换与失败自动容灾；Wi-Fi ↔ 4G/5G 切换由 NetworkMonitor 触发 WS+SSE 立即重连，心跳 20s。审批事件可外推至 ntfy / Bark / 企业微信 / 飞书 / 钉钉 / Telegram / Webhook。
+- **双通道容灾**：Cloudflare 命名隧道 + Tailscale 同时配置，支持手动切换与失败自动容灾；Wi-Fi ↔ 4G/5G 切换由 NetworkMonitor 触发 WS+SSE 立即重连，心跳 20s。审批事件可外推至 ntfy / Bark / 企业微信自建应用 / 企业微信消息推送 / 飞书 / 钉钉 / Webhook。
 
 **接入与工程**
 
@@ -93,7 +93,7 @@ DSH Mobile Agent｜让桌面 Agent 安全接管你的安卓手机
 
 ### 功能列表
 - **与 DSH Desktop 深度集成**：复用桌面同一套 Web UI，手机浏览器 / PWA 输绑定密码即用；Android 瘦客户端 APP 可扫码配对。设备按 app/web 分类配额（1 APP + 3 Web）。
-- **审批联动，安全可控**：所有操作强制人工审批，桌面弹确认卡，支持「仅本次 / 始终允许 / 拒绝」，超时 fail-closed；高危动作（解锁、关机、支付、删除等）双层黑名单禁止自动放行，令牌密码只存本机 0600。审批可外推至 ntfy / Bark / 企业微信 / 飞书 / 钉钉 / Telegram / Webhook。
+- **审批联动，安全可控**：所有操作强制人工审批，桌面弹确认卡，支持「仅本次 / 始终允许 / 拒绝」，超时 fail-closed；高危动作（解锁、关机、支付、删除等）双层黑名单禁止自动放行，令牌密码只存本机 0600。审批可外推至 ntfy / Bark / 企业微信自建应用 / 企业微信消息推送 / 飞书 / 钉钉 / Webhook。
 - **Agent 真正操作手机**：15 项原子能力（点击、输入、滑动、启动应用、返回主页、亮度、音量、拨号、短信、截图等），经无障碍服务执行；「AI 控制手机模式」开关可让任务全走手机控制通道，审批倒计时降到 5 秒。
 - **应用自主学习（AppMemory）**：录制示范 → 生成操作配方 → VerifyLoop 用宿主证据校验 → 升级为「已验证配方」复用；视觉定位走当前会话引用的视觉模型，不经外部识图网关。
 - **连接稳、覆盖广**：Cloudflare 命名隧道 + Tailscale 双公网通道，手动切换、失败自动容灾；Wi-Fi↔4G/5G 由 NetworkMonitor 触发 WS+SSE 立即重连，心跳 20s。
