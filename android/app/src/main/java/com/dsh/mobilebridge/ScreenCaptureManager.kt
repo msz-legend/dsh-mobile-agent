@@ -103,16 +103,19 @@ object ScreenCaptureManager {
         val density = metrics.densityDpi
 
         val reader = ImageReader.newInstance(width, height, android.graphics.PixelFormat.RGBA_8888, 2)
-        val deferred = CompletableDeferred<Bitmap?>()
-        // ImageReader listener needs a Handler with a Looper; capture runs on IO thread.
-        val listenerHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        val deferred = CompletableDeferred<CaptureResult?>()
+        // Dedicated worker thread keeps acquire + pixel copy + bitmap scaling/compression
+        // + Base64 entirely off the main thread; the caller only suspends on await().
+        val worker = android.os.HandlerThread("dsh-capture")
+        worker.start()
+        val listenerHandler = android.os.Handler(worker.looper)
         reader.setOnImageAvailableListener({ r ->
             val image: Image? = r.acquireLatestImage()
             if (image == null) {
                 deferred.complete(null)
                 return@setOnImageAvailableListener
             }
-            try {
+            val result = try {
                 val plane = image.planes[0]
                 val buffer = plane.buffer
                 val pixelStride = plane.pixelStride
@@ -140,13 +143,26 @@ object ScreenCaptureManager {
                     }
                     bitmap.setPixels(row, 0, imgW, 0, y, imgW, 1)
                 }
-                deferred.complete(bitmap)
+                val scaled = if (bitmap.width > maxWidth) {
+                    val ratio = maxWidth.toFloat() / bitmap.width
+                    Bitmap.createScaledBitmap(bitmap, maxWidth, (bitmap.height * ratio).toInt(), true)
+                } else bitmap
+                val compressFormat = if (format.uppercase() == "PNG") Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+                val stream = ByteArrayOutputStream()
+                scaled.compress(compressFormat, 85, stream)
+                CaptureResult(
+                    base64 = android.util.Base64.encodeToString(stream.toByteArray(), android.util.Base64.NO_WRAP),
+                    width = scaled.width,
+                    height = scaled.height,
+                    format = compressFormat.name
+                )
             } catch (e: Exception) {
                 Log.w(TAG, "capture decode failed: ${e.message}")
-                deferred.complete(null)
+                null
             } finally {
                 image.close()
             }
+            deferred.complete(result)
         }, listenerHandler)
 
         var vd: VirtualDisplay? = null
@@ -157,26 +173,14 @@ object ScreenCaptureManager {
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                 reader.surface, null, null
             )
-            val bitmap = deferred.await() ?: return null
-            val scaled = if (bitmap.width > maxWidth) {
-                val ratio = maxWidth.toFloat() / bitmap.width
-                Bitmap.createScaledBitmap(bitmap, maxWidth, (bitmap.height * ratio).toInt(), true)
-            } else bitmap
-            val compressFormat = if (format.uppercase() == "PNG") Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
-            val stream = ByteArrayOutputStream()
-            scaled.compress(compressFormat, 85, stream)
-            return CaptureResult(
-                base64 = android.util.Base64.encodeToString(stream.toByteArray(), android.util.Base64.NO_WRAP),
-                width = scaled.width,
-                height = scaled.height,
-                format = compressFormat.name
-            )
+            return deferred.await()
         } catch (e: Exception) {
             Log.w(TAG, "capture failed: ${e.message}")
             return null
         } finally {
             try { vd?.release() } catch (_: Exception) {}
             try { reader.close() } catch (_: Exception) {}
+            try { worker.quitSafely() } catch (_: Exception) {}
         }
     }
 

@@ -57,6 +57,7 @@ function makeHarness(options = {}) {
     config, hub, always, args, origins, log, now: Date.now, notify,
     getTitle: options.getTitle,
     timeoutMsOf: options.timeoutMsOf,
+    isPhoneModeEnabled: () => options.phoneMode === true,
   })
   return {
     bridge,
@@ -163,7 +164,52 @@ await test('dynamic timeout override applies to card and timer', async () => {
   assert.equal(await pending, 'allowed-once', 'timer 按覆盖值走完自动放行')
 })
 
-// 4d) timeoutMsOf 返回非法值（0/负数/NaN）时回落到配置基准
+// 4e) 手机模式开启：非 C3 动作自动放行，不推审批卡
+await test('phone mode on auto-approves tap without an approval card', async () => {
+  const h = makeHarness({ phoneMode: true })
+  const outcome = await h.bridge.requestDeviceApproval({
+    toolName: 'phone_control',
+    args: { action: 'tap', payload: { x: 10, y: 20 } },
+  })
+  assert.equal(outcome, 'allowed-once')
+  assert.equal(approvalOf(h.events), undefined, 'no card should be pushed')
+})
+
+// 4f) run_plan 也已在校验层拆步，手机模式开启时整组直接放行
+await test('phone mode on auto-approves run_plan', async () => {
+  const h = makeHarness({ phoneMode: true })
+  const outcome = await h.bridge.requestDeviceApproval({
+    toolName: 'phone_control',
+    args: { action: 'run_plan', steps: [{ cap: 'get_state', args: {} }] },
+  })
+  assert.equal(outcome, 'allowed-once')
+  assert.equal(approvalOf(h.events), undefined)
+})
+
+// 4g) C3 高危动作绝不自动放行，也不进入审批
+await test('phone mode on rejects C3 actions without an approval card', async () => {
+  const h = makeHarness({ phoneMode: true })
+  const outcome = await h.bridge.requestDeviceApproval({
+    toolName: 'phone_control',
+    args: { action: 'delete_files', payload: { path: '/sdcard/DCIM' } },
+  })
+  assert.equal(outcome, 'rejected')
+  assert.equal(approvalOf(h.events), undefined)
+})
+
+// 4h) 手机模式关闭：仍逐条审批
+await test('phone mode off still requires a card and decision', async () => {
+  const h = makeHarness({ phoneMode: false })
+  const pending = h.bridge.requestDeviceApproval({
+    toolName: 'phone_control',
+    args: { action: 'tap', payload: { x: 10, y: 20 } },
+  })
+  const request = await new Promise((resolve) => setImmediate(() => resolve(approvalOf(h.events))))
+  assert.ok(request?.requestId, 'card must be pushed when phone mode is off')
+  h.bridge.decide(request.requestId, 'once')
+  assert.equal(await pending, 'allowed-once')
+})
+
 await test('invalid dynamic timeout falls back to base', async () => {
   const h = makeHarness({ timeoutMs: 40, timeoutMsOf: () => NaN })
   const pending = h.bridge.handler(req(), async () => 'next-value')

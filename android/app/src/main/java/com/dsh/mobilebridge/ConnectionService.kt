@@ -19,14 +19,33 @@ class ConnectionService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Path-D: declare mediaProjection FGS type so getMediaProjection() is allowed
-        // on newer ROMs. FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION = 32 (1 shl 5), API 29+.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            @Suppress("WrongConstant")
-            startForeground(NOTIFICATION_ID, buildNotification(), 1 shl 5 /* MEDIA_PROJECTION */)
-        } else {
-            @Suppress("DeprecatedCallableAddReplaceWith")
-            startForeground(NOTIFICATION_ID, buildNotification())
+        // This service starts at app launch purely to keep the WebSocket control
+        // channel alive -- BEFORE the user ever grants screen-capture permission.
+        //
+        // Android 14+ (API 34+) rejects an FGS of type mediaProjection unless the
+        // app already holds a live projection grant (CAPTURE_VIDEO_OUTPUT /
+        // project_media). Starting it here threw SecurityException and crashed the
+        // app on launch on newer devices (e.g. Android 17 / targetSDK 35).
+        //
+        // Screenshot path by OS:
+        //   API 30+ -> AccessibilityService.takeScreenshot(): NO mediaProjection
+        //              FGS is needed at all. Use specialUse only.
+        //   API 29  -> Path-D MediaProjection screenshot; some old ROMs require a
+        //              running mediaProjection FGS at getMediaProjection() time.
+        //              API 29 has no FGS-type permission enforcement, so keep it.
+        when (val type = fgsTypeForSdk(Build.VERSION.SDK_INT)) {
+            FGS_TYPE_SPECIAL_USE -> {
+                @Suppress("WrongConstant")
+                startForeground(NOTIFICATION_ID, buildNotification(), type)
+            }
+            FGS_TYPE_MEDIA_PROJECTION -> {
+                @Suppress("WrongConstant")
+                startForeground(NOTIFICATION_ID, buildNotification(), type)
+            }
+            else -> {
+                @Suppress("DeprecatedCallableAddReplaceWith")
+                startForeground(NOTIFICATION_ID, buildNotification())
+            }
         }
         return START_STICKY
     }
@@ -52,6 +71,27 @@ class ConnectionService : Service() {
     companion object {
         private const val CHANNEL_ID = "dmb_control"
         private const val NOTIFICATION_ID = 1001
+
+        // FGS type bit flags — values verified against aapt-compiled manifest (0x40000020):
+        //   SPECIAL_USE       = 1 shl 30 = 0x40000000
+        //   MEDIA_PROJECTION  = 1 shl 5  = 0x00000020
+        // (Do NOT assume specialUse is bit 0 — that is not a subset of the manifest flag.)
+        const val FGS_TYPE_NONE = 0
+        const val FGS_TYPE_SPECIAL_USE = 1 shl 30
+        const val FGS_TYPE_MEDIA_PROJECTION = 1 shl 5
+
+        /**
+         * Pure, unit-testable FGS-type routing.
+         * API 30+ never needs mediaProjection at keep-alive start (screenshots use
+         * AccessibilityService.takeScreenshot) and Android 14+ would crash if we
+         * declared it without a live projection grant. Only API 29 keeps the legacy
+         * mediaProjection type for its Path-D screenshot path.
+         */
+        fun fgsTypeForSdk(sdk: Int): Int = when {
+            sdk >= Build.VERSION_CODES.R -> FGS_TYPE_SPECIAL_USE
+            sdk >= Build.VERSION_CODES.Q -> FGS_TYPE_MEDIA_PROJECTION
+            else -> FGS_TYPE_NONE
+        }
 
         fun start(context: Context) {
             val intent = Intent(context, ConnectionService::class.java)

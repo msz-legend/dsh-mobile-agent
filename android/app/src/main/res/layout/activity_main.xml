@@ -3,8 +3,10 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="@color/white"
     tools:context=".MainActivity">
 
     <!-- 顶部原生工具栏：占用独立空间，Web 视图在其下方，避免悬浮遮挡右侧工作数/文案 -->
@@ -57,64 +59,94 @@
 
     </LinearLayout>
 
-    <!-- 无障碍提醒 Banner：仅在未开启时显示，不打断主流程 -->
+    <!-- 后台稳定性提醒：下拉式 Banner，四项独立设置 -->
     <LinearLayout
         android:id="@+id/accessibilityBanner"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:background="#FFF4E5"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:paddingStart="12dp"
-        android:paddingEnd="8dp"
-        android:paddingTop="8dp"
-        android:paddingBottom="8dp"
+        android:orientation="vertical"
         android:visibility="gone"
         app:layout_constraintTop_toBottomOf="@id/topBar"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent">
 
-        <ImageView
-            android:layout_width="20dp"
-            android:layout_height="20dp"
-            android:src="@drawable/ic_banner_warning"
-            android:contentDescription="@string/accessibility_banner_title" />
-
-        <TextView
-            android:layout_width="0dp"
+        <LinearLayout
+            android:id="@+id/accessibilityBannerHeader"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginStart="8dp"
-            android:layout_marginEnd="8dp"
-            android:text="@string/accessibility_banner_description"
-            android:textSize="12sp"
-            android:textColor="@color/text_primary"
-            android:maxLines="3"
-            android:ellipsize="none" />
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingEnd="6dp"
+            android:paddingTop="8dp"
+            android:paddingBottom="8dp">
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/accessibilityBannerOpen"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:minWidth="0dp"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
-            android:text="@string/accessibility_banner_open"
-            android:textSize="11sp"
-            style="@style/PrimaryButton" />
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:contentDescription="@string/accessibility_banner_title"
+                android:src="@drawable/ic_banner_warning" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/accessibilityBannerClose"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:layout_marginStart="4dp"
-            android:minWidth="0dp"
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/accessibility_banner_title"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/accessibilityBannerSummary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
+                    android:text="@string/accessibility_banner_summary"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="10sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/accessibilityBannerChevron"
+                android:layout_width="24dp"
+                android:layout_height="32dp"
+                android:gravity="center"
+                android:text="▾"
+                android:textColor="@color/text_secondary"
+                android:textSize="16sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/accessibilityBannerClose"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:contentDescription="@string/accessibility_banner_later"
+                android:minWidth="0dp"
+                android:padding="0dp"
+                android:text="×"
+                android:textSize="16sp"
+                style="@style/SecondaryButton" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/accessibilityBannerDetails"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
             android:paddingStart="8dp"
             android:paddingEnd="8dp"
-            android:text="@string/accessibility_banner_later"
-            android:textSize="11sp"
-            style="@style/SecondaryButton" />
-
+            android:paddingBottom="8dp"
+            android:visibility="gone" />
     </LinearLayout>
 
     <!-- WebView for DSH Web UI：约束在工具栏/Banner 下方，占满剩余空间，不再被悬浮卡遮挡 -->
@@ -126,6 +158,49 @@
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />
+
+    <!-- WebView 加载/错误兜底：覆盖 WebView 区域，避免冷启动或加载失败时白屏 -->
+    <LinearLayout
+        android:id="@+id/webLoadOverlay"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:orientation="vertical"
+        android:gravity="center"
+        android:background="@color/white"
+        android:padding="32dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone"
+        app:layout_constraintTop_toBottomOf="@id/accessibilityBanner"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <ProgressBar
+            android:id="@+id/webLoadProgress"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/webLoadMessage"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:gravity="center"
+            android:text="@string/web_loading"
+            android:textSize="14sp"
+            android:textColor="@color/text_secondary" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/webLoadRetry"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="@string/web_retry"
+            android:visibility="gone"
+            style="@style/PrimaryButton" />
+
+    </LinearLayout>
 
     <!-- 未配对空态页：始终替代白屏，提供 persistent 的扫码/手动入口（P0-1） -->
     <LinearLayout

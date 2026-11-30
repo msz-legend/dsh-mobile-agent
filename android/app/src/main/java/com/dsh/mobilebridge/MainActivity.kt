@@ -1,25 +1,44 @@
 package com.dsh.mobilebridge
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import android.view.View
+import android.view.accessibility.AccessibilityManager
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient.FileChooserParams
+import android.webkit.JavascriptInterface
+import android.webkit.JsResult
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.CheckBox
+import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.dsh.mobilebridge.control.WebSocketManager
 import com.dsh.mobilebridge.control.ChannelStore
 import com.dsh.mobilebridge.control.Channel
@@ -43,7 +62,25 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusIndicator: View
     private lateinit var statusText: TextView
     private lateinit var accessibilityBanner: View
+    private lateinit var accessibilityBannerSummary: TextView
+    private lateinit var accessibilityBannerDetails: LinearLayout
+    private lateinit var accessibilityBannerChevron: TextView
+    private val setupRows = mutableListOf<SetupRowBinding>()
     private lateinit var emptyState: View
+    private lateinit var webLoadOverlay: View
+    private lateinit var webLoadMessage: TextView
+    private lateinit var webLoadProgress: ProgressBar
+
+    // WebView 加载兜底：cookie 同步后只 load 一次；可视信号隐藏 loading，失败时显示重试而不是白屏。
+    private var webLoadFailed = false
+    private var lastWebErrorAt = 0L
+    private var webLoadTimeoutRunnable: Runnable? = null
+
+    // 文件上传：一次选择只对应一个 callback，新请求/取消都只回调一次。
+    private var filePathCallback: ValueCallback<Array<Uri>>? = null
+
+    // Web 端解绑后的本地防线：只用内存 flag，不删除/改写 SharedPreferences；重新配对时清除。
+    private var localUnbound = false
 
     // 扫码解析出的连接参数（仅内存，不持久化密码/连接码）
     private var scannedBase: String? = null
@@ -59,17 +96,47 @@ class MainActivity : AppCompatActivity() {
     private var pairingInFlight = false
     private var pendingAutoPair = false
 
+    private data class SetupRowBinding(
+        val dot: TextView,
+        val status: TextView,
+        val done: CheckBox,
+        val action: MaterialButton
+    )
+
     companion object {
         private const val PREFS_NAME = "dsh_mobile_bridge_prefs"
         private const val KEY_CONSENT_GIVEN = "consent_given"
+        private const val KEY_A11Y_PROMPT_DISMISSED = "a11y_prompt_dismissed"
+        private const val KEY_AUTOSTART_CONFIRMED = "autostart_confirmed"
+        private const val KEY_BG_LOCK_CONFIRMED = "bg_lock_confirmed"
         private const val DEVICE_COOKIE = "dmb"
         private const val REQ_CAMERA = 2001
         private const val REQ_POST_NOTIFICATIONS = 2002
+        private const val REQ_FILE_CHOOSER = 2003
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Android 15（targetSdk 35）默认强制 edge-to-edge：内容会画到状态栏/导航栏下面。
+        // 这里显式关闭 decorFitsSystemWindows，再把系统栏和刘海高度作为根布局 padding，
+        // 让原生顶栏（已连接 / 设备画像）不会被状态栏时间和图标盖住。
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_main)
+
+        val root = findViewById<View>(R.id.root)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+            insets
+        }
+        WindowInsetsControllerCompat(window, root).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
+        ViewCompat.requestApplyInsets(root)
 
         initViews()
         initPreferences()
@@ -92,11 +159,20 @@ class MainActivity : AppCompatActivity() {
         statusIndicator = findViewById(R.id.statusIndicator)
         statusText = findViewById(R.id.statusText)
         accessibilityBanner = findViewById(R.id.accessibilityBanner)
+        accessibilityBannerSummary = findViewById(R.id.accessibilityBannerSummary)
+        accessibilityBannerDetails = findViewById(R.id.accessibilityBannerDetails)
+        accessibilityBannerChevron = findViewById(R.id.accessibilityBannerChevron)
         emptyState = findViewById(R.id.emptyState)
+        webLoadOverlay = findViewById(R.id.webLoadOverlay)
+        // 覆盖层只用于视觉遮挡加载态，绝不能吃掉 WebView 表单/按钮的点击事件。
+        webLoadOverlay.isClickable = false
+        webLoadOverlay.isFocusable = false
+        webLoadMessage = findViewById(R.id.webLoadMessage)
+        webLoadProgress = findViewById(R.id.webLoadProgress)
 
         val consentCheckbox = findViewById<CheckBox>(R.id.consentCheckbox)
         val consentContinueButton = findViewById<MaterialButton>(R.id.consentContinueButton)
-        val accessibilityBannerOpen = findViewById<MaterialButton>(R.id.accessibilityBannerOpen)
+        val accessibilityBannerHeader = findViewById<View>(R.id.accessibilityBannerHeader)
         val accessibilityBannerClose = findViewById<MaterialButton>(R.id.accessibilityBannerClose)
 
         // 画像入口：打开设备能力画像页（探测学习 / 手动覆盖 / 重新学习）。
@@ -114,12 +190,23 @@ class MainActivity : AppCompatActivity() {
             maybeAutoPair()
         }
 
-        // 无障碍 Banner：仅在未开启时显示，用户可点「立即开启」或「稍后」收起
-        accessibilityBannerOpen.setOnClickListener { openAccessibilitySettings() }
-        accessibilityBannerClose.setOnClickListener { accessibilityBanner.visibility = View.GONE }
+        // 后台稳定性 Banner：点击标题展开/收起，四项各自独立跳转
+        accessibilityBannerHeader.setOnClickListener { toggleBannerExpanded() }
+        accessibilityBannerClose.setOnClickListener {
+            prefs.edit().putBoolean(KEY_A11Y_PROMPT_DISMISSED, true).apply()
+            accessibilityBanner.visibility = View.GONE
+        }
+        setupRows.clear()
+        setupRows += addSetupRow(R.string.setup_item_accessibility, false)
+        setupRows += addSetupRow(R.string.setup_item_battery, false)
+        setupRows += addSetupRow(R.string.setup_item_autostart, true)
+        setupRows += addSetupRow(R.string.setup_item_bg_lock, true)
 
         // 空态页扫码按钮（唯一配对入口）：persistent，替代白屏
         findViewById<MaterialButton>(R.id.emptyScanButton).setOnClickListener { onScanClicked() }
+
+        // WebView 加载失败后的显式重试：重新同步 cookie 再 loadUrl，而不是盲目 reload。
+        findViewById<MaterialButton>(R.id.webLoadRetry).setOnClickListener { loadWebUi() }
     }
 
     private fun initPreferences() {
@@ -160,8 +247,228 @@ class MainActivity : AppCompatActivity() {
                 }
                 return false
             }
+
+            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                webLoadFailed = false
+                if (isPairUrl(url)) hideWebLoading() else showWebLoading()
+            }
+
+            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                super.onPageCommitVisible(view, url)
+                // 内容开始可见即可撤掉 loading；不再为 cookie 做第二次 reload（会造成二次白屏）。
+                // 绑定页尤其不能被遮罩盖住，否则用户点不到「绑定」按钮。
+                if (!webLoadFailed || isPairUrl(url)) hideWebLoading()
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                if (isPairUrl(url)) {
+                    hideWebLoading()
+                    return
+                }
+                if (webLoadFailed) {
+                    // 超时/错误后页面又自己加载完成时，允许恢复；但刚报错 2 秒内不覆盖错误提示。
+                    val recentlyFailed = android.os.SystemClock.elapsedRealtime() - lastWebErrorAt < 2_000L
+                    if (recentlyFailed) return
+                    webLoadFailed = false
+                }
+                hideWebLoading()
+            }
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?
+            ) {
+                super.onReceivedError(view, request, error)
+                // 子资源（图标/字体）失败不应把整页替换成错误页；只处理主文档。
+                if (request?.isForMainFrame != true) return
+                showWebError(error?.description?.toString())
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                errorResponse: WebResourceResponse?
+            ) {
+                super.onReceivedHttpError(view, request, errorResponse)
+                if (request?.isForMainFrame != true) return
+                val status = errorResponse?.statusCode ?: 0
+                showWebError(getString(R.string.web_load_http_error, status))
+            }
         }
-        webView.webChromeClient = object : WebChromeClient() {}
+        webView.webChromeClient = object : WebChromeClient() {
+            /** <input type=file>：保存 callback，取消/新请求只回调一次，绝不启用 file://。 */
+            override fun onShowFileChooser(
+                view: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                this@MainActivity.filePathCallback?.onReceiveValue(null)
+                this@MainActivity.filePathCallback = filePathCallback
+                val params = fileChooserParams
+                val intent = try {
+                    val acceptsMedia = params?.acceptTypes?.any {
+                        it.startsWith("image/") || it.startsWith("video/")
+                    } == true
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && acceptsMedia) {
+                        // Android 13+ 部分 ROM 的 GET_CONTENT 拉不起图库，OPEN_DOCUMENT 兼容路径更稳。
+                        Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            val types = params?.acceptTypes?.filter { it.contains("/") }.orEmpty()
+                            type = types.firstOrNull() ?: "*/*"
+                            if (types.size > 1) putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
+                            if (params?.mode == FileChooserParams.MODE_OPEN_MULTIPLE) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                        }
+                    } else {
+                        params?.createIntent()
+                            ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                                type = "*/*"
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                            }
+                    }.apply { addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                } catch (_: Exception) {
+                    Intent(Intent.ACTION_GET_CONTENT).apply {
+                        type = "*/*"
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                }
+                try {
+                    startActivityForResult(intent, REQ_FILE_CHOOSER)
+                } catch (_: ActivityNotFoundException) {
+                    this@MainActivity.filePathCallback?.onReceiveValue(null)
+                    this@MainActivity.filePathCallback = null
+                    Toast.makeText(this@MainActivity, "未找到可用的文件选择器", Toast.LENGTH_SHORT).show()
+                }
+                return true
+            }
+
+            // 仅把外部插件页的 window.alert（如「点个 Star / 知道了」）改为 Toast，避免整屏 AlertDialog 挡 WebView。
+            // confirm/prompt 保留 WebView 默认行为，避免改变破坏性确认的业务语义。
+            override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+                runOnUiThread { Toast.makeText(this@MainActivity, message.orEmpty(), Toast.LENGTH_LONG).show() }
+                result?.confirm()
+                return true
+            }
+        }
+        // JS → 原生：解绑成功后立刻停 WS，避免用已撤销 token 反复 forceReconnect。
+        webView.addJavascriptInterface(object {
+            @JavascriptInterface
+            fun onUnbound() {
+                runOnUiThread { handleUnboundFromWeb() }
+            }
+        }, "DmbNative")
+    }
+
+    /** 文件选择结果：任何分支都只把 callback 回调一次；取消/无结果传 null。 */
+    private fun handleFileChooserResult(resultCode: Int, data: Intent?) {
+        val callback = filePathCallback
+        filePathCallback = null
+        if (callback == null) return
+        if (resultCode != RESULT_OK) {
+            callback.onReceiveValue(null)
+            return
+        }
+        val uris = try {
+            FileChooserParams.parseResult(resultCode, data)
+        } catch (_: Exception) {
+            null
+        }
+        callback.onReceiveValue(uris?.takeIf { it.isNotEmpty() })
+    }
+
+    /** Web 端解绑成功：停 WS + 明确「未绑定/离线」态；只改内存 flag，不动 SharedPreferences/网络设置。 */
+    private fun handleUnboundFromWeb() {
+        if (localUnbound) return
+        localUnbound = true
+        wsManager?.disconnect()
+        wsManager = null
+        AccessibilityServiceImpl.eventSender = null
+        networkMonitor?.stop()
+        networkMonitor = null
+        statusText.text = getString(R.string.status_disconnected) + "（未绑定）"
+        (statusIndicator.background as? android.graphics.drawable.GradientDrawable)
+            ?.setColor(ContextCompat.getColor(this, R.color.error))
+        Toast.makeText(this, "本机已解绑，控制连接已停止", Toast.LENGTH_SHORT).show()
+    }
+
+    /** 服务端返回 401：桌面端已撤销此设备（或 token 过期）。清掉本地凭证回到未配对态，
+     *  让用户看到扫码入口，而不是用僵尸 token 无限重连 + WebView 停在「正在加载控制台」。 */
+    private fun handleUnauthorized() {
+        // 本地凭证全部作废；下次打开就是干净的空态页 + 扫码按钮。
+        authStore.deviceToken = null
+        authStore.publicBase = null
+        authStore.channelsJson = null
+        authStore.lastFailoverBase = null
+        localUnbound = false // 清掉凭证后不再是「本机主动解绑」，应允许重新扫码配对
+        wsManager?.disconnect()
+        wsManager = null
+        AccessibilityServiceImpl.eventSender = null
+        networkMonitor?.stop()
+        networkMonitor = null
+        statusText.text = getString(R.string.status_disconnected)
+        (statusIndicator.background as? android.graphics.drawable.GradientDrawable)
+            ?.setColor(ContextCompat.getColor(this, R.color.error))
+        // 隐藏 WebView、显示持久空态页（含扫码入口），不再 loadWebUi。
+        webView.visibility = View.GONE
+        hideWebLoading()
+        emptyState.visibility = View.VISIBLE
+        refreshBanners()
+        Toast.makeText(this, "配对已失效，请重新扫码连接", Toast.LENGTH_LONG).show()
+    }
+
+    /** 加载态：遮住 WebView，避免冷启动/网络慢时看起来像白屏。 */
+    private fun isPairUrl(url: String?): Boolean =
+        url?.contains("/plugins/dsh-mobile-bridge/pair", ignoreCase = true) == true
+
+    private fun showWebLoading() {
+        cancelWebLoadTimers()
+        if (isPairUrl(webView.url) || isPairUrl(webView.originalUrl)) {
+            hideWebLoading()
+            return
+        }
+        webLoadOverlay.isClickable = false
+        webLoadOverlay.isFocusable = false
+        webLoadOverlay.visibility = View.VISIBLE
+        webLoadProgress.visibility = View.VISIBLE
+        findViewById<MaterialButton>(R.id.webLoadRetry).visibility = View.GONE
+        webLoadMessage.text = getString(R.string.web_loading)
+        webLoadTimeoutRunnable = Runnable {
+            if (!webLoadFailed && webView.originalUrl?.isNotEmpty() == true && webLoadOverlay.visibility == View.VISIBLE) {
+                showWebError(getString(R.string.web_load_timeout))
+            }
+        }
+        webView.postDelayed(webLoadTimeoutRunnable, 60_000L)
+    }
+
+    /** 错误态：显示原因和重试按钮，不再静默白屏。 */
+    private fun showWebError(detail: String?) {
+        if (isPairUrl(webView.url) || isPairUrl(webView.originalUrl)) return
+        cancelWebLoadTimers()
+        webLoadFailed = true
+        lastWebErrorAt = android.os.SystemClock.elapsedRealtime()
+        webLoadOverlay.visibility = View.VISIBLE
+        webLoadProgress.visibility = View.GONE
+        findViewById<MaterialButton>(R.id.webLoadRetry).visibility = View.VISIBLE
+        webLoadMessage.text = if (detail.isNullOrBlank()) {
+            getString(R.string.web_load_failed_generic)
+        } else {
+            getString(R.string.web_load_failed, detail)
+        }
+    }
+
+    private fun hideWebLoading() {
+        cancelWebLoadTimers()
+        webLoadOverlay.visibility = View.GONE
+        webLoadProgress.visibility = View.VISIBLE
+        findViewById<MaterialButton>(R.id.webLoadRetry).visibility = View.GONE
+    }
+
+    private fun cancelWebLoadTimers() {
+        webLoadTimeoutRunnable?.let { webView.removeCallbacks(it) }
+        webLoadTimeoutRunnable = null
     }
 
     private fun checkFirstLaunch() {
@@ -188,15 +495,186 @@ class MainActivity : AppCompatActivity() {
         } else {
             // P0-1：未配对时展示持久空态页（含扫码/手动按钮），再弹一次引导弹窗
             webView.visibility = View.GONE
+            hideWebLoading()
             emptyState.visibility = View.VISIBLE
             showPairingPrompt()
         }
     }
 
-    /** 无障碍 Banner 仅在未开启且用户未点「稍后」时显示。 */
+    private fun addSetupRow(titleRes: Int, manual: Boolean): SetupRowBinding {
+        val row = layoutInflater.inflate(R.layout.view_setup_item, accessibilityBannerDetails, false)
+        row.findViewById<TextView>(R.id.setupItemTitle).setText(titleRes)
+        val binding = SetupRowBinding(
+            dot = row.findViewById(R.id.setupItemDot),
+            status = row.findViewById(R.id.setupItemStatus),
+            done = row.findViewById(R.id.setupItemDone),
+            action = row.findViewById(R.id.setupItemAction)
+        )
+        binding.done.visibility = if (manual) View.VISIBLE else View.GONE
+        accessibilityBannerDetails.addView(row)
+        return binding
+    }
+
+    private fun toggleBannerExpanded() {
+        val expanded = accessibilityBannerDetails.visibility == View.VISIBLE
+        accessibilityBannerDetails.visibility = if (expanded) View.GONE else View.VISIBLE
+        accessibilityBannerChevron.text = if (expanded) "▾" else "▴"
+    }
+
+    /** 后台稳定性 Banner：四项各自独立；完成前保持显示，关闭后本次不再提醒。 */
     private fun refreshBanners() {
-        val showA11y = prefs.getBoolean(KEY_CONSENT_GIVEN, false) && !isAccessibilityServiceEnabled()
-        accessibilityBanner.visibility = if (showA11y && hasPairing()) View.VISIBLE else View.GONE
+        val a11yOn = isAccessibilityServiceEnabled()
+        val batteryOk = isIgnoringBatteryOptimizations()
+        val autostartDone = prefs.getBoolean(KEY_AUTOSTART_CONFIRMED, false)
+        val lockDone = prefs.getBoolean(KEY_BG_LOCK_CONFIRMED, false)
+        val completed = (if (a11yOn) 1 else 0) + (if (batteryOk) 1 else 0) +
+            (if (autostartDone) 1 else 0) + (if (lockDone) 1 else 0)
+        val dismissed = prefs.getBoolean(KEY_A11Y_PROMPT_DISMISSED, false)
+
+        if (completed >= 4 && dismissed) {
+            prefs.edit().putBoolean(KEY_A11Y_PROMPT_DISMISSED, false).apply()
+        }
+        val show = prefs.getBoolean(KEY_CONSENT_GIVEN, false) && hasPairing() &&
+            completed < 4 && !dismissed
+        accessibilityBanner.visibility = if (show) View.VISIBLE else View.GONE
+        accessibilityBannerSummary.text = if (completed >= 4) {
+            getString(R.string.accessibility_banner_summary_done)
+        } else {
+            getString(R.string.accessibility_banner_summary_progress, completed)
+        }
+
+        if (setupRows.size != 4) return
+        bindRow(
+            setupRows[0],
+            if (a11yOn) R.string.setup_status_on else R.string.setup_status_off,
+            if (a11yOn) R.color.success else R.color.warning,
+            R.string.setup_action_settings
+        ) { openAccessibilitySettings() }
+        bindRow(
+            setupRows[1],
+            if (batteryOk) R.string.setup_status_unrestricted else R.string.setup_status_restricted,
+            if (batteryOk) R.color.success else R.color.warning,
+            R.string.setup_action_settings
+        ) { openBatterySettings() }
+        bindRow(
+            setupRows[2],
+            if (autostartDone) R.string.setup_status_confirmed else R.string.setup_status_confirm,
+            if (autostartDone) R.color.success else R.color.warning,
+            R.string.setup_action_settings
+        ) { openAutoStartSettings() }
+        bindRow(
+            setupRows[3],
+            if (lockDone) R.string.setup_status_confirmed else R.string.setup_status_confirm,
+            if (lockDone) R.color.success else R.color.warning,
+            R.string.setup_action_steps
+        ) { openBackgroundLockGuide() }
+
+        bindManualCheck(setupRows[2].done, KEY_AUTOSTART_CONFIRMED, autostartDone, R.string.setup_item_done)
+        bindManualCheck(setupRows[3].done, KEY_BG_LOCK_CONFIRMED, lockDone, R.string.setup_item_done)
+    }
+
+    private fun bindRow(
+        binding: SetupRowBinding,
+        statusRes: Int,
+        colorRes: Int,
+        actionRes: Int,
+        action: () -> Unit
+    ) {
+        binding.dot.setTextColor(ContextCompat.getColor(this, colorRes))
+        binding.status.text = getString(statusRes)
+        binding.action.setText(actionRes)
+        binding.action.setOnClickListener { action() }
+    }
+
+    private fun bindManualCheck(
+        check: CheckBox,
+        key: String,
+        checked: Boolean,
+        textRes: Int
+    ) {
+        check.setText(textRes)
+        check.setOnCheckedChangeListener(null)
+        check.isChecked = checked
+        check.setOnCheckedChangeListener { _, value ->
+            prefs.edit().putBoolean(key, value).apply()
+            refreshBanners()
+        }
+    }
+
+    private fun isIgnoringBatteryOptimizations(): Boolean {
+        val pm = getSystemService(POWER_SERVICE) as? PowerManager ?: return false
+        return pm.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    private fun openBatterySettings() {
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:$packageName")
+                )
+            )
+        } catch (e: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (e2: Exception) {
+                openAppDetails()
+            }
+        }
+    }
+
+    private fun openAutoStartSettings() {
+        val candidates = listOf(
+            ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"),
+            ComponentName("com.oplus.safecenter", "com.oplus.safecenter.permission.startup.StartupAppListActivity"),
+            ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
+            ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+            ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity")
+        )
+        for (component in candidates) {
+            val intent = Intent().setComponent(component)
+            if (packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY) != null) {
+                try {
+                    startActivity(intent)
+                    return
+                } catch (_: Exception) {
+                    // try next OEM entry
+                }
+            }
+        }
+        Toast.makeText(this, R.string.autostart_unavailable, Toast.LENGTH_LONG).show()
+        openAppDetails()
+    }
+
+    private fun openAppDetails() {
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:$packageName")
+                )
+            )
+        } catch (_: Exception) {
+            startActivity(Intent(Settings.ACTION_SETTINGS))
+        }
+    }
+
+    private fun openBackgroundLockGuide() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.bg_lock_dialog_title)
+            .setMessage(R.string.bg_lock_dialog_message)
+            .setPositiveButton(R.string.bg_lock_open_recents) { _, _ ->
+                val service = AccessibilityServiceImpl.serviceRef.get()
+                if (service == null) {
+                    Toast.makeText(this, R.string.bg_lock_unavailable, Toast.LENGTH_LONG).show()
+                    openAccessibilitySettings()
+                } else {
+                    service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS)
+                    Toast.makeText(this, "已打开最近任务，请长按 DSH Mobile Agent 卡片并点「锁定」", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     /** 未配对弹窗：主页面之上提示，唯一入口是扫码一键配对。 */
@@ -218,6 +696,7 @@ class MainActivity : AppCompatActivity() {
         consentOverlay.visibility = View.VISIBLE
         webView.visibility = View.GONE
         emptyState.visibility = View.GONE
+        hideWebLoading()
     }
 
     private fun hideOverlays() {
@@ -240,18 +719,42 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openAccessibilitySettings() {
+        val component = ComponentName(this, AccessibilityServiceImpl::class.java)
         try {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            // 直接跳到本服务的详情页，省得用户在列表里找；部分 ROM 不支持时退回总列表。
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startActivity(
+                    Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS")
+                        .putExtra(Intent.EXTRA_COMPONENT_NAME, component.flattenToString())
+                )
+            } else {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
         } catch (e: Exception) {
-            startActivity(Intent(Settings.ACTION_SETTINGS))
+            try {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            } catch (e2: Exception) {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            }
         }
     }
 
     private fun isAccessibilityServiceEnabled(): Boolean {
+        val component = ComponentName(this, AccessibilityServiceImpl::class.java)
         val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-            ?: return false
-        val component = "$packageName/${AccessibilityServiceImpl::class.java.name}"
-        return enabled.split(":").any { it.equals(component, ignoreCase = true) }
+            .orEmpty()
+        val full = component.flattenToString()
+        val short = component.flattenToShortString()
+        val fromSettings = enabled.split(":").any {
+            it.equals(full, ignoreCase = true) || it.equals(short, ignoreCase = true)
+        }
+        if (fromSettings) return true
+        // 某些 ROM 的 Secure 字符串会延迟写入；以系统已绑定服务列表为准，避免误报“未开启”。
+        val am = getSystemService(ACCESSIBILITY_SERVICE) as? AccessibilityManager ?: return false
+        return am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).any { info ->
+            val si = info.resolveInfo?.serviceInfo ?: return@any false
+            si.packageName == packageName && si.name == AccessibilityServiceImpl::class.java.name
+        }
     }
 
     // ---------- 扫码 / 深链一键配对 ----------
@@ -285,6 +788,8 @@ class MainActivity : AppCompatActivity() {
                 .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
                 .setPrompt(getString(R.string.pairing_scan_prompt))
                 .setBeepEnabled(false)
+                .setCaptureActivity(QrScanActivity::class.java)
+                .setOrientationLocked(true)
                 .initiateScan()
         } catch (e: Exception) {
             Toast.makeText(this, getString(R.string.pairing_scan_no_camera), Toast.LENGTH_SHORT).show()
@@ -304,6 +809,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQ_FILE_CHOOSER) {
+            handleFileChooserResult(resultCode, data)
+            return
+        }
         val result = IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
         if (result != null) {
             val contents = result.contents
@@ -419,6 +928,8 @@ class MainActivity : AppCompatActivity() {
                 is PairResult.Success -> {
                     authStore.deviceToken = (result as PairResult.Success).token
                     authStore.publicBase = base
+                    // 重新绑定成功才解除本地未绑定 flag，恢复自动/恢复连接。
+                    localUnbound = false
                     withContext(Dispatchers.Main) {
                         pairingInFlight = false
                         Toast.makeText(this@MainActivity, getString(R.string.pairing_success), Toast.LENGTH_SHORT).show()
@@ -533,6 +1044,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun connectNow() {
+        // Web 端已解绑：本机不再用已撤销 token 建连；重新扫码配对会清掉这个 flag。
+        if (localUnbound) return
         // 避免重复建连
         wsManager?.disconnect()
         val base = authStoreSafeBase() ?: return
@@ -550,6 +1063,7 @@ class MainActivity : AppCompatActivity() {
             },
             onSwitchChannel = { base, label -> runOnUiThread { switchToChannel(base, label) } },
             onFailover = { failoverToNextChannel() },
+            onUnauthorized = { handleUnauthorized() },
             profileProvider = {
                 runCatching {
                     val p = com.dsh.mobilebridge.capabilities.ProfilePersistence.load(this)
@@ -572,7 +1086,7 @@ class MainActivity : AppCompatActivity() {
         // 避免等 20s×2 心跳超时（约 40s）才恢复。WebView SSE 由浏览器自行重连。
         if (networkMonitor == null) {
             networkMonitor = com.dsh.mobilebridge.control.NetworkMonitor(this) { transport ->
-                if (transport != "lost") {
+                if (!localUnbound && transport != "lost") {
                     wsManager?.forceReconnect("network-$transport")
                 }
             }
@@ -581,6 +1095,13 @@ class MainActivity : AppCompatActivity() {
         // 关键：审批卡走 Web UI 的 SSE(/events, withCredentials)，需要 dmb 设备 cookie。
         // 配对是 OkHttp 完成的，其 cookie 不会自动进 WebView；必须显式同步，否则
         // Web UI 停在"绑定手机"页、SSE 401、宿主判定无在线设备 → 审批 fail-closed。
+        loadWebUi()
+    }
+
+    /** 同步设备 cookie 后只 load 一次 Web UI；retry 也走这里，避免二次 reload 白屏。 */
+    private fun loadWebUi() {
+        val base = authStoreSafeBase() ?: return
+        val token = authStore.deviceToken ?: return
         val cookie = buildString {
             append("$DEVICE_COOKIE=$token; Path=/; HttpOnly; SameSite=Lax")
             if (base.startsWith("https://")) append("; Secure")
@@ -593,11 +1114,23 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {
             // 部分 ROM 的 CookieManager 可能拒绝；WS 控制通道仍可用。
         }
+        cancelWebLoadTimers()
+        webLoadFailed = false
+        webView.visibility = View.VISIBLE
+        showWebLoading()
+        webView.stopLoading()
         webView.loadUrl(base)
     }
 
     private fun updateStatus(status: WebSocketManager.ConnectionStatus) {
         scope.launch(Dispatchers.Main) {
+            // 解绑后残留的 WebSocket 状态回调也不能把「未绑定」改回连接/重连态。
+            if (localUnbound) {
+                statusText.text = getString(R.string.status_disconnected) + "（未绑定）"
+                (statusIndicator.background as? android.graphics.drawable.GradientDrawable)
+                    ?.setColor(ContextCompat.getColor(this@MainActivity, R.color.error))
+                return@launch
+            }
             val (text, color) = when (status) {
                 WebSocketManager.ConnectionStatus.CONNECTED -> R.string.status_connected to R.color.success
                 WebSocketManager.ConnectionStatus.DISCONNECTED -> R.string.status_disconnected to R.color.error
@@ -612,13 +1145,16 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (prefs.getBoolean(KEY_CONSENT_GIVEN, false) && hasPairing() && wsManager == null) {
+        if (!localUnbound && prefs.getBoolean(KEY_CONSENT_GIVEN, false) && hasPairing() && wsManager == null) {
             connectNow()
         }
     }
 
     // P2-6：不在 onStop 断开——连接由前台服务持有，退到后台仍保持 WSS。
     override fun onDestroy() {
+        // 页面销毁时若有未消费的文件选择请求，必须给一次 null，避免调用方永久挂起。
+        filePathCallback?.onReceiveValue(null)
+        filePathCallback = null
         AccessibilityServiceImpl.eventSender = null
         networkMonitor?.stop()
         networkMonitor = null

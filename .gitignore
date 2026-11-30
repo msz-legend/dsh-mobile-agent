@@ -71,3 +71,12 @@ docs/screenshots/promo-v06/
 /docs/samples/
 /docs/REGRESSION-CASES.md
 /docs/RELEASE-READINESS-REPORT.md
+
+# 本地验证截图与原始日志（报告 Markdown 入库，原始产物不入库）
+/desktop_*.png
+/regress_*.png
+/phone_shot.jpg
+/check-output.txt
+/test-output.txt
+/validation/reports/
+/validation/shots/

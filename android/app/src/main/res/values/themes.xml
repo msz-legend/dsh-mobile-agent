@@ -11,6 +11,18 @@
     <style name="Theme.DshMobileBridge.Fullscreen" parent="Theme.DshMobileBridge">
         <item name="android:windowFullscreen">true</item>
     </style>
+
+    <!-- 扫码页：全屏、深色、无标题栏；固定竖屏，避免相机预览旋转 -->
+    <style name="Theme.DshMobileBridge.Scanner" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
     
     <style name="ConsentTextStyle">
         <item name="android:textSize">16sp</item>

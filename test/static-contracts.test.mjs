@@ -17,17 +17,20 @@ const pass = (name) => {
 
 const client = read('../client.js')
 
-// C1：插件在 DSH 插件列表/设置里显示「手机分身」；绑定密码卡片已挂载；旧配对确认 UI 消失。
+// C1：插件在 DSH 插件列表/设置里显示「Mobile Agent」；配置分组可折叠；说明走问号 tooltip。
 {
-  assert.match(client, /settingsTitle: ZH \? '手机分身' : 'Phone Mirror'/)
+  assert.match(client, /settingsTitle: 'Mobile Agent'/)
   assert.match(client, /bindTitle: ZH \? '绑定密码'/)
   assert.match(client, /h\(BindingCard, null\)/)
+  assert.match(client, /className: 'dmb-group', open:/)
+  assert.match(client, /function HelpTip\(props\)/)
+  assert.match(client, /function ConfigTitle\(props\)/)
   assert.doesNotMatch(client, /pair-request-resolved/)
   assert.doesNotMatch(client, /PairCard/)
   assert.doesNotMatch(client, /pairCode/)
   assert.doesNotMatch(client, /pairHint/)
   assert.doesNotMatch(client, /手机桥接|Mobile Bridge|配对码|扫码配对/)
-  pass('C1 rename to 手机分身, BindingCard mounted, old pairing UI removed')
+  pass('C1 rename to Mobile Agent, collapsible groups + HelpTip, BindingCard mounted')
 }
 
 // C2：SakuraFrp 卡片与 Tailscale 国外用户备注并存。
@@ -38,9 +41,10 @@ const client = read('../client.js')
   assert.match(client, /tsNote: ZH/)
   assert.match(client, /仅适合国外用户/)
   assert.match(client, /h\(TailscaleCard, null\)/)
-  assert.match(client, /T\.tsNote\)/)
+  assert.match(client, /T\.tsNote/)
   assert.match(client, /h\(CloudflareCard, null\)/)
-  assert.match(client, /h\(ChannelCard, null\)/)
+  assert.match(client, /h\(PushChannelCard, null\)/)
+  assert.match(client, /h\(ChannelSwitchCard, null\)/)
   pass('C2 SakuraCard + overseas-only Tailscale note, all legacy cards still mounted')
 }
 
@@ -48,8 +52,10 @@ const client = read('../client.js')
 {
   const zh = JSON.parse(read('../locale/zh.json'))
   const en = JSON.parse(read('../locale/en.json'))
-  assert.equal(zh.meta.title, '手机分身')
-  assert.equal(en.meta.title, 'Phone Mirror')
+  assert.equal(zh.meta.title, 'Mobile Agent')
+  assert.equal(en.meta.title, 'Mobile Agent')
+  assert.doesNotMatch(JSON.stringify(zh), /手机分身/)
+  assert.doesNotMatch(JSON.stringify(en), /Phone Mirror/)
   for (const locale of [zh, en]) {
     assert.equal('wait' in locale.pair, false)
     assert.equal('code' in locale.pair, false)
@@ -67,10 +73,11 @@ const client = read('../client.js')
 {
   const pwa = read('../lib/pwa.js')
   const icon = read('../icon.svg')
-  assert.match(pwa, /name: '手机分身'/)
-  assert.doesNotMatch(pwa, /Mobile Bridge/)
-  assert.match(icon, /aria-label="手机分身"/)
-  pass('C6 PWA manifest + icon renamed to 手机分身')
+  assert.match(pwa, /name: 'Mobile Agent'/)
+  assert.doesNotMatch(pwa, /Mobile Bridge|手机分身/)
+  assert.match(icon, /aria-label="Mobile Agent"/)
+  assert.doesNotMatch(icon, /手机分身/)
+  pass('C6 PWA manifest + icon renamed to Mobile Agent')
 }
 
 // 附加：旧确认轮询/自动同意逻辑在生产代码里没有半删残留（历史文档与测试断言除外）。
@@ -305,8 +312,13 @@ const client = read('../client.js')
   assert.match(index, /function registerPhoneModePrompt\(ctx\)/)
   assert.match(index, /const disposePhoneModePrompt = registerPhoneModePrompt\(ctx\)/)
   assert.match(index, /name: 'dsh-mobile-bridge-phone-control'/)
+  // 回归：SystemPrompt.section() 要求有限 order，漏写会被 catch 吞掉导致整段消失。
+  assert.match(index, /order: PHONE_MODE_SECTION_ORDER/)
+  assert.match(index, /const PHONE_MODE_SECTION_ORDER = 100/)
   assert.match(index, /HARD RULE FOR THIS SESSION/)
   assert.match(index, /do NOT use any computer-side tool/)
+  assert.match(index, /CARRIED THROUGH THE WHOLE CHAIN/)
+  assert.match(index, /ONLY these phone-control tools exist right now/)
   // 旧的软措辞必须消失，避免模型把它当成"可选建议"。
   assert.doesNotMatch(index, /Prefer phone_control \/ run_plan for the user/)
   // section 注册不得留在工具注册函数内部（用函数体区间断言）。
@@ -315,6 +327,22 @@ const client = read('../client.js')
   const toolFn = index.slice(toolFnStart, toolFnEnd)
   assert.doesNotMatch(toolFn, /systemPrompt\.section/)
   pass('C19 phone-mode prompt decoupled from tool registration + strengthened hard-rule wording')
+}
+
+// 附加 C20：手机模式必须真正切换工具列表，不能只改提示词。
+// 仿 Windows MCP 的 per-agent restrict + 全局 dispatch guard：开=只留手机工具，关=藏手机工具。
+{
+  const index = read('../index.js')
+  const routes = read('../lib/routes.js')
+  assert.match(index, /export function registerPhoneToolGate\(ctx, log\)/)
+  assert.match(index, /export const PHONE_MODE_TOOL_NAMES/)
+  assert.match(index, /scoped\.restrict\(\{ deny \}\)|scoped\.restrict\(\{ deny: fallback \}\)/)
+  assert.match(index, /scoped\.tools\.guard\(/)
+  assert.match(index, /case 'agent\/pre-step'|agent\/pre-step/)
+  assert.match(index, /phoneToolGate = gate/)
+  assert.match(index, /export function setPhoneMode\(enabled\)/)
+  assert.match(routes, /deps\.setPhoneMode\(body\?\.enabled === true\)/)
+  pass('C20 phone mode switches per-agent tool visibility and dispatch guard')
 }
 
 // 附加 C21：学习入口方案 A —— PC 设置面板「应用自动学习」卡片，走只读 loopback 路由。
@@ -355,7 +383,7 @@ const client = read('../client.js')
 // 附加 C23：连接手机卡片只显示一个二维码；密码折叠兜底；面板按用户任务顺序分组。
 {
   const client = read('../client.js')
-  assert.match(client, /pairCardTitle: ZH \? '连接手机'/)
+  assert.match(client, /pairCardTitle: ZH \? '配对二维码'/)
   assert.match(client, /pairRefreshQr: ZH \? '刷新二维码'/)
   assert.match(client, /pairFallback: ZH \? '扫码失败？用绑定密码（备用方式）'/)
   assert.match(client, /valid for 5 minutes/)
@@ -378,6 +406,9 @@ const client = read('../client.js')
   ].map((token) => client.indexOf(token))
   assert.ok(markers.every((index) => index > 0), 'all settings groups must be mounted')
   assert.deepEqual(markers, [...markers].sort((a, b) => a - b), 'settings groups must follow task order')
+  assert.match(client, /group\(T\.groupConnect, true/)
+  assert.match(client, /group\(T\.groupAccess, false/)
+  assert.match(client, /group\(T\.groupNetwork, false/)
   pass('C23 single QR + collapsed password fallback + task-ordered settings groups')
 }
 

@@ -45,11 +45,11 @@ window.__ModuleLoader__.load({
       timeoutAutoAllow: ZH ? '倒计时结束将自动通过（仅本次）：' : 'Auto-allows once when timer ends: ',
       argsUnknown: ZH ? '（参数不可得，仅按工具名记忆）' : '(args unavailable; remembers tool only)',
       seconds: ZH ? '秒' : 's',
-      settingsTitle: ZH ? '手机分身' : 'Phone Mirror',
+      settingsTitle: 'Mobile Agent',
       paired: ZH ? '已配对设备' : 'Paired devices',
-      online: ZH ? '在线' : 'online',
-      pending: ZH ? '待审批' : 'Pending approvals',
-      rules: ZH ? 'always 规则' : 'Always rules',
+      online: ZH ? '在线设备数' : 'Online devices',
+      pending: ZH ? '待审批请求数' : 'Pending approvals',
+      rules: ZH ? 'always 规则数' : 'Always rules',
       approvalTimeout: ZH ? '审批超时' : 'Approval timeout',
       address: ZH ? '访问地址' : 'Access URL',
       bindTitle: ZH ? '绑定密码' : 'Binding password',
@@ -70,7 +70,7 @@ window.__ModuleLoader__.load({
       quickLinkQrHint: ZH
         ? '扫码连接（5 分钟内有效，扫过即失效；二维码只含一次性连接码，不含绑定密码）'
         : 'Scan to connect (valid for 5 minutes, single use; the QR carries a one-time code, never the password)',
-      pairCardTitle: ZH ? '连接手机' : 'Connect your phone',
+      pairCardTitle: ZH ? '配对二维码' : 'Pairing QR',
       pairRefreshQr: ZH ? '刷新二维码' : 'Refresh QR',
       pairFallback: ZH ? '扫码失败？用绑定密码（备用方式）' : 'Scan failed? Use the binding password (fallback)',
       bindQrAlt: ZH ? '绑定地址二维码' : 'Binding address QR code',
@@ -106,7 +106,8 @@ window.__ModuleLoader__.load({
       devicesLoadError: ZH
         ? '设备列表加载失败：请刷新页面；若仍失败，说明桌面插件未加载最新版本，请重启 DSH Desktop 后再试。'
         : 'Failed to load devices. Refresh; if it persists, restart DSH Desktop so the plugin loads the latest version.',
-      clientLoaded: ZH ? '手机端已加载' : 'Client half loaded',
+      appOnline: ZH ? 'APP 连接设备数' : 'APP devices online',
+      webOnline: ZH ? 'Web 浏览器连接设备数' : 'Web devices online',
       groupBasic: ZH ? '连接状态' : 'Connection status',
       groupFeature: ZH ? '插件功能' : 'Features',
       groupConnect: ZH ? '连接手机' : 'Connect phone',
@@ -235,8 +236,8 @@ window.__ModuleLoader__.load({
       back: ZH ? '返回设置列表' : 'Back to settings list',
       qcardBack: ZH ? '返回对话' : 'Back to chat',
       linkLost: ZH
-        ? '连接已中断：隧道地址可能已更换。请刷新页面；仍失败就回电脑上查看「设置 → 手机分身」的新地址，绑定密码不变。'
-        : 'Connection lost: the tunnel address may have changed. Refresh; if it persists, check the new address under Settings → Phone Mirror. The binding password is unchanged.',
+        ? '连接已中断：隧道地址可能已更换。请刷新页面；仍失败就回电脑上查看「设置 → Mobile Agent」的新地址，绑定密码不变。'
+        : 'Connection lost: the tunnel address may have changed. Refresh; if it persists, check the new address under Settings → Mobile Agent. The binding password is unchanged.',
       channelTitle: ZH ? '外部推送通道（审批通知）' : 'External push channels (approval notifications)',
       channelHint: ZH
         ? '审批产生时，本机把消息推送到这里配置的通道 APP。不依赖浏览器，任何手机都能收。每个通道展开后有具体配置步骤。'
@@ -268,6 +269,12 @@ window.__ModuleLoader__.load({
         ? '确认解绑本机？解绑后此手机立即断开，需重新用绑定密码绑定才能接入。'
         : 'Unbind this device? It disconnects immediately and must re-bind with the binding password.',
       unbound: ZH ? '本机已解绑。' : 'This device is unbound.',
+      // 审批卡闪现诊断：resolved 后短暂非模态提示（不拦截新审批卡）。
+      recentApproval: ZH ? '最近审批：{d}' : 'Recent approval: {d}',
+      recentAllowed: ZH ? '已允许' : 'Allowed',
+      recentRejected: ZH ? '已拒绝' : 'Rejected',
+      recentTimedOut: ZH ? '已超时' : 'Timed out',
+      recentHandled: ZH ? '已处理' : 'Handled',
       // 手机创建工作区：由桌面进程打开系统目录对话框
       dirPickFailed: ZH ? '打开电脑目录失败' : 'Failed to open the directory on your computer',
       dirPickBusy: ZH ? '电脑上已有一个目录选择窗口' : 'A directory picker is already open on your computer',
@@ -291,8 +298,8 @@ window.__ModuleLoader__.load({
       delete: { desc: '删除电脑上的文件', risk: '会永久删除电脑上的文件' },
       move: { desc: '移动或重命名电脑上的文件', risk: '会改变电脑上文件的位置' },
       apply_patch: { desc: '给电脑上的文件打补丁', risk: '会改动电脑上的文件内容' },
-      phone_control: { desc: '在手机上执行操作（点击、输入、滑动等）', risk: '会真实控制你的手机屏幕；必须逐次确认，没有「始终允许」' },
-      run_plan: { desc: '在手机上执行一组操作', risk: '会真实控制你的手机屏幕；必须逐次确认，没有「始终允许」' },
+      phone_control: { desc: '在手机上执行操作（点击、输入、滑动等）', risk: '手机模式开启时非高危动作自动执行；关闭时逐条确认；删除/付款/关机/锁屏等 C3 操作永久禁止' },
+      run_plan: { desc: '在手机上执行一组操作', risk: '手机模式开启时非高危步骤自动执行；关闭时逐条确认；C3 高危步骤禁止' },
       app_memory: { desc: '查询手机已学会的操作经验', risk: '只读取本机保存的操作配方，不改动手机' },
       phone_learn: { desc: '记录手机上的操作示范', risk: '会读取界面内容并保存到本机配方' },
       phone_profile: { desc: '读取手机的能力与状态', risk: '只读取信息，不执行操作' },
@@ -360,6 +367,10 @@ window.__ModuleLoader__.load({
 /* #6 队列角标：悬浮在审批卡上方，提示还有更多待审批。 */
 .dmb-queue-badge{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:2147483001;
   background:rgba(15,23,42,.85);color:#e2e8f0;font-size:12px;padding:5px 12px;border-radius:999px;pointer-events:none}
+/* 审批闪现后的非模态提示：短驻 2.5s，pointer-events:none，绝不遮挡新审批卡。 */
+.dmb-recent-hint{position:fixed;top:44px;left:50%;transform:translateX(-50%);z-index:2147483002;
+  background:rgba(15,23,42,.82);color:#e2e8f0;font-size:12px;padding:5px 12px;border-radius:999px;
+  pointer-events:none;max-width:90vw;text-align:center}
 /* DMB-012：全局按压反馈（触屏 pointerdown 即 :active；桌面 mousedown 同样生效）。
    只做亮度/透明度类安全属性，不改布局。媒体查询限定触屏/窄屏，避免桌面 hover 交互被拖累。 */
 @media (hover: none), (pointer: coarse){
@@ -432,8 +443,17 @@ window.__ModuleLoader__.load({
 
 /* 设置面板分组卡片：把 8 个平铺区块归成 3 组，每组一张卡 */
 .dmb-group{border:1px solid rgba(127,127,127,.2);border-radius:12px;background:rgba(127,127,127,.03);margin-bottom:16px;overflow:hidden}
-.dmb-group-title{font-weight:600;font-size:13px;padding:10px 14px;border-bottom:1px solid rgba(127,127,127,.12);color:var(--dsw-alias-label-primary,#111)}
+.dmb-group{overflow:visible}
+.dmb-group-title{font-weight:600;font-size:13px;padding:10px 14px;border-bottom:1px solid rgba(127,127,127,.12);color:var(--dsw-alias-label-primary,#111);display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;list-style:none}
+.dmb-group-title::-webkit-details-marker{display:none}
+.dmb-group-title::after{content:'⌄';font-size:14px;opacity:.55;transition:transform .16s ease}
+.dmb-group[open]>.dmb-group-title::after{transform:rotate(180deg)}
 .dmb-group-body{padding:12px 14px}
+.dmb-config-title{display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px;margin-bottom:8px}
+.dmb-help{position:relative;display:inline-flex;align-items:center}
+.dmb-help-btn{width:18px;height:18px;min-width:18px;padding:0;border-radius:50%;border:1px solid rgba(127,127,127,.45);background:transparent;color:var(--dsw-alias-label-tertiary,#666);font:600 11px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;display:inline-flex;align-items:center;justify-content:center;cursor:help}
+.dmb-help-pop{display:none;position:absolute;top:calc(100% + 6px);left:0;z-index:40;width:min(300px,80vw);padding:9px 11px;border-radius:9px;background:#1f2937;color:#f8fafc;font:12px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif;font-weight:400;box-shadow:0 8px 24px rgba(0,0,0,.22);white-space:pre-wrap;pointer-events:none}
+.dmb-help:hover .dmb-help-pop,.dmb-help:focus-within .dmb-help-pop{display:block}
 
 /* 应用自动学习（方案 A）：配方列表紧凑排版，避免按钮在设置抽屉里被拉成整行 */
 .dmb-learn-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:10px 0 8px;font-size:12px}
@@ -466,7 +486,7 @@ window.__ModuleLoader__.load({
 /* DMB-019：宿主新版设置抽屉（panel 子元素 navTitle/nav/header/options）的适配。
    ① 内容区绑定到 _options（bind 侧），list 态隐藏、detail 态全宽沿用上面通用规则；
    ② 新版 navList 是横向一排 navCell（grid 204px+156px 双栏 + 列向溢出），
-      360px 下「手机分身」等后半段被排到视口外（x≈600）完全点不到。
+      360px 下「Mobile Agent」等后半段被排到视口外（x≈600）完全点不到。
       这里在 data-dmb-settings（即窄屏补丁已 bind）范围内把导航纵向化。 */
 [data-dmb-settings] [class*="_panel"]{grid-template-columns:1fr !important;overflow-y:auto !important}
 [data-dmb-settings] [class*="_navList"]{
@@ -771,7 +791,13 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
 
     function ensureStyle() {
       if (typeof document === 'undefined') return
-      if (document.querySelector('style[data-dsh-mobile-bridge="' + STYLE_ID + '"]') !== null) return
+      const existing = document.querySelector('style[data-dsh-mobile-bridge="' + STYLE_ID + '"]')
+      if (existing !== null) {
+        // HMR / 热更新时同一 STYLE_ID 的旧样式会留在 head 里；直接返回会导致
+        // 新加的折叠/问号样式永远不生效。这里始终覆盖为当前 CSS。
+        if (existing.textContent !== CSS) existing.textContent = CSS
+        return
+      }
       const tag = document.createElement('style')
       tag.dataset.dshMobileBridge = STYLE_ID
       tag.textContent = CSS
@@ -917,11 +943,37 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
 
     function useApprovalFeed() {
       const [items, setItems] = react.useState([])
+      const [recentHint, setRecentHint] = react.useState(null)
+      // 仅用于诊断，不改变审批策略/队列行为。
+      const arrivals = react.useRef(new Map()).current // requestId -> { at, expiresAt }
+      const hintTimer = react.useRef(null)
       react.useEffect(() => {
         if (typeof EventSource === 'undefined') return undefined
         let source
         let closed = false
         let retry
+
+        const debug = (event, detail) => {
+          try { console.debug('[dmb] ' + event, detail) } catch { /* ignore */ }
+        }
+        const showRecentHint = (text) => {
+          setRecentHint(text)
+          if (hintTimer.current !== null) clearTimeout(hintTimer.current)
+          hintTimer.current = setTimeout(() => {
+            setRecentHint(null)
+            hintTimer.current = null
+          }, 2500)
+        }
+        const decisionLabel = (message, expiresAt, now) => {
+          const raw = message.decision ?? message.outcome
+          if (raw === 'allowed-once' || raw === 'allow' || raw === 'allowed') {
+            // SSE 的 resolved 只有 outcome；超时自动放行与手动允许同为 allowed-once，
+            // 这里用卡片 expiresAt 做只读推断，仅供提示，不影响任何决策。
+            return expiresAt && now >= expiresAt ? T.recentTimedOut : T.recentAllowed
+          }
+          if (raw === 'rejected' || raw === 'reject' || raw === 'denied') return T.recentRejected
+          return T.recentHandled
+        }
 
         const connect = () => {
           if (closed) return
@@ -940,10 +992,31 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
             }
             if (message.type === 'approval' && message.request) {
               const request = message.request
+              const at = Date.now()
+              arrivals.set(request.requestId, { at, expiresAt: Number(request.expiresAt ?? 0) })
+              if (arrivals.size > 20) arrivals.delete(arrivals.keys().next().value)
+              debug('approval arrived', { requestId: request.requestId, at })
               setItems((previous) =>
                 previous.some((entry) => entry.requestId === request.requestId) ? previous : [...previous, request],
               )
             } else if (message.type === 'approval-resolved') {
+              const now = Date.now()
+              const shown = arrivals.get(message.requestId)
+              arrivals.delete(message.requestId)
+              const lifetimeMs = shown ? now - shown.at : null
+              debug('approval-resolved', {
+                requestId: message.requestId,
+                at: now,
+                shownAt: shown?.at ?? null,
+                lifetimeMs,
+                outcome: message.outcome ?? message.decision ?? null,
+              })
+              // 只对闪现（含本端尚未收到 approval 就被处理的请求）给非模态提示；正常停留不打扰。
+              if (lifetimeMs === null || lifetimeMs < 3000) {
+                showRecentHint(
+                  T.recentApproval.replace('{d}', decisionLabel(message, shown?.expiresAt, now)),
+                )
+              }
               setItems((previous) => previous.filter((entry) => entry.requestId !== message.requestId))
             }
           }
@@ -960,6 +1033,10 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
         connect()
         return () => {
           closed = true
+          if (hintTimer.current !== null) {
+            clearTimeout(hintTimer.current)
+            hintTimer.current = null
+          }
           if (retry !== undefined) clearTimeout(retry)
           try {
             source?.close()
@@ -968,7 +1045,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
           }
         }
       }, [])
-      return [items, setItems]
+      return [items, setItems, recentHint]
     }
 
     function useCountdown(expiresAt) {
@@ -1091,7 +1168,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
 
     function ApprovalOverlay() {
       ensureStyle()
-      const [items, setItems] = useApprovalFeed()
+      const [items, setItems, recentHint] = useApprovalFeed()
       let tree = null
       if (items.length > 0) {
         const request = items[0]
@@ -1109,6 +1186,15 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
             ? h('div', { className: 'dmb-queue-badge' }, T.queued.replace('{n}', String(queuedMore)))
             : null,
           h(Card, { request, onDecide }),
+        )
+      }
+      // 闪现提示独立于卡片存在，且 pointer-events:none —— 新审批卡可以立刻盖上来。
+      if (recentHint) {
+        tree = react.createElement(
+          react.Fragment,
+          null,
+          tree,
+          h('div', { className: 'dmb-recent-hint', role: 'status' }, recentHint),
         )
       }
       if (tree === null) return null
@@ -1227,7 +1313,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       return h(
         'div',
         { className: 'dmb-devices' },
-        h('div', { className: 'dmb-devices-title' }, T.devicesTitle),
+        h(ConfigTitle, { title: T.devicesTitle }),
         error ? h('div', { className: 'dmb-muted' }, T.devicesLoadError) : null,
         devices.length === 0 && error !== true
           ? h('div', { className: 'dmb-muted' }, T.noDevices)
@@ -1343,7 +1429,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       return h(
         'div',
         { className: 'dmb-devices' },
-        h('div', { className: 'dmb-devices-title' }, T.rulesTitle),
+        h(ConfigTitle, { title: T.rulesTitle }),
         rules === null ? h('div', { className: 'dmb-muted' }, T.rulesLoadError) : null,
         Array.isArray(rules) && rules.length === 0
           ? h('div', { className: 'dmb-muted' }, T.rulesEmpty)
@@ -1493,7 +1579,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       return h(
         'div',
         { className: 'dmb-ts' },
-        h('div', { className: 'dmb-devices-title' }, T.tsTitle),
+        h(ConfigTitle, { title: T.tsTitle, help: `${T.tsFallbackHint}\n\n${T.tsNote}` }),
         h('div', { className: 'dmb-muted' }, statusText),
         installed === true
           ? h('div', { className: 'dmb-muted' }, `${T.tsFunnelLabel}: ${funnelOn ? st.funnel.url || 'on' : 'off'}`)
@@ -1527,8 +1613,6 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
               msg.url ? h('div', { className: 'dmb-addr' }, msg.url) : null,
             )
           : null,
-        h('div', { className: 'dmb-muted' }, T.tsFallbackHint),
-        h('div', { className: 'dmb-muted' }, T.tsNote),
       )
     }
 
@@ -1649,7 +1733,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       return h(
         'div',
         { className: 'dmb-cf' },
-        h('div', { className: 'dmb-devices-title' }, T.cfTitle),
+        h(ConfigTitle, { title: T.cfTitle, help: `${T.cfHelp}\n\n${T.cfSvcNote}` }),
         h('div', { className: 'dmb-muted' }, statusText),
         st && st.publicBase ? h('div', { className: 'dmb-addr' }, st.publicBase) : null,
         st && st.hasToken
@@ -1694,8 +1778,6 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
               }, T.cfSvcUninstall),
         ),
         msg ? h('div', { className: 'dmb-muted' }, msg) : null,
-        h('div', { className: 'dmb-muted' }, T.cfHelp),
-        h('div', { className: 'dmb-muted' }, T.cfSvcNote),
       )
     }
 
@@ -1788,9 +1870,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       return h(
         'div',
         { className: 'dmb-bind' },
-        h('div', { className: 'dmb-devices-title' }, T.pairCardTitle),
-        h('div', { className: 'dmb-muted' }, T.bindHint),
-        h('div', { className: 'dmb-muted' }, T.quickLinkQrHint),
+        h('div', { className: 'dmb-card-head' }, h(ConfigTitle, { title: T.pairCardTitle, help: `${T.bindHint}\n\n${T.quickLinkQrHint}` })),
         scanQr
           ? h('img', { className: 'dmb-qr', src: scanQr, alt: T.quickLinkQrAlt })
           : h('div', { className: 'dmb-muted' }, T.bindFailed),
@@ -1923,7 +2003,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       return h(
         'div',
         { className: 'dmb-sf' },
-        h('div', { className: 'dmb-devices-title' }, T.sfTitle),
+        h(ConfigTitle, { title: T.sfTitle, help: `${T.sfHelp}\n\n${T.sfHttpWarn}` }),
         h('div', { className: 'dmb-muted' }, statusLine),
         h('input', {
           type: 'password',
@@ -1992,8 +2072,37 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
         ),
         st?.hasKey === true ? h('div', { className: 'dmb-muted' }, T.sfKeySaved) : null,
         msg ? h('div', { className: 'dmb-muted' }, msg) : null,
-        h('div', { className: 'dmb-muted' }, T.sfHelp),
-        h('div', { className: 'dmb-muted' }, T.sfHttpWarn),
+      )
+    }
+
+    /** 配置项标题 + 圆圈问号；说明只在 hover / focus / 点击时出现，避免主页面堆文案。 */
+    function HelpTip(props) {
+      const text = typeof props.text === 'string' ? props.text.trim() : ''
+      if (text === '') return null
+      return h(
+        'span',
+        { className: 'dmb-help' },
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'dmb-help-btn',
+            'aria-label': props.label || '说明',
+            onClick: (e) => e.stopPropagation(),
+            onMouseDown: (e) => e.stopPropagation(),
+          },
+          '?',
+        ),
+        h('span', { className: 'dmb-help-pop', role: 'tooltip' }, text),
+      )
+    }
+
+    function ConfigTitle(props) {
+      return h(
+        'div',
+        { className: 'dmb-config-title' },
+        h('span', null, props.title),
+        props.help ? h(HelpTip, { text: props.help, label: props.label }) : null,
       )
     }
 
@@ -2020,7 +2129,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
      * L3 外部通道配置卡（仅桌面端显示：手机上是「填 URL 的人」的对端）。
      * 每条通道 = 类型 + 字段 + 配置步骤。保存即生效（notify.setChannel 落盘 push.json）。
      */
-    function ChannelCard() {
+    function PushChannelCard() {
       const [channels, setChannels] = react.useState(undefined) // { name: { fields, enabled } }
       const [presets, setPresets] = react.useState([])
       const [editing, setEditing] = react.useState(undefined) // { channel, fields } | undefined
@@ -2101,8 +2210,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       return h(
         'div',
         { className: 'dmb-cf' },
-        h('div', { className: 'dmb-devices-title' }, T.channelTitle),
-        h('div', { className: 'dmb-muted' }, T.channelHint),
+        h(ConfigTitle, { title: T.channelTitle, help: T.channelHint }),
         Object.entries(channels).map(([name, config]) =>
           h(
             'div',
@@ -2208,8 +2316,17 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
         setBusy(true)
         fetch(BASE + '/session/unbind', { method: 'POST', credentials: 'same-origin' })
           .then((response) => {
-            if (response.ok) setNote(T.unbound)
-            else setNote(T.bindFailed)
+            if (!response.ok) {
+              setNote(T.bindFailed)
+              return
+            }
+            setNote(T.unbound)
+            // 只在服务端确认解绑成功后通知原生：停 WS + 置未绑定态，避免用已撤销 token 反复重连。
+            try {
+              window.DmbNative?.onUnbound?.()
+            } catch {
+              /* 非 Android WebView / 桥不可用时静默降级 */
+            }
           })
           .catch(() => setNote(T.bindFailed))
           .finally(() => setBusy(false))
@@ -2302,8 +2419,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       return h(
         'div',
         { className: 'dmb-learn' },
-        h('div', { className: 'dmb-devices-title' }, T.learnTitle),
-        h('div', { className: 'dmb-muted' }, T.learnHint),
+        h(ConfigTitle, { title: T.learnTitle, help: T.learnHint }),
         h(
           'div',
           { className: 'dmb-learn-head' },
@@ -2343,7 +2459,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
     }
 
     /** 双通道手动切换卡片：列出候选通道，点「切到这条」向在线手机下发 switch_channel。 */
-    function ChannelCard() {
+    function ChannelSwitchCard() {
       const [channels, setChannels] = react.useState(undefined)
       const [note, setNote] = react.useState(undefined)
       const [busy, setBusy] = react.useState(false)
@@ -2406,27 +2522,41 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
     function SettingsPanel() {
       ensureStyle()
       const data = useOverview()
+      const deviceStats = useDevices(data?.loopback === true)
+      // 旧版 /overview（宿主进程未重启）不返回 devices.app/web；
+      // 桌面端用 devices.json 兜底，手机端没有该接口就保持「—」，不再显示 undefined。
+      const fallbackDevices = deviceStats.devices ?? []
+      const fallbackOnline = new Set(deviceStats.online ?? [])
+      const channelCounts = data?.devices?.app !== undefined
+        ? { app: data.devices.app, web: data.devices.web }
+        : data?.loopback === true
+          ? {
+              app: fallbackDevices.filter((entry) => fallbackOnline.has(entry.deviceId) && entry.kind === 'app').length,
+              web: fallbackDevices.filter((entry) => fallbackOnline.has(entry.deviceId) && entry.kind !== 'app').length,
+            }
+          : { app: undefined, web: undefined }
+      const countText = (value) => (value === undefined ? '—' : String(value))
 
       const desktop = data?.loopback === true
       // 面板按「用户要完成的事」分组，而不是按实现模块：状态 → 连接 → 权限 → 网络 → 学习 → 通知。
-      const group = (title, ...children) => h(
-        'div',
-        { className: 'dmb-group' },
-        h('div', { className: 'dmb-group-title' }, title),
+      const group = (title, open, ...children) => h(
+        'details',
+        { className: 'dmb-group', open: open === true ? true : undefined },
+        h('summary', { className: 'dmb-group-title' }, title),
         h('div', { className: 'dmb-group-body' }, ...children),
       )
-      const timeoutText =
-        data?.timeout === undefined
-          ? '—'
-          : `${Math.round(data.timeout.local / 1000)}s / ${Math.round(data.timeout.remote / 1000)}s`
-
       return h(
         'div',
         { className: 'dmb-settings' },
         h(
-          'div',
-          { className: 'dmb-group' },
-          h('div', { className: 'dmb-group-title' }, T.groupBasic),
+          'details',
+          { className: 'dmb-group', open: true },
+          h(
+            'summary',
+            { className: 'dmb-group-title' },
+            T.groupBasic,
+            h(HelpTip, { text: `${T.addressFixed}\n\n${T.addressTemporary}` }),
+          ),
           h(
             'div',
             { className: 'dmb-group-body' },
@@ -2443,20 +2573,17 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
                       data.tunnel.running === true ? data.tunnel.url || T.tunnelStarting : T.tunnelDown
                     }`,
                   ),
-                  data?.tunnel?.mode === 'token' || !/trycloudflare\.com/i.test(String(data?.publicBase ?? ''))
-                    ? h('div', { className: 'dmb-muted' }, T.addressFixed)
-                    : h('div', { className: 'dmb-muted' }, T.addressTemporary),
                 )
               : null,
             h(
               'div',
               { className: 'dmb-grid' },
-              h(Cell, { label: T.paired, value: data === undefined ? '—' : `${data.devices.total}/${data.maxDevices}` }),
-              h(Cell, { label: T.online, value: data === undefined ? '—' : String(data.devices.online) }),
+              h(Cell, { label: T.paired, value: data === undefined ? '—' : `${data.devices?.total}/${data.maxDevices}` }),
+              h(Cell, { label: T.online, value: data === undefined ? '—' : String(data.devices?.online) }),
               h(Cell, { label: T.pending, value: data === undefined ? '—' : String(data.pendingApprovals) }),
               h(Cell, { label: T.rules, value: data === undefined ? '—' : String(data.alwaysRules) }),
-              h(Cell, { label: T.approvalTimeout, value: timeoutText }),
-              h(Cell, { label: T.clientLoaded, value: data === undefined ? '—' : String(data.clientHalf) }),
+              h(Cell, { label: T.appOnline, value: countText(channelCounts.app) }),
+              h(Cell, { label: T.webOnline, value: countText(channelCounts.web) }),
             ),
           ),
         ),
@@ -2464,11 +2591,11 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
           ? h(
               'div',
               null,
-              group(T.groupConnect, h(BindingCard, null)),
-              group(T.groupAccess, h(DeviceManager, null), h(RulesCard, null)),
-              group(T.groupNetwork, h(TailscaleCard, null), h(CloudflareCard, null), h(SakuraCard, null)),
-              group(T.groupLearn, h(AppLearningCard, null)),
-              group(T.groupNotify, h(ChannelCard, null)),
+              group(T.groupConnect, true, h(BindingCard, null)),
+              group(T.groupAccess, false, h(DeviceManager, null), h(RulesCard, null)),
+              group(T.groupNetwork, false, h(TailscaleCard, null), h(CloudflareCard, null), h(SakuraCard, null), h(ChannelSwitchCard, null)),
+              group(T.groupLearn, false, h(AppLearningCard, null)),
+              group(T.groupNotify, false, h(PushChannelCard, null)),
             )
           : h(
               'div',
@@ -2574,7 +2701,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
         // ① 旧版：panel 直接子元素含语义后缀 _content（nav + content 双栏）。
         // ② 新版：panel 子元素为 navTitle/nav/header/options —— _content 没了，
         //    内容区就是 _options 本身；且 navList 改为横向 grid 一排 navCell，
-        //    360px 下整排溢出视口（「手机分身」被排到 x≈600，点不到）。
+        //    360px 下整排溢出视口（「Mobile Agent」被排到 x≈600，点不到）。
         //    新版把 content 绑到 _options，CSS 侧再对 navList 做纵向化。
         const legacyContent = childWith(panel, '_content')
         const content = legacyContent !== undefined ? legacyContent : options
@@ -3172,9 +3299,10 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
      * 同一套宿主 slot 机制，不再用 DOM MutationObserver 往 composer 容器硬塞按钮
      * （那样会落在输入框内左下角，而不是插件工具行）。
      *
-     * 点击只切换一个「本次操作在手机上执行」的模式状态并弹提醒；模式写入后端
-     * /phone-control/mode，systemPrompt 据此引导 Agent 优先用 phone_control。
-     * 不注入提示词、不绕过强制人工审批门 —— 每个动作仍需用户在手机上确认。
+     * 点击切换一个「本次操作在手机上执行」的模式状态并弹提醒；模式写入后端
+     * /phone-control/mode。后端会同时：① 更新 systemPrompt 的硬约束；
+     * ② 通过 per-agent restrict + dispatch guard 实时隐藏电脑工具、恢复手机工具。
+     * 手机模式开启时，后端审批桥对非 C3 动作自动放行；C3 高危动作永久禁止。
      */
     const showPhoneModeToast = (message) => {
       try {

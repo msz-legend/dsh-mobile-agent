@@ -5,11 +5,41 @@
     <!-- Accessibility Service -->
     <string name="accessibility_service_description">DSH Mobile Agent 需要此权限来读取屏幕内容并模拟点击操作，以便在您的确认下远程控制此设备。\n\n功能说明：\n• 读取当前屏幕的界面元素\n• 模拟点击、滑动和文本输入\n• 截取屏幕截图\n• 启动应用和执行系统导航\n\n安全说明：\n• 操作执行前会在电脑上弹出确认卡，由您手动批准或拒绝\n• 若确认卡超时未处理，低风险操作会自动放行（高风险操作始终拦截，不会自动执行）\n• 支付、删除等敏感操作会被强制拦截\n• 您的数据不会被发送到服务器</string>
     
-    <!-- Accessibility Banner -->
-    <string name="accessibility_banner_title">让小助手帮你自动点击</string>
-    <string name="accessibility_banner_description">开启后，小助手才能帮你自动操作手机上的按钮和输入。只需设置一次。</string>
-    <string name="accessibility_banner_open">一键开启</string>
-    <string name="accessibility_banner_later">暂不开启</string>
+    <!-- 后台稳定性 Banner -->
+    <string name="accessibility_banner_title">提升后台稳定性</string>
+    <string name="accessibility_banner_summary">正在检查 4 项设置…</string>
+    <string name="accessibility_banner_summary_progress">已完成 %1$d/4 项 · 点击展开</string>
+    <string name="accessibility_banner_summary_done">4 项设置已完成</string>
+    <string name="accessibility_banner_later">暂不提醒</string>
+
+    <string name="setup_item_accessibility">无障碍服务</string>
+    <string name="setup_item_accessibility_desc">允许 AI 读取屏幕、点击、输入和滑动</string>
+    <string name="setup_item_battery">电池优化</string>
+    <string name="setup_item_battery_desc">设为「无限制」，避免后台被系统冻结</string>
+    <string name="setup_item_autostart">自启动 / 后台启动</string>
+    <string name="setup_item_autostart_desc">允许开机或切到后台后继续保持连接</string>
+    <string name="setup_item_bg_lock">后台锁定</string>
+    <string name="setup_item_bg_lock_desc">在最近任务中锁定卡片，避免被一键清理</string>
+
+    <string name="setup_status_on">已开启</string>
+    <string name="setup_status_off">未开启</string>
+    <string name="setup_status_unrestricted">无限制</string>
+    <string name="setup_status_restricted">受限制，建议改为无限制</string>
+    <string name="setup_status_confirm">需手动确认</string>
+    <string name="setup_status_confirmed">已确认</string>
+    <string name="setup_status_unknown">按系统实际状态为准</string>
+
+    <string name="setup_action_enable">去开启</string>
+    <string name="setup_action_settings">去设置</string>
+    <string name="setup_action_steps">查看步骤</string>
+    <string name="setup_action_done">已完成</string>
+    <string name="setup_item_done">已设置</string>
+
+    <string name="bg_lock_dialog_title">锁定后台卡片</string>
+    <string name="bg_lock_dialog_message">1. 点「打开最近任务」\n2. 找到「DSH Mobile Agent」卡片\n3. 长按卡片（或下拉卡片）\n4. 点「锁定」\n\n锁定后，清理全部后台时不会断开连接。</string>
+    <string name="bg_lock_open_recents">打开最近任务</string>
+    <string name="bg_lock_unavailable">无障碍服务未开启，无法直接打开最近任务。请先开启无障碍服务，或手动从屏幕底部上滑打开最近任务。</string>
+    <string name="autostart_unavailable">未找到本机自启动管理页，已打开应用详情；请在该页面允许自启动/后台运行。</string>
     
     <!-- Pairing Modal -->
     <string name="pairing_modal_title">尚未连接电脑</string>
@@ -47,6 +77,14 @@
     <string name="accessibility_disabled">无障碍服务已关闭</string>
     <string name="accessibility_enabled">无障碍服务已开启</string>
     
+    <!-- QR Scanner -->
+    <string name="qr_scan_title">扫描配对二维码</string>
+    <string name="qr_scan_subtitle">DSH Mobile Agent</string>
+    <string name="qr_scan_hint">将二维码放入框内，即可自动识别</string>
+    <string name="qr_scan_close">关闭扫码</string>
+    <string name="qr_scan_torch">打开补光</string>
+    <string name="qr_scan_torch_off">关闭补光</string>
+
     <!-- Pairing -->
     <string name="pairing_title">配对设备</string>
     <string name="pairing_url_hint">服务器地址，如 https://dsh.example.com（请填自己的地址）</string>
@@ -75,6 +113,14 @@
     <string name="alert_channel_name">手机提醒</string>
     <string name="alert_channel_desc">来自电脑端任务的提醒消息</string>
     
+    <!-- WebView loading/error fallback -->
+    <string name="web_loading">正在加载控制台…</string>
+    <string name="web_load_failed">页面加载失败：%1$s</string>
+    <string name="web_load_failed_generic">页面加载失败，请检查网络或服务器地址</string>
+    <string name="web_load_http_error">页面加载失败（HTTP %1$d）</string>
+    <string name="web_load_timeout">页面加载超时，请检查网络或服务器地址</string>
+    <string name="web_retry">重新加载</string>
+
     <!-- Errors -->
     <string name="error_connection_failed">连接失败，请检查服务器地址</string>
     <string name="error_accessibility_required">需要开启无障碍服务才能使用此功能</string>

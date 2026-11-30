@@ -90,8 +90,41 @@ const asPositiveInt = (value, fallback) => {
   return Number.isFinite(number) && number > 0 ? Math.floor(number) : fallback
 }
 
-/** 「本次操作在手机上执行」模式：由 PC UI 的手机图标切换，仅影响 systemPrompt 引导，不改工具链。 */
-const phoneMode = { enabled: false }
+/** 「本次操作在手机上执行」模式：由 PC UI 的手机图标切换。 */
+export const phoneMode = { enabled: false }
+
+/**
+ * 手机模式允许保留的工具。只列真正注册为 agent tool 的名字；
+ * phone_tap / phone_input 等是 phone_control 的 action，不是独立工具，
+ * 写在这里是为了让系统提示与 gate 使用同一份清单，避免两处漂移。
+ */
+export const PHONE_MODE_TOOL_NAMES = Object.freeze([
+  'phone_control',
+  'run_plan',
+  'phone_profile',
+  'phone_learn',
+  'vision_locate',
+])
+
+const PHONE_MODE_TOOL_SET = new Set(PHONE_MODE_TOOL_NAMES)
+
+/** 手机模式提示段落的排序位：位于 persona(0) 之后、PLAN_POLICY(500) 与所有工具段落之前，
+ *  让「只用手机工具」这条硬约束出现在 system prompt 靠前位置。必须有限，否则 section() 抛错。 */
+const PHONE_MODE_SECTION_ORDER = 100
+
+/** 由 apply() 挂上的实时工具门；setPhoneMode() 在开关变化时立即重算。 */
+let phoneToolGate = null
+
+/**
+ * 手机模式开关的唯一入口：先改状态，再让工具门立刻重算。
+ * 客户端按钮 / HTTP /phone-control/mode 都走这里，避免只改提示词、
+ * 但模型下一步仍能看到电脑工具（或关掉模式后仍看不到手机工具）。
+ */
+export function setPhoneMode(enabled) {
+  phoneMode.enabled = enabled === true
+  try { phoneToolGate?.reapply() } catch { /* a gate failure must not break the toggle */ }
+  return phoneMode.enabled
+}
 
 /** 手机模式开启时的审批倒计时（毫秒）：用户决定降到 5 秒以加快自动化执行。 */
 const PHONE_MODE_APPROVAL_TIMEOUT_MS = 5_000
@@ -213,7 +246,7 @@ function registerPhoneProfileTool(ctx, phoneProfile, log) {
  *
  * 与 phone_profile 同款降级：宿主提供 ctx.tools.register 且 dsh-tools 可解析才注册；
  * 拿不到就静默降级（ctx.provide + /phone-control/{tool,invoke} 仍可用），不阻塞 fiber。
- * 注册的 execute 直接委托 phoneControlTool.invoke —— 强制人工审批门在 invoke 内部，
+ * 注册的 execute 直接委托 phoneControlTool.invoke —— 审批/自动放行门在 invoke 内部，
  * 工具注册不引入任何绕过路径。run_plan 作为便捷工具复用同一 invoke 的 run_plan 分支。
  * 返回 disposer 或 null。
  */
@@ -230,7 +263,181 @@ function registerPhoneProfileTool(ctx, phoneProfile, log) {
  * 电脑端工具、所有请求走手机。注意这仍是 system prompt 层面的软约束（模型
  * 理论上仍可能忽略），100% 硬隔离需要宿主级 tool guard，属更高成本议题。
  */
-function registerPhoneModePrompt(ctx) {
+function toolNameOf(schema) {
+  if (Array.isArray(schema)) return typeof schema[0] === 'string' ? schema[0] : null
+  return typeof schema?.name === 'string' ? schema.name : null
+}
+
+/**
+ * 实时工具门：手机模式开启时，只让手机工具出现在模型可见的工具列表里；
+ * 关闭时，把手机工具藏起来，电脑工具恢复。切换后立刻重算当前所有 agent。
+ *
+ * 这是对 Windows MCP 插件 registerToolGate 的同款做法：
+ *   1. 每个 agent 的 scoped tools 上挂 restrict({deny})，直接从 schema 列表里移除；
+ *   2. 全局 tools.guard 同步兜底，模型即使记得工具名也执行不了。
+ * 为什么不直接 register/dispose 工具：register 是全局的，且当前 step 的
+ * 工具列表已经解析完；restrict 能按 agent 精确生效，guard 负责当前 step 的
+ * 实时拦截，下一步自然看到新的 schema 列表。
+ */
+export function registerPhoneToolGate(ctx, log) {
+  const applied = new Map()
+  const live = new Set()
+  const disposers = []
+  let toolsService = null
+  let applying = false
+  let disposed = false
+
+  const warn = (message) => {
+    try { log?.(`[phone-tool-gate] ${message}`) } catch { /* logging is best-effort */ }
+  }
+
+  function serviceOf() {
+    if (toolsService !== null) return toolsService
+    try {
+      return (typeof ctx?.get === 'function' ? ctx.get('tools') : undefined) ?? ctx?.tools ?? null
+    } catch {
+      return null
+    }
+  }
+
+  /** 只从当前已注册的 schema 里算 deny，避免 restrict() 因未知名字抛错。 */
+  function denyFor() {
+    let known
+    try { known = serviceOf()?.schemas?.() } catch { return null }
+    if (!Array.isArray(known)) return null
+    const deny = []
+    for (const schema of known) {
+      const name = toolNameOf(schema)
+      if (typeof name !== 'string' || name === '') continue
+      const isPhoneTool = PHONE_MODE_TOOL_SET.has(name)
+      if (phoneMode.enabled ? !isPhoneTool : isPhoneTool) deny.push(name)
+    }
+    return deny
+  }
+
+  function release(agent) {
+    const previous = applied.get(agent)
+    if (previous === undefined) return
+    applied.delete(agent)
+    try { previous.dispose?.() } catch { /* the agent scope may be gone */ }
+  }
+
+  /** restrict() 不接受宿主的保留工具 run_code；退化成不含它的 deny，至少保住其余隔离。 */
+  function restrictSafely(scoped, deny) {
+    try {
+      return scoped.restrict({ deny })
+    } catch (error) {
+      const fallback = deny.filter((name) => name !== 'run_code')
+      if (fallback.length !== deny.length) {
+        try { return scoped.restrict({ deny: fallback }) } catch { /* fall through */ }
+      }
+      throw error
+    }
+  }
+
+  function applyToAgent(agent) {
+    if (disposed || applying) return
+    if (agent === null || typeof agent !== 'object') return
+    live.add(agent)
+    applying = true
+    try {
+      const scoped = agent?.ctx?.get?.('tools') ?? agent?.ctx?.tools
+      if (typeof scoped?.restrict !== 'function') return
+      const deny = denyFor()
+      if (deny === null) return
+      const key = deny.slice().sort().join(',')
+      const previous = applied.get(agent)
+      if (previous !== undefined && previous.key === key) return
+      release(agent)
+      if (deny.length === 0) return
+      try {
+        applied.set(agent, { key, dispose: restrictSafely(scoped, deny) })
+      } catch (error) {
+        warn(`could not restrict tools: ${String(error)}`)
+      }
+    } finally {
+      applying = false
+    }
+  }
+
+  function reapply(agent) {
+    if (disposed) return
+    if (agent !== undefined) {
+      applyToAgent(agent)
+      return
+    }
+    for (const candidate of live) applyToAgent(candidate)
+    try {
+      const registry = typeof ctx?.get === 'function' ? ctx.get('agents') : undefined
+      const listed = typeof registry?.list === 'function' ? registry.list() : []
+      if (Array.isArray(listed)) for (const candidate of listed) applyToAgent(candidate)
+    } catch {
+      /* registry is optional; lifecycle events still track agents */
+    }
+  }
+
+  const hook = (event, handler) => {
+    try {
+      const dispose = ctx?.on?.(event, handler)
+      if (typeof dispose === 'function') disposers.push(dispose)
+    } catch (error) {
+      warn(`could not listen ${event}: ${String(error)}`)
+    }
+  }
+
+  hook('agent/created', (payload) => { applyToAgent(payload?.agent) })
+  hook('agent/disposed', (payload) => {
+    release(payload?.agent)
+    live.delete(payload?.agent)
+  })
+  // pre-step 是 waterfall：必须把 next() 交回去，否则会吞掉宿主的 enter 决定。
+  hook('agent/pre-step', async (payload, next) => {
+    try { applyToAgent(payload?.agent) } catch { /* gate failures must not break a step */ }
+    return typeof next === 'function' ? next() : undefined
+  })
+  // 工具注册表变化时重算：首次算 deny 时可能还没注册完。
+  hook('tools/change', () => { reapply() })
+
+  try {
+    ctx.inject(['tools'], (scoped) => {
+      try {
+        if (scoped?.tools) toolsService = scoped.tools
+        if (typeof scoped?.tools?.guard !== 'function') return
+        const disposeGuard = scoped.tools.guard((execution) => {
+          const name = execution?.name
+          if (typeof name !== 'string' || name === '') return undefined
+          if (phoneMode.enabled && !PHONE_MODE_TOOL_SET.has(name)) {
+            return `Phone mode is on for this session, so "${name}" is not available. Use the phone-control tools instead, or switch "AI control phone" off first.`
+          }
+          if (!phoneMode.enabled && PHONE_MODE_TOOL_SET.has(name)) {
+            return `Phone mode is off for this session, so "${name}" is not available. Switch "AI control phone" on first.`
+          }
+          return undefined
+        })
+        if (typeof disposeGuard === 'function') disposers.push(disposeGuard)
+      } catch (error) {
+        warn(`could not install dispatch guard: ${String(error)}`)
+      }
+    })
+  } catch (error) {
+    warn(`could not inject tools service: ${String(error)}`)
+  }
+
+  return {
+    reapply,
+    dispose() {
+      if (disposed) return
+      disposed = true
+      for (const agent of [...applied.keys()]) release(agent)
+      live.clear()
+      for (const dispose of disposers.splice(0)) {
+        try { dispose?.() } catch { /* noop */ }
+      }
+    },
+  }
+}
+
+export function registerPhoneModePrompt(ctx) {
   let disposeSection = null
   // cordis 要求先 inject 才能访问 systemPrompt 服务；直接读 ctx.systemPrompt
   // 会抛 "cannot get property \"systemPrompt\" without inject" 导致插件激活失败。
@@ -241,11 +448,15 @@ function registerPhoneModePrompt(ctx) {
       try {
         disposeSection = api.section({
           name: 'dsh-mobile-bridge-phone-control',
+          // 必须有有限 order，否则 SystemPrompt.section() 抛
+          // TypeError('prompt section "..." order must be a finite number')，
+          // 被下面的 catch 吞掉后整段规则从未进入 system prompt。
+          order: PHONE_MODE_SECTION_ORDER,
           text: () => (phoneMode.enabled === true
-            ? 'PHONE MODE IS ON: the user switched THIS SESSION to act on the paired Android phone. HARD RULE FOR THIS SESSION: do NOT use any computer-side tool (pwsh, shell, terminal, computer-use, windows-mcp, file write/edit). Route EVERY user request through phone_control / run_plan on the paired phone instead, even when the request sounds like a PC task (for example screen brightness, volume, opening an app). Call phone_profile first, read the UI tree before tapping, and describe what you are about to do. Every phone action still forces an on-phone human approval — never assume it executed before status=ok.'
-            : 'A paired Android phone is available via the phone_control tool (single action) or run_plan (multi-step, graded approval). You can also keep using normal computer tools. Every phone call forces an on-phone human approval — never assume it executed before status=ok. Call phone_profile first to learn the phone\'s capabilities, prefer reading the UI tree before choosing coordinates, and describe what you are about to do so the user can approve knowingly.'),
+            ? `PHONE MODE IS ON — SYSTEM-LEVEL HARD RULE, CARRIED THROUGH THE WHOLE CHAIN (this session AND every subagent/fork/delegation you spawn, which inherit this system prompt): the user enabled "AI control phone". ONLY these phone-control tools exist right now — ${PHONE_MODE_TOOL_NAMES.join(', ')}. HARD RULE FOR THIS SESSION: do NOT use any computer-side tool (pwsh, shell, terminal, computer-use, windows-mcp, web tools, file read/write/edit, glob, grep). Route EVERY user request through phone_control / run_plan on the paired phone instead, even when the request sounds like a PC task (for example screen brightness, volume, opening an app, inspecting a file). Do not switch tools just because a step looks easier on the computer; if a capability is unavailable on the phone, say so instead of falling back to computer tools. Call phone_profile first, read the UI tree before tapping, and describe what you are about to do. While phone mode is ON, non-banned phone actions (reads, taps, input, swipes, navigation, screenshots, volume, etc.) execute immediately without an approval card; C3 high-risk actions (delete, payment, shutdown, screen lock, factory reset) are hard-blocked and must never be attempted. Never claim a C3 action executed.`
+            : 'Phone mode is currently OFF, so phone-control tools are hidden. The user can switch "AI control phone" on in the composer; after that, phone_control and run_plan become available and computer-side tools are hidden. Do not claim to control the phone while phone mode is off.'),
         })
-      } catch { /* systemPrompt.section unavailable — degrade silently */ }
+      } catch (error) { /* systemPrompt.section unavailable — degrade silently */ }
     })
   } catch {
     return null
@@ -313,7 +524,7 @@ function registerPhoneControlAgentTool(ctx, phoneControlTool, log) {
     const planDefinition = defineTool({
       name: 'run_plan',
       description:
-        'Run a multi-step phone-control plan with graded human approval: low-risk reads are grouped into one approval card, each high-risk action gets its own card. Steps are declarative {cap,args} using phone_control capabilities. Nothing executes until the user approves on the phone. Call phone_profile first to learn what the phone supports.',
+        'Run a multi-step phone-control plan. When phone mode is ON, non-C3 steps execute without approval cards; C3 high-risk steps are rejected by plan validation. Steps are declarative {cap,args} using phone_control capabilities. Call phone_profile first to learn what the phone supports.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -815,6 +1026,8 @@ export function apply(ctx, raw) {
     // 手机模式开启时把审批倒计时缩短到 5 秒（仅作用于已推送审批卡的 timer 路径，
     // 符合用户"打开 AI 控制手机后倒计时降到 5 秒加快运行"的决定）；关闭时回落到配置值。
     timeoutMsOf: ({ baseTimeoutMs }) => (phoneMode.enabled === true ? PHONE_MODE_APPROVAL_TIMEOUT_MS : baseTimeoutMs),
+    // 手机模式开启时，读/点/输入等非 C3 动作直接放行；C3 仍由 phone-control 校验层硬拒绝。
+    isPhoneModeEnabled: () => phoneMode.enabled === true,
   })
   const disposeApproval = ctx.on('approval/request', bridge.handler, { prepend: true, global: true })
   log(`approval bridge attached (timeout local=${config.approvalTimeoutMs}ms remote=${config.approvalTimeoutRemoteMs}ms)`)
@@ -860,7 +1073,7 @@ export function apply(ctx, raw) {
   if (disposeProfileTool) ctx.effect(() => () => disposeProfileTool())
 
   // 把手机控制/计划注册为真实 agent 工具，使对话可直接驱动手机操作。
-  // 与画像同款降级：拿不到注册表时静默跳过；execute 委托 invoke 内的强制人工审批门。
+  // 与画像同款降级：拿不到注册表时静默跳过；execute 委托 invoke 内的审批/自动放行门。
   const disposePhoneControlTool = registerPhoneControlAgentTool(ctx, phoneControlTool, log)
   if (disposePhoneControlTool) ctx.effect(() => () => disposePhoneControlTool())
 
@@ -876,6 +1089,16 @@ export function apply(ctx, raw) {
   // C2 敏感页禁止上传，不直接驱动手机。
   const disposeVisionTool = registerVisionLocateTool(ctx, log)
   if (disposeVisionTool) ctx.effect(() => () => disposeVisionTool())
+
+  // 实时工具门：开关手机模式时，立刻把电脑工具从 agent 的 schema 列表里移除，
+  // 并把手机工具加回来（反向同理）。注册顺序必须在所有手机工具之后，
+  // 否则首次 deny 计算时还看不到 phone_control。
+  const gate = registerPhoneToolGate(ctx, log)
+  phoneToolGate = gate
+  ctx.effect(() => () => {
+    gate.dispose()
+    if (phoneToolGate === gate) phoneToolGate = null
+  })
 
   // 任务结束态通知：订阅宿主 session/event 的 turn/end（唯一带精确终态原因的事件），
   // 把 completed/aborted/blocked/error/max-tokens/interrupted/forked 推给外部推送通道。
@@ -1003,6 +1226,7 @@ export function apply(ctx, raw) {
         tunnel,
         controlPlane,
         phoneMode,
+        setPhoneMode,
         phoneProfile,
         phoneControlTool,
         appMemory,

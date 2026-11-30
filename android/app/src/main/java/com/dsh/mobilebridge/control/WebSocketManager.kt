@@ -45,6 +45,11 @@ class WebSocketManager(
      * 宿主返回 true 表示已切到另一通道并重建了 manager（本连接的后续重连应停止）。
      */
     private val onFailover: (() -> Boolean)? = null,
+    /**
+     * 服务端判定设备令牌失效（HTTP 401 Unauthorized）——通常是桌面端已撤销该设备。
+     * 回调切到主线程执行；宿主应清除本地 token 回到未配对态，避免用僵尸 token 反复重连/白屏。
+     */
+    private val onUnauthorized: (() -> Unit)? = null,
 ) {
     enum class ConnectionStatus { CONNECTING, CONNECTED, DISCONNECTED, RECONNECTING }
 
@@ -175,6 +180,14 @@ class WebSocketManager(
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
                 if (gen != generation || intentionalDisconnect) return
                 Log.w(TAG, "WebSocket failure: ${t.message}")
+                // 401 = 设备令牌已被桌面端撤销。立刻停掉本连接并通知宿主清除本地 token，
+                // 否则会用僵尸 token 无限重连 + WebView 白屏，用户也看不到扫码入口。
+                if (response?.code == 401) {
+                    intentionalDisconnect = true
+                    webSocket = null
+                    scope.launch(Dispatchers.Main) { onUnauthorized?.invoke() }
+                    return
+                }
                 webSocket = null
                 scheduleReconnect()
             }
@@ -305,7 +318,11 @@ class WebSocketManager(
                     // 连续失败达阈值：请求宿主轮换到另一条通道。宿主切通道会重建
                     // WebSocketManager（旧的被 disconnect），故这里应停止本连接重连。
                     if (consecutiveFailures >= FAILOVER_AFTER_FAILURES) {
-                        val switched = onFailover?.invoke() == true
+                        // 宿主容灾回调会走到 connectNow()/loadWebUi()/showWebLoading()，
+                        // 直接触碰 WebView 与 View。此协程运行在 Dispatchers.IO，
+                        // 必须切回主线程，否则会抛
+                        // ViewRootImpl$CalledFromWrongThreadException 导致进程闪退。
+                        val switched = withContext(Dispatchers.Main) { onFailover?.invoke() == true }
                         if (switched) {
                             Log.i(TAG, "failover to another channel; stop reconnecting this one")
                             return@launch

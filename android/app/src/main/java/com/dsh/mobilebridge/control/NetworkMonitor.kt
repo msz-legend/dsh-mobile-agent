@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 
 /**
@@ -24,23 +26,48 @@ class NetworkMonitor(
 ) {
     private val cm: ConnectivityManager? =
         context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    // Debounce transport changes on the main looper: onAvailable / onCapabilitiesChanged
+    // for the same network collapse into one callback (250ms quiet window).
+    private val handler = Handler(Looper.getMainLooper())
+    @Volatile private var pendingTransport: String? = null
+    @Volatile private var lastNotifiedTransport: String? = null
+    private val debounceRunnable = Runnable {
+        val transport = pendingTransport
+        pendingTransport = null
+        if (transport != null && transport != lastNotifiedTransport) {
+            lastNotifiedTransport = transport
+            Log.i(TAG, "transport changed -> $transport")
+            onNetworkChanged(transport)
+        }
+    }
+
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             Log.i(TAG, "onAvailable: $network")
-            onNetworkChanged(transportFrom(network))
+            scheduleTransport(transportFrom(network))
         }
 
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
             if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
-                onNetworkChanged(transportFrom(network))
+                scheduleTransport(transportFrom(network))
             }
         }
 
         override fun onLost(network: Network) {
             Log.i(TAG, "onLost: $network")
-            onNetworkChanged("lost")
+            handler.removeCallbacks(debounceRunnable)
+            pendingTransport = null
+            lastNotifiedTransport = LOST
+            onNetworkChanged(LOST)
         }
     }
+
+    private fun scheduleTransport(transport: String) {
+        pendingTransport = transport
+        handler.removeCallbacks(debounceRunnable)
+        handler.postDelayed(debounceRunnable, DEBOUNCE_MS)
+    }
+
     private var isRegistered = false
 
     fun start() {
@@ -56,6 +83,9 @@ class NetworkMonitor(
     }
 
     fun stop() {
+        handler.removeCallbacks(debounceRunnable)
+        pendingTransport = null
+        lastNotifiedTransport = null
         try {
             cm?.unregisterNetworkCallback(callback)
         } catch (_: Exception) {
@@ -75,5 +105,7 @@ class NetworkMonitor(
 
     companion object {
         private const val TAG = "NetworkMonitor"
+        private const val DEBOUNCE_MS = 250L
+        private const val LOST = "lost"
     }
 }

@@ -267,4 +267,75 @@ await test('result status is whitelisted to ok/error/cancelled/timeout', async (
   plane.stop()
 })
 
+// 10) 重连回放上限：按插入顺序最多回放 N 条，超出计入 capped，不重排非幂等动作。
+await test('replayPending caps candidates by replayLimit and preserves insertion order', async () => {
+  const { plane, logs } = makePlane({ replayLimit: 3, replayGraceMs: 0 })
+  const ws = new MockWS()
+  plane.register('dev_test', ws)
+  const pending = []
+  for (let i = 1; i <= 5; i += 1) {
+    pending.push(plane.execute('dev_test', instruction({ instructionId: `ctl_cap_${i}`, timeoutMs: 10000 })))
+  }
+  assert.equal(plane.pendingCount(), 5)
+  const items = plane.replayPending('dev_test')
+  assert.deepEqual(items.map((entry) => entry.instructionId), ['ctl_cap_1', 'ctl_cap_2', 'ctl_cap_3'])
+  const replayed = []
+  plane.replayPending('dev_test', (frame) => replayed.push(frame))
+  assert.deepEqual(replayed.map((frame) => frame.instructionId), ['ctl_cap_1', 'ctl_cap_2', 'ctl_cap_3'])
+  assert.ok(replayed.every((frame) => frame._replay === true))
+  assert.ok(logs.some((line) => line.includes('capped=2')), '日志包含 capped=2')
+  for (const id of ['ctl_cap_1', 'ctl_cap_2', 'ctl_cap_3', 'ctl_cap_4', 'ctl_cap_5']) {
+    ws.emit('message', JSON.stringify({ type: 'result', instructionId: id, status: 'ok' }))
+  }
+  assert.deepEqual((await Promise.all(pending)).map((result) => result.status), ['ok', 'ok', 'ok', 'ok', 'ok'])
+  assert.equal(plane.pendingCount(), 0)
+  plane.stop()
+})
+
+// 11) 过期 pending：回放前按 timeoutMs + grace 清理，Promise 按 timeout 语义 settle。
+await test('replayPending expires stale pending and settles it as timeout', async () => {
+  const { plane, logs } = makePlane({ replayLimit: 8, replayGraceMs: 0 })
+  const ws = new MockWS()
+  plane.register('dev_test', ws)
+  const stale = plane.execute(
+    'dev_test',
+    instruction({ instructionId: 'ctl_stale', timeoutMs: 100, issuedAt: Date.now() - 60_000 }),
+  )
+  const fresh = plane.execute('dev_test', instruction({ instructionId: 'ctl_fresh', timeoutMs: 10000 }))
+  assert.equal(plane.pendingCount(), 2)
+  const items = plane.replayPending('dev_test')
+  assert.deepEqual(items.map((entry) => entry.instructionId), ['ctl_fresh'])
+  assert.equal(plane.pendingCount(), 1)
+  assert.equal((await stale).status, 'timeout')
+  assert.ok(logs.some((line) => line.includes('expired=1')), '日志包含 expired=1')
+  ws.emit('message', JSON.stringify({ type: 'result', instructionId: 'ctl_fresh', status: 'ok' }))
+  assert.equal((await fresh).status, 'ok')
+  assert.equal(plane.pendingCount(), 0)
+  plane.stop()
+})
+
+// 12) 单条 send 失败不中断后续回放，失败项仍保留在 pending 中等待下次重连。
+await test('replayPending keeps sending after a send error', async () => {
+  const { plane, logs } = makePlane({ replayLimit: 8, replayGraceMs: 0 })
+  const ws = new MockWS()
+  plane.register('dev_test', ws)
+  const pending = []
+  for (let i = 1; i <= 3; i += 1) {
+    pending.push(plane.execute('dev_test', instruction({ instructionId: `ctl_err_${i}`, timeoutMs: 10000 })))
+  }
+  const replayed = []
+  plane.replayPending('dev_test', (frame) => {
+    if (frame.instructionId === 'ctl_err_1') throw new Error('send boom')
+    replayed.push(frame.instructionId)
+  })
+  assert.deepEqual(replayed, ['ctl_err_2', 'ctl_err_3'])
+  assert.equal(plane.pendingCount(), 3, '失败项未被直接 settle')
+  assert.ok(logs.some((line) => line.includes('skipped=1')), '日志包含 skipped=1')
+  for (let i = 1; i <= 3; i += 1) {
+    ws.emit('message', JSON.stringify({ type: 'result', instructionId: `ctl_err_${i}`, status: 'ok' }))
+  }
+  assert.deepEqual((await Promise.all(pending)).map((result) => result.status), ['ok', 'ok', 'ok'])
+  plane.stop()
+})
+
 console.log(`\n${passed} checks passed`)
