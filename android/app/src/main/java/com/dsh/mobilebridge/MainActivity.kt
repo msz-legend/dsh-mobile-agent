@@ -76,6 +76,11 @@ class MainActivity : AppCompatActivity() {
     private var lastWebErrorAt = 0L
     private var webLoadTimeoutRunnable: Runnable? = null
 
+    // 冷启动收敛：同一 base 只 load 一次，WS 重连抖动不再反复 loadUrl（策略见 WebUiLoadPolicy）。
+    private var webUiLastLoadedBase: String? = null
+    private var webUiLastLoadAt = 0L
+    private var webUiReloadRunnable: Runnable? = null
+
     // 文件上传：一次选择只对应一个 callback，新请求/取消都只回调一次。
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
 
@@ -206,7 +211,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<MaterialButton>(R.id.emptyScanButton).setOnClickListener { onScanClicked() }
 
         // WebView 加载失败后的显式重试：重新同步 cookie 再 loadUrl，而不是盲目 reload。
-        findViewById<MaterialButton>(R.id.webLoadRetry).setOnClickListener { loadWebUi() }
+        findViewById<MaterialButton>(R.id.webLoadRetry).setOnClickListener { loadWebUi(force = true) }
     }
 
     private fun initPreferences() {
@@ -998,6 +1003,8 @@ class MainActivity : AppCompatActivity() {
         authStore.lastFailoverBase = null
         Toast.makeText(this, getString(R.string.channel_switch_ok, label.ifEmpty { base }), Toast.LENGTH_SHORT).show()
         connectNow()
+        // 换通道后 Web UI 的 origin/cookie 也换了：必须强制重载，不能被「同 base 只 load 一次」拦掉。
+        loadWebUi(force = true)
         return true
     }
 
@@ -1092,13 +1099,44 @@ class MainActivity : AppCompatActivity() {
         // 关键：审批卡走 Web UI 的 SSE(/events, withCredentials)，需要 dmb 设备 cookie。
         // 配对是 OkHttp 完成的，其 cookie 不会自动进 WebView；必须显式同步，否则
         // Web UI 停在"绑定手机"页、SSE 401、宿主判定无在线设备 → 审批 fail-closed。
+        // 注意：此处可能被每轮 WS 重连再次调用；是否真的 loadUrl 由 WebUiLoadPolicy 决定。
         loadWebUi()
     }
 
-    /** 同步设备 cookie 后只 load 一次 Web UI；retry 也走这里，避免二次 reload 白屏。 */
-    private fun loadWebUi() {
+    /**
+     * 同步设备 cookie 后 load Web UI。
+     *
+     * 复盘：原先每次 WS 重连的 CONNECTING 回调都会走 loadWebUi → loadUrl，冷启动被放大到 ~18s，
+     * 重连越多白屏越久。现在交给 [WebUiLoadPolicy]：同一 base 只 load 一次（重连/回前台不重载），
+     * 只有换 base 或用户显式动作（重试/切换通道/换绑）才真的 loadUrl，需要合并时延迟一次。
+     */
+    private fun loadWebUi(force: Boolean = false) {
         val base = authStoreSafeBase() ?: return
         val token = authStore.deviceToken ?: return
+        val decision = WebUiLoadPolicy.decide(
+            base = base,
+            lastLoadedBase = webUiLastLoadedBase,
+            lastLoadAt = webUiLastLoadAt,
+            now = android.os.SystemClock.elapsedRealtime(),
+            force = force,
+        )
+        if (!decision.loadNow && decision.reloadDelayMs <= 0L) return
+        webView.visibility = View.VISIBLE
+        if (decision.showOverlay) showWebLoading()
+        val doLoad = Runnable {
+            webUiReloadRunnable = null
+            performWebUiLoad(base, token)
+        }
+        cancelWebUiReload()
+        if (decision.loadNow) {
+            doLoad.run()
+        } else {
+            webUiReloadRunnable = doLoad
+            webView.postDelayed(doLoad, decision.reloadDelayMs)
+        }
+    }
+
+    private fun performWebUiLoad(base: String, token: String) {
         val cookie = buildString {
             append("$DEVICE_COOKIE=$token; Path=/; HttpOnly; SameSite=Lax")
             if (base.startsWith("https://")) append("; Secure")
@@ -1113,10 +1151,16 @@ class MainActivity : AppCompatActivity() {
         }
         cancelWebLoadTimers()
         webLoadFailed = false
+        webUiLastLoadedBase = base
+        webUiLastLoadAt = android.os.SystemClock.elapsedRealtime()
         webView.visibility = View.VISIBLE
-        showWebLoading()
         webView.stopLoading()
         webView.loadUrl(base)
+    }
+
+    private fun cancelWebUiReload() {
+        webUiReloadRunnable?.let { webView.removeCallbacks(it) }
+        webUiReloadRunnable = null
     }
 
     private fun updateStatus(status: WebSocketManager.ConnectionStatus) {
