@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 /** Tailscale 封装纯函数测试：status/funnel 解析。 */
 import assert from 'node:assert/strict'
 

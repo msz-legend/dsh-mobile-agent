@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 /**
  * 一次性连接码（扫码/deep-link 一键配对）契约测试。
  * 关注：随机生成、单次消费、过期失效、非法输入、内存态不落盘。

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 /**
  * DSH Mobile Agent — 浏览器半身。
  *

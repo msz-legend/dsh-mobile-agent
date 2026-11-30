@@ -6,7 +6,7 @@
 
 **AI Agent にあなたの Android スマホを操作させよう — 一度教えれば、あとは自分で。**
 
-<img alt="MIT License" src="https://img.shields.io/badge/license-MIT-green" />
+<img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue" />
 <img alt="Node 22+" src="https://img.shields.io/badge/node-v22-blue" />
 <img alt="DSH 0.1.0+" src="https://img.shields.io/badge/dsh-v0.1.0-blue" />
 <img alt="Android" src="https://img.shields.io/badge/Android-10-blue" />
@@ -188,7 +188,7 @@ test/                       Node 単体テスト
 
 ## 📄 ライセンス
 
-本プロジェクトは **MIT ライセンス** を採用しています（追加の署名条項あり、[LICENSE](./LICENSE) を参照）：本プロジェクトのコードを引用する場合、引用側の README に本ライブラリのコードを引用した旨とプロジェクト URL を明記しなければなりません。明記しない場合、作者はリポジトリの削除を要求する権利を有します。
+本プロジェクトは **Apache License 2.0** の下でライセンスされています（[LICENSE](./LICENSE) と [NOTICE](./NOTICE) を参照）。商用を含む使用・変更・再配布が可能です。再配布時はライセンスと NOTICE を保持し、変更したファイルには変更通知を付けてください。特許権の付与や商標制限は LICENSE 本文に従います。
 
 ---
 

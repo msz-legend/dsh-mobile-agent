@@ -24,6 +24,7 @@
     "README.en.md",
     "README.ja.md",
     "LICENSE",
+    "NOTICE",
     "scripts/install-deps.mjs",
     "scripts/install-deps.bat"
   ],
@@ -47,7 +48,7 @@
     "task-notify"
   ],
   "author": "msz-legend",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/msz-legend/dsh-mobile-agent.git"

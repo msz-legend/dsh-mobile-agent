@@ -6,7 +6,7 @@
 
 **让 AI Agent 真正接管你的安卓手机——教一次，它就会自己操作。**
 
-<img alt="MIT License" src="https://img.shields.io/badge/license-MIT-green" />
+<img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue" />
 <img alt="Node 22+" src="https://img.shields.io/badge/node-v22-blue" />
 <img alt="DSH 0.1.0+" src="https://img.shields.io/badge/dsh-v0.1.0-blue" />
 <img alt="Android" src="https://img.shields.io/badge/Android-10-blue" />
@@ -188,7 +188,7 @@ test/                       Node 单元测试
 
 ## 📄 License
 
-本项目采用 **MIT 协议**（含附加署名条款，详见 [LICENSE](./LICENSE)）：任何引用本项目代码的行为，必须严格在引用方的 README 中注明引用了本库代码并给出项目地址；否则项目作者有权要求对方删除仓库。
+本项目采用 **Apache License 2.0**（详见 [LICENSE](./LICENSE) 与 [NOTICE](./NOTICE)）。可自由使用、修改和分发，包括商用；分发时需保留许可证与 NOTICE，修改文件需标注变更。专利授权与商标限制以 LICENSE 原文为准。
 
 ---
 

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 /**
  * 静态契约 C1 / C2 / C5：改名、新组件挂载、locale 键集、旧确认卡片彻底移除。
  *

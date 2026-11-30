@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 // 审批桥接模块的行为测试（不依赖宿主进程，直接驱动模块）。
 // 覆盖：once / reject / always(参数 pattern) / 超时 fail closed / 无设备时远程 vs 本地分流。
 import assert from 'node:assert/strict'

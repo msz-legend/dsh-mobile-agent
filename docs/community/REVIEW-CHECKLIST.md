@@ -14,7 +14,7 @@
 | Logo 引用（icon.svg） | ✅ | ✅ | ✅ |
 | 无截图引用（按用户要求移除） | ✅ | ✅ | ✅ |
 | 新项目名 DSH Mobile Agent | ✅ | ✅ | ✅ |
-| MIT 协议标注 | ✅ | ✅ | ✅ |
+| Apache License 2.0 标注 | ✅ | ✅ | ✅ |
 | Star 呼吁 | ✅ | ✅ | ✅ |
 | 安装说明 | ✅ | ✅ | ✅ |
 
@@ -22,13 +22,13 @@
 
 > 按用户决断，README 中的「效果一览」截图区已整体移除，只保留顶部的 `icon.svg` logo。截图文件仍留在仓库 `docs/screenshots/`，供社区文案发布配图取用。
 
-## 2. LICENSE 与引用条款
+## 2. LICENSE 与 NOTICE
 
 | 检查项 | 结果 |
 |---|---|
-| MIT License 正文 | ✅ |
-| 引用须在引用方 README 署名 | ✅ |
-| 未署名则作者有权要求删除仓库 | ✅ |
+| Apache License 2.0 正文 | ✅ |
+| NOTICE 文件 | ✅ |
+| 旧 MIT 署名/删库条款已移除 | ✅ |
 | 已同步新项目名 | ✅ |
 | 无旧名称残留 | ✅ |
 

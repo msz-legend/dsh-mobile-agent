@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 /**
  * 任务结束态通知测试。
  * 用 stub notify 收集 dispatch 调用，覆盖七种终态、去重、子 agent 过滤、

@@ -28,7 +28,7 @@ AppMemory：录一遍示范 → 生成操作配方 → VerifyLoop 用宿主证�
 
 🌐 双公网通道：Cloudflare 命名隧道 + Tailscale，手动切换、失败自动容灾；Wi-Fi↔4G/5G 切换由 NetworkMonitor 触发 WS+SSE 立即重连，心跳 20s。审批还能推到 ntfy / Bark / 企业微信自建应用 / 企业微信消息推送 / 飞书 / 钉钉 / Webhook。
 
-Node.js>=22 + DSH>=0.1.0 插件，Android 端 Kotlin（minSdk29/targetSdk35），MIT 协议（附加署名条款：引用须在引用方 README 注明来源）。
+Node.js>=22 + DSH>=0.1.0 插件，Android 端 Kotlin（minSdk29/targetSdk35），Apache License 2.0（详见仓库 LICENSE/NOTICE）。
 
 刚大改版：更名、三语 README、蓝底白鲸鱼+手机 logo、依赖安装脚本 🐳
 
@@ -71,7 +71,7 @@ DSH Mobile Agent：带人工审批闸门的安卓 Agent 操作层与 AppMemory �
 
 **接入与工程**
 
-设备按 app/web 分类配额（1 APP + 3 Web）；Node.js>=22 + DSH>=0.1.0 插件，Android Kotlin（minSdk29/targetSdk35），MIT 协议（附署名条款：引用须在引用方 README 注明来源，否则作者有权要求删除仓库）。项目刚完成大改版：更名 DSH Mobile Agent、三语 README、新 logo 与依赖安装脚本。
+设备按 app/web 分类配额（1 APP + 3 Web）；Node.js>=22 + DSH>=0.1.0 插件，Android Kotlin（minSdk29/targetSdk35），Apache License 2.0（详见仓库 LICENSE 与 NOTICE）。项目刚完成大改版：更名 DSH Mobile Agent、三语 README、新 logo 与依赖安装脚本。
 
 源码在 https://github.com/msz-legend/dsh-mobile-agent ，如果你也在做 Agent 操作真实设备的方向，欢迎去读读实现，觉得有价值给 msz-legend 一个 Star 就是最直接的支持。
 
@@ -97,7 +97,7 @@ DSH Mobile Agent｜让桌面 Agent 安全接管你的安卓手机
 - **Agent 真正操作手机**：15 项原子能力（点击、输入、滑动、启动应用、返回主页、亮度、音量、拨号、短信、截图等），经无障碍服务执行；「AI 控制手机模式」开关可让任务全走手机控制通道，审批倒计时降到 5 秒。
 - **应用自主学习（AppMemory）**：录制示范 → 生成操作配方 → VerifyLoop 用宿主证据校验 → 升级为「已验证配方」复用；视觉定位走当前会话引用的视觉模型，不经外部识图网关。
 - **连接稳、覆盖广**：Cloudflare 命名隧道 + Tailscale 双公网通道，手动切换、失败自动容灾；Wi-Fi↔4G/5G 由 NetworkMonitor 触发 WS+SSE 立即重连，心跳 20s。
-- **工程信息**：Node.js>=22 + DSH>=0.1.0 插件；Android Kotlin（minSdk29/targetSdk35）；MIT 协议（含署名条款）；刚完成更名、三语 README、新 logo 与依赖安装脚本的大改版。
+- **工程信息**：Node.js>=22 + DSH>=0.1.0 插件；Android Kotlin（minSdk29/targetSdk35）；Apache License 2.0；刚完成更名、三语 README、新 logo 与依赖安装脚本的大改版。
 
 开源地址：https://github.com/msz-legend/dsh-mobile-agent （作者 msz-legend）。如果这款插件对你有用，去仓库点个 Star ⭐ 就是最好的鼓励，也欢迎提 issue 一起完善。
 
@@ -114,6 +114,6 @@ DSH Mobile Agent｜让桌面 Agent 安全接管你的安卓手机
 
 - 三份文案均未编造 star 数、下载量、用户评价或任何未提供的功能数据。
 - Coati 的 86.5% 明确标注为论文基准而非本项目成绩。
-- 署名条款按 LICENSE 原文约束表述。
+- 许可信息按 Apache License 2.0 表述，署名/NOTICE 要求以 LICENSE 与 NOTICE 原文为准。
 - Star 请求均以自然语气放在结尾。
 - 小红书标题均 ≤20 字、正文 ≤1000 字符、话题标签 7 个，符合平台格式要求。

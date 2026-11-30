@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 /**
  * dsh-mobile-bridge dependency preflight + installer.
  * Run: node scripts/install-deps.mjs [--check-only]

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 /** Cloudflare 命名隧道辅助纯函数/落盘测试。 */
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

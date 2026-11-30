@@ -6,7 +6,7 @@
 
 **Let your AI Agent actually drive your Android phone — teach it once, it does it itself.**
 
-<img alt="MIT License" src="https://img.shields.io/badge/license-MIT-green" />
+<img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue" />
 <img alt="Node 22+" src="https://img.shields.io/badge/node-v22-blue" />
 <img alt="DSH 0.1.0+" src="https://img.shields.io/badge/dsh-v0.1.0-blue" />
 <img alt="Android" src="https://img.shields.io/badge/Android-10-blue" />
@@ -188,7 +188,7 @@ test/                       Node unit tests
 
 ## 📄 License
 
-This project uses the **MIT License** (with an additional attribution clause, see [LICENSE](./LICENSE)): any use of this project's code MUST state in the user's README that the code is sourced from this library, together with the project URL; otherwise the author reserves the right to request deletion of the repository.
+This project is licensed under the **Apache License 2.0** (see [LICENSE](./LICENSE) and [NOTICE](./NOTICE)). You may use, modify and distribute it, including commercially. Redistributions must retain the license and NOTICE, and modified files must carry change notices. Patent grants and trademark limits follow the LICENSE text.
 
 ---
 

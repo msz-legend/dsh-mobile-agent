@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 /** 契约：client.js 必须包含宿主提问卡片的窄屏适配覆盖规则，以及 rail 空白区展开提示。 */
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
