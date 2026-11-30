@@ -49,7 +49,7 @@
     
     <!-- Pairing -->
     <string name="pairing_title">配对设备</string>
-    <string name="pairing_url_hint">服务器地址，如 https://dshmobile.dpdns.org</string>
+    <string name="pairing_url_hint">服务器地址，如 https://dsh.example.com（请填自己的地址）</string>
     <string name="pairing_url_label">服务器地址</string>
     <string name="pairing_scan_qr">扫码一键配对（推荐）</string>
     <string name="pairing_link_code_hint">一次性连接码（6 位，电脑上生成）</string>

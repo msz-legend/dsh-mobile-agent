@@ -126,6 +126,22 @@ Restart Desktop; the edge gateway starts automatically (default `tunnelEnabled: 
     storeDir: ''                 # default ~/.dsh/dsh-mobile-bridge
 ```
 
+### Choosing `publicBase`
+
+`publicBase` is the entry point to **your own** computer, not a shared relay. Pick a pattern below; example domains only illustrate the format — replace them with your own address.
+
+| Scenario | `tunnelMode` | Example `publicBase` | Notes |
+| --- | --- | --- | --- |
+| Same Wi-Fi / local | `quick` (tunnel optional) | `''` | Empty = auto-detect LAN/loopback |
+| Temporary public access | `quick` | `''` | Read the random `*.trycloudflare.com` URL from Desktop → Phone Bridge after start |
+| Fixed domain | `token` | `https://dsh.example.com` | Your own Cloudflare named-tunnel Public Hostname; `tunnelToken` stays local only |
+| Tailscale private network | — | `https://<machine>.<tailnet>.ts.net` | Your own tailnet fixed address |
+| SakuraFrp | `sakura` | `''` or your own domain | Empty = auto-detect the node address |
+
+- Never use someone else's domain as a default or sample: pointing at their instance either fails to pair (you lack their binding password) or, if they share it, hands you owner-level control over their machine — and the reverse applies to your users.
+- The real address is whatever Desktop **Settings → Phone Bridge** shows; `dsh.example.com` is a placeholder, not a live service.
+- `tunnelToken`, the binding password, and device tokens live only in local `0600` files — keep them out of the repository.
+
 ---
 
 ## 🔐 Security

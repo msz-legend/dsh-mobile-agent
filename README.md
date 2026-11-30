@@ -126,6 +126,22 @@ plugin_manager action=install_bundle target=<本目录绝对路径>
     storeDir: ''                 # 默认 ~/.dsh/dsh-mobile-bridge
 ```
 
+### 公网地址（`publicBase`）怎么填
+
+`publicBase` 是**你自己电脑**的入口地址，不是公共中继。请按场景选择；下面的示例域名只用于说明格式，务必替换成自己的地址。
+
+| 场景 | `tunnelMode` | `publicBase` 示例 | 说明 |
+| --- | --- | --- | --- |
+| 同 WiFi / 本机 | `quick`（可关闭隧道） | `''` | 留空自动探测 LAN/loopback |
+| 临时公网 | `quick` | `''` | 启动后从桌面「设置 → 手机分身」读取随机 `*.trycloudflare.com` 地址 |
+| 固定域名 | `token` | `https://dsh.example.com` | 自己的 Cloudflare 命名隧道 Public Hostname；`tunnelToken` 只存本机 |
+| Tailscale 私网 | — | `https://<machine>.<tailnet>.ts.net` | 自己的 tailnet 固定地址 |
+| SakuraFrp | `sakura` | `''` 或自己的域名 | 留空自动识别节点地址 |
+
+- 不要把别人的域名写成默认值或样例：指向别人的实例会导致手机连不上（没有对方的绑定密码）；若对方分享了密码，则等于把 owner 级控制权交出去。
+- 实际地址以桌面 **设置 → 手机分身** 显示为准；`dsh.example.com` 只是占位示例，不代表任何真实服务。
+- `tunnelToken`、绑定密码、设备令牌只存本机 `0600` 文件，不要提交到仓库。
+
 ---
 
 ## 🔐 安全设计
