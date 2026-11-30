@@ -24,7 +24,7 @@
 Install steps:
 1. Download the APK on your phone and tap to install. When prompted about "unknown sources", choose **Allow** (first-time install requires enabling "install unknown apps" in settings).
 2. Open the APP, accept the notice, and **manually enable the Accessibility service** (the system does not allow apps to enable it programmatically).
-3. In DSH Desktop → Settings → Phone Bridge, get the pairing password or scan the QR code to finish pairing.
+3. In DSH Desktop → Settings → DSH Mobile Agent, get the pairing password or scan the QR code to finish pairing.
 
 > All versions and checksums are in [Releases](https://github.com/msz-legend/dsh-mobile-agent/releases). The APK is signed with this project's own key and is not a Google Play listing.
 
@@ -97,7 +97,7 @@ Restart Desktop; the edge gateway starts automatically (default `tunnelEnabled: 
 
 ### 4. Pair your phone
 
-1. Desktop **Settings → Phone Bridge** shows the binding password (copy / regenerate).
+1. Desktop **Settings → DSH Mobile Agent** shows the binding password (copy / regenerate).
 2. Open the access URL on the phone browser and enter the password — paired for the long term.
 3. Android APP: tap "Scan to connect" in settings, scan the PC's `dshmobile://pair/` QR; first run needs consent + manually enabling the accessibility service (the OS forbids programmatic enabling).
 
@@ -133,18 +133,18 @@ Restart Desktop; the edge gateway starts automatically (default `tunnelEnabled: 
 | Scenario | `tunnelMode` | Example `publicBase` | Notes |
 | --- | --- | --- | --- |
 | Same Wi-Fi / local | `quick` (tunnel optional) | `''` | Empty = auto-detect LAN/loopback |
-| Temporary public access | `quick` | `''` | Read the random `*.trycloudflare.com` URL from Desktop → Phone Bridge after start |
+| Temporary public access | `quick` | `''` | Read the random `*.trycloudflare.com` URL from Desktop → DSH Mobile Agent after start |
 | Fixed domain | `token` | `https://dsh.example.com` | Your own Cloudflare named-tunnel Public Hostname; `tunnelToken` stays local only |
 | Tailscale private network | — | `https://<machine>.<tailnet>.ts.net` | Your own tailnet fixed address |
 | SakuraFrp | `sakura` | `''` or your own domain | Empty = auto-detect the node address |
 
 - Never use someone else's domain as a default or sample: pointing at their instance either fails to pair (you lack their binding password) or, if they share it, hands you owner-level control over their machine — and the reverse applies to your users.
-- The real address is whatever Desktop **Settings → Phone Bridge** shows; `dsh.example.com` is a placeholder, not a live service.
+- The real address is whatever Desktop **Settings → DSH Mobile Agent** shows; `dsh.example.com` is a placeholder, not a live service.
 - `tunnelToken`, the binding password, and device tokens live only in local `0600` files — keep them out of the repository.
 
 ### Choosing an approval-notification channel
 
-Configure under Desktop **Settings → Phone Bridge → External push channels**; each channel expands to step-by-step backfill instructions from the vendor console.
+Configure under Desktop **Settings → DSH Mobile Agent → External push channels**; each channel expands to step-by-step backfill instructions from the vendor console.
 
 - First choices: ntfy (use a random topic; public server offers no privacy), Bark (iOS only), WeCom self-built app (WeChat service notifications; needs trusted IP + visible scope).
 - Group bots: Feishu / DingTalk / WeCom message push (the new name for WeCom group robots). If you enable signature or keyword security, fill the secret/keyword in the matching field — the plugin generates the official HMAC signature and prefixes the keyword to every message.
