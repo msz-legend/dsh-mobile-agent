@@ -70,6 +70,8 @@ const client = read('../client.js')
 {
   const pwa = read('../lib/pwa.js')
   const icon = read('../icon.svg')
+  assert.ok(Buffer.byteLength(icon, 'utf8') <= 256 * 1024, 'icon.svg must fit the DSH 256 KiB inline icon limit')
+  assert.doesNotMatch(icon, /c2pa|jumbf/i, 'icon.svg must not carry C2PA provenance payloads')
   assert.match(pwa, /name: '手机分身'/)
   assert.doesNotMatch(pwa, /Mobile Bridge/)
   assert.match(icon, /aria-label="手机分身"/)
