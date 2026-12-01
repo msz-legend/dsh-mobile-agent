@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 /**
  * 手机通知桥测试：会话完成 / 需要澄清 / 工具审批 三类事件都应推给已配对 App；
  * 并且去重、裁剪、失败不抛异常（观察者异常不能打断宿主事件流）。

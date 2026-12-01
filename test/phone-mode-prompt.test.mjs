@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 // 手机模式系统提示回归测试。
 // 关键回归点 1：DSH 的 SystemPrompt.section() 要求 spec.order 是有限数字，
 // 早期实现漏写 order → section() 抛 TypeError → 被外层 catch 吞掉 →

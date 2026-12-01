@@ -17,9 +17,9 @@
 
 ---
 
-## 📥 下载安卓 APP（v0.7.0 正式签名版）
+## 📥 下载安卓 APP（v0.8.0 正式签名版）
 
-**[⬇️ 点击下载 APK 安装包](https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.7.0/dsh-mobile-agent-v0.7.0.apk)**（Android 10+，14 MB）
+**[⬇️ 点击下载 APK 安装包](https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.8.0/dsh-mobile-agent-v0.8.0.apk)**（Android 10+，14 MB）
 
 安装步骤：
 1. 用手机下载上面的 APK 并点击安装；系统提示「未知来源」时选择**允许**（首次安装需在设置里开启「安装未知应用」权限）。
@@ -30,9 +30,10 @@
 
 ---
 
-> 🤖 **Agent 操作手机**：15 项原子能力 + 强制人工审批，让 DSH 的 AI 安全地点亮你的手机屏幕。
+> 🤖 **Agent 操作手机**：16 项原子能力 + 规划执行 + 强制人工审批，让 DSH 的 AI 安全地点亮你的手机屏幕。
 > 🧠 **教一次就会**：录制式示范 → 校验 → 复用，Agent 自己沉淀每个 App 的操作配方。
 > 🔐 **安全可控**：每一条操作都要经过你的确认，高危动作永不允许自动放行。
+> 🆕 **v0.8.0**：「AI 控制手机」改为会话级并跨桌面/APP 实时同步；新增 Star 卡节奏、配置页直达 Star / issue、APP 顶栏两维状态灯与 ⋮ 菜单。
 
 如果这个项目对你有帮助，欢迎点一个 ⭐ **[Star](https://github.com/msz-legend/dsh-mobile-agent)**——这是作者持续维护的最大动力。
 
@@ -44,9 +45,12 @@
 DSH Desktop 的 Web 界面只监听 `127.0.0.1`，手机无法直接访问。本项目在两者之间架一道**边缘网关（edge）**：手机经它加载的仍是桌面同一份 Web UI（同源 WebSocket、同源 RPC、流式输出全部原样复用）——**功能零残缺，也不用维护第二套前端**。在此之上，它把 DSH 的 Agent 从「只会打字」升级为「会操作你的手机」：
 
 ### 🤖 Agent 操作手机
-- **15 项原子能力**：点击 / 输入 / 滑动 / 启动应用 / 返回主页 / 亮度 / 音量 / 拨号 / 短信 / 截图 / UI 树读取……由 Android 无障碍服务执行。
+- **16 项原子能力 + 规划执行**：点击 / 输入 / 滑动 / 启动应用 / 返回 / 返回主页 / 最近任务 / 等待 UI / UI 树读取 / 截图 / 设备状态 / 亮度 / 音量 / 拨号 / 短信 / 系统通知……由 Android 无障碍服务执行；复杂任务交给 `run_plan` 编排多步执行。
+- **6 个 Agent 工具**：`phone_profile`（能力画像）/ `phone_control`（原子操作 + 规划）/ `run_plan` / `app_memory`（配方读写）/ `phone_learn`（录制与校验）/ `vision_locate`（视觉定位），均通过 MCP 工具注册对 DSH Agent 可见。
 - **强制人工审批闸门**：每条操作先在电脑弹出确认卡（用途 / 风险 / 选项一目了然），可选「仅本次 / 始终允许 / 拒绝」；超时与离线一律 fail-closed。
-- **AI 控制手机模式（会话级）**：对话输入框旁一个开关，只对**当前会话**生效——Agent 立即切换为「所有任务走手机控制通道」，审批倒计时降到 5 秒，流畅不卡顿。换个会话就是另一份独立开关，互不影响。
+- **AI 控制手机模式（会话级）**：对话输入框旁一个开关，只对**当前会话**生效——Agent 立即切换为「所有任务走手机控制通道」，审批倒计时降到 5 秒，流畅不卡顿。换个会话就是另一份独立开关，互不影响；子代理/派生会话不继承。
+- **状态持久化与双端同步**：开关写入 `~/.dsh/dsh-mobile-bridge/phone-mode.json`，重启 DSH 后仍保留；桌面与 APP 通过 SSE `/events` 的 `phone-mode` 事件实时同步状态灯，另有 15 秒轮询兜底。
+- **会话身份来自宿主**：开关与审批都以宿主 `agent.id` 为会话 ID，不再接受模型自填 `sessionId`，避免跨会话越权。
 
 ### 🧠 应用自主学习（AppMemory）
 - **录制式示范**：你手动操作一遍，Agent 记录每一步（目标控件 / 动作 / 页面指纹）。
@@ -55,6 +59,14 @@ DSH Desktop 的 Web 界面只监听 `127.0.0.1`，手机无法直接访问。本
 - **视觉兜底**：无语义的自绘界面 / 游戏 / WebView 用视觉定位补位，坐标可归一化；识别走**当前会话引用的视觉模型**，不依赖任何外部识图网关。
 
 > 这套「宿主取证 + 混合感知 + 配方记忆」的思路与 2026 年的 Coati 论文同构（AndroidWorld 116 项任务 86.5% 成功率）。
+
+### 📱 Android APP 顶栏
+- **两维状态灯**：左上角圆点 + 文案同时表达「连接状态 × 可操作状态」，例如「已连接 · 可操作手机」/「已连接 · 无障碍未开启」/「正在重新连接…」，不再只显示一个笼统的「已连接」。
+- **⋮ 溢出菜单**：右上角统一收纳「设备画像 / 应用自动学习 / 提交 issue」；无障碍未开启时黄色 banner 直接给「点这里去开启」入口。
+
+### 💬 Star 与反馈入口
+- **欢迎卡节奏**：首次安装展示 1 次；若未点 Star，第 3 天再补展示 1 次，之后不再打扰；点 Star 或「不再提醒」立即停止。
+- **配置页常驻入口**：Mobile Agent 设置页顶部常驻「★ 点个 Star」与「提个 issue」链接（点击走 DmbNative / 系统浏览器，失败有可见提示），可一键折叠隐藏。
 
 ### 🌐 随时随地接入
 - **双公网通道**：Cloudflare 命名隧道 + Tailscale 同时配置，设置面板手动切换，失败自动容灾。
@@ -122,6 +134,7 @@ plugin_manager action=install_bundle target=<本目录绝对路径>
     approvalTimeoutMs: 60000
     approvalTimeoutRemoteMs: 30000
     approvalTimeoutAutoAllow: true   # 开启手机模式的会话里自动降到 5s
+    # 会话级开关落盘 <storeDir>/phone-mode.json；Star 卡节奏落盘 <storeDir>/onboarding.json
     taskNotifyEnabled: true
     storeDir: ''                 # 默认 ~/.dsh/dsh-mobile-bridge
 ```
@@ -170,6 +183,9 @@ plugin_manager action=install_bundle target=<本目录绝对路径>
 - **APP 构建失败**：确认 JDK 21 + SDK 35 与 `ANDROID_HOME`，用 `cd android && ./gradlew assembleDebug`。
 - **视觉定位报错「模型不支持图像」**：在会话里切换到支持 image 输入的模型。
 - **教不会某个 App**：敏感页（支付 / 密码 / 通讯录等）被刻意列入禁学区，属预期行为。
+- **桌面和 APP 开关不同步**：确认两端连的是同一 DSH 实例与同一会话；SSE 事件会即时推送，15 秒内也会轮询对齐。
+- **重启后开关还在吗**：会，会话开关落盘保存；换会话则是独立开关。
+- **点「应用自动学习」没反应**：先在侧边栏展开设置面板；窄屏下设置入口收在侧边栏里。
 
 ---
 
@@ -177,7 +193,7 @@ plugin_manager action=install_bundle target=<本目录绝对路径>
 
 ```
 index.js / client.js        宿主入口 / 浏览器半身
-lib/                        边缘网关、控制面、审批、配对、学习、视觉桥接等
+lib/                        边缘网关、控制面、审批、会话级开关(phone-mode-store)、Star 节奏(star-cadence)、学习、视觉桥接等
 locale/{en,zh}.json         多语言文案
 android/                    Android 瘦客户端（Gradle wrapper + Kotlin）
 scripts/install-deps.mjs    依赖安装 / 检查脚本
@@ -188,7 +204,7 @@ test/                       Node 单元测试
 
 ## 📄 License
 
-本项目采用 **Apache License 2.0**（详见 [LICENSE](./LICENSE) 与 [NOTICE](./NOTICE)）。可自由使用、修改和分发，包括商用；分发时需保留许可证与 NOTICE，修改文件需标注变更。专利授权与商标限制以 LICENSE 原文为准。
+本项目采用 **Apache License 2.0**（SPDX：`Apache-2.0`，详见 [LICENSE](./LICENSE) 与 [NOTICE](./NOTICE)）。可自由使用、修改和分发，包括商用；分发时需保留许可证与 NOTICE，修改文件需标注变更。专利授权与商标限制以 LICENSE 原文为准。
 
 ---
 

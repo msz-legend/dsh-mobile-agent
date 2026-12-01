@@ -17,9 +17,9 @@
 
 ---
 
-## 📥 Download the Android APP (v0.7.0, officially signed)
+## 📥 Download the Android APP (v0.8.0, officially signed)
 
-**[⬇️ Download APK](https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.7.0/dsh-mobile-agent-v0.7.0.apk)** (Android 10+, 14 MB)
+**[⬇️ Download APK](https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.8.0/dsh-mobile-agent-v0.8.0.apk)** (Android 10+, 14 MB)
 
 Install steps:
 1. Download the APK on your phone and tap to install. When prompted about "unknown sources", choose **Allow** (first-time install requires enabling "install unknown apps" in settings).
@@ -30,9 +30,10 @@ Install steps:
 
 ---
 
-> 🤖 **Agent drives your phone**: 15 atomic capabilities behind a mandatory human-approval gate.
+> 🤖 **Agent drives your phone**: 16 atomic capabilities plus plan execution behind a mandatory human-approval gate.
 > 🧠 **Teach once, reuse forever**: record a demonstration → verify → reuse the learned App recipe.
 > 🔐 **Safe by design**: every action needs your confirmation; high-risk actions are never auto-approved.
+> 🆕 **v0.8.0**: phone-control mode is now per-session and live-synced across desktop/APP; adds Star-card cadence, Star/issue links in settings, and a two-dimensional status lamp plus ⋮ menu in the APP.
 
 If this project helps you, please drop a ⭐ [Star](https://github.com/msz-legend/dsh-mobile-agent) — it is what keeps this maintained.
 
@@ -44,9 +45,12 @@ If this project helps you, please drop a ⭐ [Star](https://github.com/msz-legen
 DSH Desktop's Web UI only listens on `127.0.0.1`. This plugin puts an **edge gateway** in front of it: the phone loads the very same desktop Web UI (same-origin WebSocket, same-origin RPC, streaming all reused verbatim) — **zero feature gap, no second frontend to maintain**. On top of that, it upgrades the DSH Agent from "can only type" to "can operate your phone":
 
 ### 🤖 Agent drives the phone
-- **15 atomic capabilities**: tap / input / swipe / launch app / home / brightness / volume / call / SMS / screenshot / UI-tree read … executed by the Android accessibility service.
+- **16 atomic capabilities + plan execution**: tap / input / swipe / launch app / back / home / recents / wait-for-UI / UI-tree read / screenshot / device state / brightness / volume / call / SMS / system notification … executed by the Android accessibility service; `run_plan` orchestrates multi-step flows.
+- **6 Agent tools**: `phone_profile` (capability profile) / `phone_control` (atomic actions + planning) / `run_plan` / `app_memory` (recipe store) / `phone_learn` (record & verify) / `vision_locate` (visual grounding), all registered as MCP tools for the DSH Agent.
 - **Mandatory approval gate**: every action first pops an approval card on the PC (purpose / risk / options at a glance) — "once / always / reject"; timeouts and offline are fail-closed.
-- **AI-control-phone mode (per-session)**: one switch beside the composer flips **only the current session** — the Agent's prompt becomes "route everything through the phone control channel", and the approval countdown drops to 5 seconds. Every other session keeps its own independent switch.
+- **AI-control-phone mode (per-session)**: one switch beside the composer flips **only the current session** — the Agent's prompt becomes "route everything through the phone control channel", and the approval countdown drops to 5 seconds. Every other session keeps its own independent switch; subagents/forks do not inherit.
+- **Persisted & live-synced**: the switch is saved to `~/.dsh/dsh-mobile-bridge/phone-mode.json` and survives host restarts; desktop and APP sync status lamps in real time via the `phone-mode` SSE event on `/events`, with a 15-second polling fallback.
+- **Session identity from the host**: both the switch and approvals use the host `agent.id` as session ID; model-supplied `sessionId` is no longer accepted, closing cross-session escalation.
 
 ### 🧠 App self-learning (AppMemory)
 - **Record a demonstration**: you operate once, the Agent records each step (target widget / action / page fingerprint).
@@ -55,6 +59,14 @@ DSH Desktop's Web UI only listens on `127.0.0.1`. This plugin puts an **edge gat
 - **Vision fallback**: semantic-less custom views / games / WebViews use visual grounding with normalized coordinates; recognition goes through the **model referenced by the current session**, no external OCR gateway.
 
 > This "host evidence + hybrid perception + recipe memory" design is isomorphic to the 2026 Coati paper (86.5% on 116 AndroidWorld tasks).
+
+### 📱 Android APP top bar
+- **Two-dimensional status lamp**: the dot plus text express "connection × operability" together, e.g. "Connected · Phone controllable" / "Connected · Accessibility off" / "Reconnecting…", instead of a single vague "Connected".
+- **⋮ overflow menu**: groups "Device profile / App auto-learning / Open an issue" in the top right; when accessibility is off, a yellow banner offers a direct "Turn it on here" entry.
+
+### 💬 Star & feedback entry points
+- **Welcome-card cadence**: shown once after first install; if Star was not tapped, one more reminder on day 3, then never again. Tapping Star or "Don't remind me" stops it immediately.
+- **Persistent settings entry**: the Mobile Agent settings page keeps "★ Star the repo" and "Open an issue" links at the top (via DmbNative / system browser, with visible fallback), collapsible to hide.
 
 ### 🌐 Reach it anywhere
 - **Dual public channels**: Cloudflare named tunnel + Tailscale configured side by side, manual switch with automatic failover.
@@ -122,6 +134,7 @@ Restart Desktop; the edge gateway starts automatically (default `tunnelEnabled: 
     approvalTimeoutMs: 60000
     approvalTimeoutRemoteMs: 30000
     approvalTimeoutAutoAllow: true   # drops to 5s in phone mode
+    # per-session switch persists to <storeDir>/phone-mode.json; Star cadence to <storeDir>/onboarding.json
     taskNotifyEnabled: true
     storeDir: ''                 # default ~/.dsh/dsh-mobile-bridge
 ```
@@ -170,6 +183,9 @@ Configure under Desktop **Settings → DSH Mobile Agent → External push channe
 - **APP build fails**: confirm JDK 21 + SDK 35 and `ANDROID_HOME`, then `cd android && ./gradlew assembleDebug`.
 - **Vision says "model does not support images"**: switch to a model with image input in the session.
 - **Can't teach an App**: sensitive pages (payment / password / contacts …) are deliberately excluded from learning — expected behavior.
+- **Desktop/APP switch out of sync**: make sure both point at the same DSH instance and session; SSE pushes immediately and a 15-second poll aligns them anyway.
+- **Does the switch survive restart?** Yes — per-session switches are persisted; a different session has its own independent switch.
+- **"App auto-learning" does nothing**: open the sidebar first; on narrow screens the settings entry is folded into the sidebar.
 
 ---
 
@@ -177,7 +193,7 @@ Configure under Desktop **Settings → DSH Mobile Agent → External push channe
 
 ```
 index.js / client.js        host entry / browser half
-lib/                        edge gateway, control plane, approval, pairing, learning, vision bridge
+lib/                        edge gateway, control plane, approval, per-session switch (phone-mode-store), Star cadence (star-cadence), learning, vision bridge
 locale/{en,zh}.json         locale strings
 android/                    Android thin client (Gradle wrapper + Kotlin)
 scripts/install-deps.mjs    dependency install / check script
@@ -188,7 +204,7 @@ test/                       Node unit tests
 
 ## 📄 License
 
-This project is licensed under the **Apache License 2.0** (see [LICENSE](./LICENSE) and [NOTICE](./NOTICE)). You may use, modify and distribute it, including commercially. Redistributions must retain the license and NOTICE, and modified files must carry change notices. Patent grants and trademark limits follow the LICENSE text.
+This project is licensed under the **Apache License 2.0** (SPDX: `Apache-2.0`; see [LICENSE](./LICENSE) and [NOTICE](./NOTICE)). You may use, modify and distribute it, including commercially. Redistributions must retain the license and NOTICE, and modified files must carry change notices. Patent grants and trademark limits follow the LICENSE text.
 
 ---
 

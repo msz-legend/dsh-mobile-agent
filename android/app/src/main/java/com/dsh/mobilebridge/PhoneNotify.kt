@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 /**
  * 手机通知：把 PC 控制通道上的 `{"type":"notify"}` 帧（会话完成 / 需要澄清 / 工具审批）
  * 变成系统通知，点通知直接打开 DSH Web UI。

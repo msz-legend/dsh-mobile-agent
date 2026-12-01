@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 import assert from 'node:assert/strict'
 import { attachPhoneModeStore, setPhoneMode, isPhoneModeOn, registerPhoneToolGate } from '../index.js'
 import { createPhoneModeStore } from '../lib/phone-mode-store.js'
