@@ -98,6 +98,10 @@ class MainActivity : AppCompatActivity() {
     // Web 端解绑后的本地防线：只用内存 flag，不删除/改写 SharedPreferences；重新配对时清除。
     private var localUnbound = false
 
+    // 顶栏文案依赖「连接状态 × 无障碍开关」两维；无障碍从系统设置回来时要能按当前连接态重算。
+    private var lastConnectionStatus: WebSocketManager.ConnectionStatus =
+        WebSocketManager.ConnectionStatus.DISCONNECTED
+
     // 扫码解析出的连接参数（仅内存，不持久化密码/连接码）
     private var scannedBase: String? = null
     private var scannedCode: String? = null
@@ -129,6 +133,7 @@ class MainActivity : AppCompatActivity() {
         private const val REQ_CAMERA = 2001
         private const val REQ_POST_NOTIFICATIONS = 2002
         private const val REQ_FILE_CHOOSER = 2003
+        private const val ISSUES_URL = "https://github.com/msz-legend/dsh-mobile-agent/issues/new"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -198,10 +203,8 @@ class MainActivity : AppCompatActivity() {
         val accessibilityBannerHeader = findViewById<View>(R.id.accessibilityBannerHeader)
         val accessibilityBannerClose = findViewById<MaterialButton>(R.id.accessibilityBannerClose)
 
-        // 画像入口：打开设备能力画像页（探测学习 / 手动覆盖 / 重新学习）。
-        findViewById<MaterialButton>(R.id.profileEntryButton).setOnClickListener {
-            startActivity(android.content.Intent(this, ProfileActivity::class.java))
-        }
+        // 顶栏「⋮」：设备画像 / 应用自动学习 / 提交 issue
+        findViewById<MaterialButton>(R.id.topBarMoreButton).setOnClickListener { showTopBarMenu() }
 
         consentCheckbox.setOnCheckedChangeListener { _, isChecked ->
             consentContinueButton.isEnabled = isChecked
@@ -231,6 +234,70 @@ class MainActivity : AppCompatActivity() {
         // WebView 加载失败后的显式重试：重新同步 cookie 再 loadUrl，而不是盲目 reload。
         findViewById<MaterialButton>(R.id.webLoadRetry).setOnClickListener { loadWebUi(force = true) }
         StartupInstrument.logMilestone("initViews done")
+    }
+
+    /**
+     * 顶栏「⋮」菜单：设备画像 / 应用自动学习 / 提交 issue。
+     *
+     * 「应用自动学习」在 Web 端设置抽屉里，APP 无法用 URL 深链直达（loadUrl 不带参数），
+     * 因此注入一小段 JS：打开设置 → 选中 Mobile Agent 分区 → 展开「应用自动学习」折叠组。
+     * 任一步找不到就静默停在设置首页，不弹错误（用户自己再点两下即可）。
+     */
+    private fun showTopBarMenu() {
+        val items = arrayOf(
+            getString(R.string.topbar_menu_profile),
+            getString(R.string.topbar_menu_app_learning),
+            getString(R.string.topbar_menu_issue),
+        )
+        MaterialAlertDialogBuilder(this)
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> startActivity(Intent(this, ProfileActivity::class.java))
+                    1 -> openAppLearningSection()
+                    2 -> {
+                        if (!openExternalUrl(ISSUES_URL)) {
+                            Toast.makeText(this, ISSUES_URL, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
+            .show()
+    }
+
+    /** 注入 JS 打开「设置 → Mobile Agent → 应用自动学习」。 */
+    private fun openAppLearningSection() {
+        if (!::webView.isInitialized) return
+        val js = """
+            (function(){
+              try {
+                function find(list, fn){ for (var i=0;i<list.length;i++){ if (fn(list[i])) return list[i] } return null }
+                function all(sel){ return Array.prototype.slice.call(document.querySelectorAll(sel)) }
+                var opened = document.querySelector('[data-shortcut-modal="settings"]');
+                if (!opened) {
+                  var label = /设置|Settings|偏好|Preferences/i;
+                  var trigger = find(all('button[aria-haspopup="dialog"]'), function(b){
+                    return label.test(b.getAttribute('aria-label') || '');
+                  }) || find(all('button[aria-haspopup="dialog"]'), function(b){
+                    return (b.textContent || '').indexOf('Mobile Agent') >= 0;
+                  });
+                  if (trigger) trigger.click();
+                }
+                setTimeout(function(){
+                  var cells = all('[class*="_navCell"]');
+                  var target = find(cells, function(c){ return (c.textContent || '').indexOf('Mobile Agent') >= 0 });
+                  if (target) target.click();
+                  setTimeout(function(){
+                    var learn = find(all('summary'), function(s){
+                      var t = s.textContent || '';
+                      return t.indexOf('应用自动学习') >= 0 || t.indexOf('App learning') >= 0;
+                    });
+                    if (learn && learn.parentElement && !learn.parentElement.open) learn.click();
+                  }, 300);
+                }, 300);
+              } catch (e) {}
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(js, null)
     }
 
     /**
@@ -594,7 +661,7 @@ class MainActivity : AppCompatActivity() {
         AccessibilityServiceImpl.eventSender = null
         networkMonitor?.stop()
         networkMonitor = null
-        statusText.text = getString(R.string.status_disconnected) + "（未绑定）"
+        statusText.text = getString(R.string.status_unbound)
         (statusIndicator.background as? android.graphics.drawable.GradientDrawable)
             ?.setColor(ContextCompat.getColor(this, R.color.error))
         Toast.makeText(this, "本机已解绑，控制连接已停止", Toast.LENGTH_SHORT).show()
@@ -636,7 +703,7 @@ class MainActivity : AppCompatActivity() {
         AccessibilityServiceImpl.eventSender = null
         networkMonitor?.stop()
         networkMonitor = null
-        statusText.text = getString(R.string.status_disconnected)
+        statusText.text = getString(R.string.status_unbound)
         (statusIndicator.background as? android.graphics.drawable.GradientDrawable)
             ?.setColor(ContextCompat.getColor(this, R.color.error))
         // 隐藏 WebView、显示持久空态页（含扫码入口），不再 loadWebUi。
@@ -771,10 +838,21 @@ class MainActivity : AppCompatActivity() {
         val show = prefs.getBoolean(KEY_CONSENT_GIVEN, false) && hasPairing() &&
             completed < 4 && !dismissed
         accessibilityBanner.visibility = if (show) View.VISIBLE else View.GONE
-        accessibilityBannerSummary.text = if (completed >= 4) {
-            getString(R.string.accessibility_banner_summary_done)
+        accessibilityBannerSummary.text = when {
+            // 无障碍是「能不能操作手机」的硬前提，标题栏先把它说成一句可点的话，
+            // 而不是混在「已完成 1/4 项」里让用户自己去数。
+            !a11yOn -> getString(R.string.accessibility_banner_cta_a11y)
+            completed >= 4 -> getString(R.string.accessibility_banner_summary_done)
+            else -> getString(R.string.accessibility_banner_summary_progress, completed)
+        }
+        // 顶栏随「配对 / 解绑 / 无障碍」三件事一起刷新：未配对说「扫码连接」，
+        // 已配对才谈「可操作 / 无障碍未开启」。
+        if (localUnbound || !hasPairing()) {
+            statusText.text = getString(R.string.status_unbound)
+            (statusIndicator.background as? android.graphics.drawable.GradientDrawable)
+                ?.setColor(ContextCompat.getColor(this, R.color.error))
         } else {
-            getString(R.string.accessibility_banner_summary_progress, completed)
+            renderTopBarStatus(lastConnectionStatus)
         }
 
         if (setupRows.size != 4) return
@@ -1409,24 +1487,43 @@ class MainActivity : AppCompatActivity() {
         webUiReloadRunnable = null
     }
 
+    /**
+     * 顶栏文案是两维的：连接状态 × 是否真能操作手机。
+     *
+     * 只显示「已连接」会误导 —— 无障碍没开时 AI 根本点不动手机，用户看到绿灯却
+     * 发现工具全失败。所以连接成功时再看无障碍：开了才是绿「可操作手机」，
+     * 没开是黄「无障碍未开启」，让用户在顶栏就知道差哪一步。
+     */
+    private fun topBarStatusOf(status: WebSocketManager.ConnectionStatus): Pair<Int, Int> = when {
+        status == WebSocketManager.ConnectionStatus.CONNECTED && isAccessibilityServiceEnabled() ->
+            R.string.status_operable to R.color.success
+        status == WebSocketManager.ConnectionStatus.CONNECTED ->
+            R.string.status_connected_no_a11y to R.color.warning
+        status == WebSocketManager.ConnectionStatus.DISCONNECTED ->
+            R.string.status_disconnected to R.color.error
+        status == WebSocketManager.ConnectionStatus.CONNECTING ->
+            R.string.status_connecting to R.color.warning
+        else -> R.string.status_reconnecting to R.color.warning
+    }
+
+    private fun renderTopBarStatus(status: WebSocketManager.ConnectionStatus) {
+        lastConnectionStatus = status
+        val (text, color) = topBarStatusOf(status)
+        statusText.text = getString(text)
+        (statusIndicator.background as? android.graphics.drawable.GradientDrawable)
+            ?.setColor(ContextCompat.getColor(this, color))
+    }
+
     private fun updateStatus(status: WebSocketManager.ConnectionStatus) {
         scope.launch(Dispatchers.Main) {
             // 解绑后残留的 WebSocket 状态回调也不能把「未绑定」改回连接/重连态。
             if (localUnbound) {
-                statusText.text = getString(R.string.status_disconnected) + "（未绑定）"
+                statusText.text = getString(R.string.status_unbound)
                 (statusIndicator.background as? android.graphics.drawable.GradientDrawable)
                     ?.setColor(ContextCompat.getColor(this@MainActivity, R.color.error))
                 return@launch
             }
-            val (text, color) = when (status) {
-                WebSocketManager.ConnectionStatus.CONNECTED -> R.string.status_connected to R.color.success
-                WebSocketManager.ConnectionStatus.DISCONNECTED -> R.string.status_disconnected to R.color.error
-                WebSocketManager.ConnectionStatus.CONNECTING -> R.string.status_connecting to R.color.warning
-                WebSocketManager.ConnectionStatus.RECONNECTING -> R.string.status_reconnecting to R.color.warning
-            }
-            statusText.text = getString(text)
-            (statusIndicator.background as? android.graphics.drawable.GradientDrawable)
-                ?.setColor(ContextCompat.getColor(this@MainActivity, color))
+            renderTopBarStatus(status)
         }
     }
 

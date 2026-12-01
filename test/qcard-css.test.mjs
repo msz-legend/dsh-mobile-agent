@@ -5,7 +5,11 @@ import fs from 'node:fs'
 const client = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 assert.match(client, /function installQuestionFullscreen/)
 assert.match(client, /html\[data-dmb-narrow="1"\] \[data-question-key\]\{/)
-assert.match(client, /position:fixed!important;inset:0!important/)
+// 卡片从对话区上沿（--dmb-q-top，由 writeTopInset 按滚动容器 top 写入）起铺，
+// 不再盖住宿主 tab 条与会话头。
+assert.match(client, /position:fixed!important;inset:var\(--dmb-q-top,0px\) 0 0 0!important/)
+assert.match(client, /--dmb-q-top/)
+assert.match(client, /function writeTopInset/)
 assert.match(client, /\[data-question-key\] > section > \[data-question-scroll\]\{[\s\S]*?overflow-y:auto!important/)
 assert.match(client, /\[data-question-key\] \[data-option-description\][\s\S]*?animation:none!important/)
 assert.match(client, /\.dmb-question-back\{/)

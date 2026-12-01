@@ -109,6 +109,15 @@ window.__ModuleLoader__.load({
       appOnline: ZH ? 'APP 连接设备数' : 'APP devices online',
       webOnline: ZH ? 'Web 浏览器连接设备数' : 'Web devices online',
       groupBasic: ZH ? '连接状态' : 'Connection status',
+      // 配置页顶部的常驻条（不折叠、不弹窗）：一个要 Star，一个提 issue。
+      starCardTitle: ZH ? '这个插件在替你把手机接进 DSH' : 'This plugin puts your phone inside DSH',
+      starCardBody: ZH
+        ? '如果它帮你省下了折腾数据线的时间，点个 Star 让更多人找到它；哪里卡住了、想要什么能力，直接开个 issue 告诉我。'
+        : 'If it saved you the cable-and-ADB ritual, a Star helps others find it. Stuck on something, or want a capability? Open an issue and tell me.',
+      starCardStar: ZH ? '★ 点个 Star' : '★ Star the repo',
+      starCardIssue: ZH ? '提个 issue' : 'Open an issue',
+      starCardHide: ZH ? '不再显示' : 'Hide this',
+      starCardHiddenToast: ZH ? '已隐藏，可在「插件功能」里恢复' : 'Hidden — restore it under Features',
       groupFeature: ZH ? '插件功能' : 'Features',
       groupConnect: ZH ? '连接手机' : 'Connect phone',
       groupAccess: ZH ? '手机与权限' : 'Phone & access',
@@ -304,6 +313,7 @@ window.__ModuleLoader__.load({
         : 'in the composer tool row; it covers the current session — while off the phone tools are hidden from the model',
       welcomeStar: ZH ? '点个 Star' : 'Star on GitHub',
       welcomeClose: ZH ? '知道了' : 'Got it',
+      welcomeMute: ZH ? '不再提醒' : 'Don’t remind me',
       welcomeStarCopied: ZH ? '仓库地址已复制，可在浏览器打开' : 'Repository link copied — open it in a browser',
       welcomeStarAction: ZH ? '已尝试打开 GitHub' : 'Attempted to open GitHub',
       // Star 按钮的兜底：不假定「点了就一定跳走」。WebView / 内网 / 无外网时给可见指引。
@@ -485,6 +495,15 @@ window.__ModuleLoader__.load({
 .dmb-group-title::after{content:'⌄';font-size:14px;opacity:.55;transition:transform .16s ease}
 .dmb-group[open]>.dmb-group-title::after{transform:rotate(180deg)}
 .dmb-group-body{padding:12px 14px}
+/* 配置页顶部常驻条（Star / issue）：贴在分组之上，不参与折叠 */
+.dmb-starbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;justify-content:space-between;border:1px solid rgba(127,127,127,.22);border-left:3px solid #f5b400;border-radius:12px;background:linear-gradient(180deg,rgba(245,180,0,.10),rgba(245,180,0,.03));padding:11px 14px;margin-bottom:16px}
+.dmb-starbar-text{display:flex;flex-direction:column;gap:3px;min-width:min(260px,100%);flex:1 1 260px}
+.dmb-starbar-text b{font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary,#111)}
+.dmb-starbar-text span{font-size:12px;line-height:1.55;color:var(--dsw-alias-label-secondary,#555);overflow-wrap:anywhere}
+.dmb-starbar-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.dmb-starbar-star{background:#f5b400;border-color:#e0a400;color:#1f2937;font-weight:600}
+.dmb-starbar-star:hover{background:#ffc21a}
+.dmb-starbar-hide{opacity:.72}
 .dmb-config-title{display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px;margin-bottom:8px}
 .dmb-help{position:relative;display:inline-flex;align-items:center}
 .dmb-help-btn{width:18px;height:18px;min-width:18px;padding:0;border-radius:50%;border:1px solid rgba(127,127,127,.45);background:transparent;color:var(--dsw-alias-label-tertiary,#666);font:600 11px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;display:inline-flex;align-items:center;justify-content:center;cursor:help}
@@ -573,6 +592,40 @@ button[data-dmb-icon][data-dmb-tiny]{min-width:24px !important;min-height:24px !
 .dmb-banner span{flex:1 1 auto;min-width:0}
 .dmb-banner-btn{flex:0 0 auto;min-height:32px;padding:0 12px;border-radius:8px;border:1px solid rgba(255,255,255,.4);
   background:rgba(255,255,255,.14);color:inherit;font:600 13px/1 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif}
+/* DMB-022：报障 1 的根因。宿主 ConversationRoot 在 active 阶段给 composerSeat 加了
+   will-change:transform（为了 backdrop blur 采样对话流），而 will-change:transform 会让
+   该元素成为 position:fixed 后代的包含块。插件把提问卡片改成 fixed inset:0 后，卡片
+   不再贴视口，而是贴在 composer 顶边（y≈718）往下铺 100dvh —— 整张卡落在视口外，
+   于是「弹出时先白屏，往上滑才看到卡片」，并且卡片把文档撑高、页面能滚进空白。
+   窄屏下摘掉这个包含块属性，卡片才能真正铺满视口。 */
+html[data-dmb-narrow="1"] [class*="_composerSeat"],
+html[data-dmb-narrow="1"] [data-dsh-claude-part="composer-seat"]{
+  will-change:auto !important;contain:none !important}
+/* DMB-023：报障 3 的根因。宿主的 composerSeat 是 sticky 且就挂在 _scrollBody 里面，
+   于是「对话滚动容器」一直延伸到视口底部，把 composer 那 ~146px 也算进自己的
+   滚动区；滚动条的滑块行程因此按整段（对话 + composer）算 —— 滑到底时压在
+   composer 的指标行上，滑到顶时又贴着对话顶部，正是用户说的「滑块像按整页算、
+   往上滑却停在会话记录上边界」。
+
+   手机上的滚动条是覆盖式（overlay）滚动条：不占布局宽度（offsetWidth-clientWidth
+   == 0），::-webkit-scrollbar-track 的 margin 只挪绘制位置、不改滑块行程，实测
+   无效。所以这里改成结构性方案：active 阶段把 composer 座位钉到视口底部，同时把
+   滚动容器高度减掉座位高度 —— 滚动容器物理上只覆盖对话区，滑块行程自然只落在
+   对话记录范围内。--dmb-seat-h 由 installSeatHeightProbe 用 ResizeObserver
+   实时写入（草稿变高、输入法弹出都会改变座位高度）。
+   只命中「装着 composer 的那个滚动容器」，且排除宿主自己的 overlay 视图变体
+   （那种变体里座位本来就是 absolute、容器不滚），避免波及设置页等其他 _scrollBody。
+   hero（新会话、输入框居中）阶段座位是 static 且靠 flex 居中，不能动。
+   座位一旦 fixed 就又成了 fixed 后代的包含块，会把提问卡片（DMB-022）重新按回座位
+   顶边，所以两条规则都用 :not([data-dmb-question]) 让位：卡片打开期间座位退回
+   sticky、滚动容器恢复满高；那时卡片铺满视口，滚动条落在哪都看不见。 */
+html[data-dmb-narrow="1"]:not([data-dmb-question]) [data-phase="active"] [class*="_composerSeat"],
+html[data-dmb-narrow="1"]:not([data-dmb-question]) [data-content-phase="active"] [class*="_composerSeat"]{
+  position:fixed !important;left:0 !important;right:0 !important;bottom:0 !important;
+  top:auto !important;margin-top:0 !important;z-index:9 !important}
+html[data-dmb-narrow="1"]:not([data-dmb-question]) [data-phase="active"] [class*="_scrollBody"]:has(> [class*="_composerSeat"]):not(:has([data-conversation-composer-overlay])),
+html[data-dmb-narrow="1"]:not([data-dmb-question]) [data-content-phase="active"] [class*="_scrollBody"]:has(> [class*="_composerSeat"]):not(:has([data-conversation-composer-overlay])){
+  height:calc(100% - var(--dmb-seat-h,0px)) !important;flex:none !important}
 /* 窄屏侧栏：宿主是桌面双栏布局，侧栏展开时占 ~280px，360dp 下主内容只剩几十像素。
    收起态（默认态）是 56px 细条，留在宿主 grid 流里即可，不能 fixed 也不能带
    全屏 scrim（否则右侧主会话窗口永远蒙灰）；只有展开态才改成浮层 + 全屏遮罩。
@@ -580,8 +633,13 @@ button[data-dmb-icon][data-dmb-tiny]{min-width:24px !important;min-height:24px !
    宿主新版把展开根的 _quietBars/_collapsed 类都摘掉了，旧的类名选择器打不到展开态。 */
 html[data-dmb-narrow="1"] [class*="_root"][class*="_quietBars"]{
   overflow-y:auto;overscroll-behavior:contain}
+/* DMB-021：宿主 dsh-claude 皮肤给所有 [role="dialog"] 加了
+   max-height:calc(100vh - 48px) / max-width:calc(100vw - 48px)（--dsh-claude-page-height
+   在窄屏为空 → 回退 100vh）。侧栏根正好是 role=dialog，于是展开态只有 816px 高，
+   下面露出 48px 的 sidebarCol 底色（灰带，报障 2）。这里把对话尺寸限制摘掉。 */
 html[data-dmb-narrow="1"] [data-dmb-overlay]{
   position:fixed !important;left:0;top:0;bottom:0;z-index:1050 !important;
+  height:auto !important;max-height:none !important;max-width:none !important;
   box-shadow:0 0 0 100vmax rgba(0,0,0,.42), 0 18px 40px rgba(0,0,0,.3);
   overflow-y:auto;overscroll-behavior:contain}
 html[data-dmb-narrow="1"][data-dmb-sidebar-open="1"] [class*="_frame"]{
@@ -605,10 +663,10 @@ html[data-dmb-narrow="1"][data-dmb-sidebar-open="1"] [class*="_sidebarCol"]{
    结构钩子用 frame 上的 data-question-key 及其直接子元素，不依赖 CSS-module
    hash 前缀；PlanReviewPanel 用的是 data-plan-review-key，不会被误伤。 */
 html[data-dmb-narrow="1"] [data-question-key]{
-  position:fixed!important;inset:0!important;z-index:2147482300!important;
+  position:fixed!important;inset:var(--dmb-q-top,0px) 0 0 0!important;z-index:2147482300!important;
   box-sizing:border-box!important;display:flex!important;align-items:stretch!important;
   justify-content:center!important;width:100vw!important;max-width:100vw!important;
-  height:100dvh!important;max-height:100dvh!important;margin:0!important;padding:0!important;
+  height:calc(100dvh - var(--dmb-q-top,0px))!important;max-height:calc(100dvh - var(--dmb-q-top,0px))!important;margin:0!important;padding:0!important;
   background:var(--dsw-specific-input-major,var(--dsw-alias-bg-module-platform,#fff))!important;
   overflow:hidden!important}
 /* 点宿主自带的收起钮时不能只剩一张空白全屏页：收起态改成底部小条。 */
@@ -714,15 +772,30 @@ html[data-dmb-narrow="1"] [data-question-key] [class*="_footerActions"]{
    旧的 [data-question-key] 选择器在新宿主上全部落空：卡片被卡在 60vh 的会话列里、
    标题被吸顶 tab 挡住且中间滚不动，正是报障现象。下面用同一套全屏策略覆盖新结构，
    收起态由 installQuestionFullscreen 写在 frame 上的 data-dmb-question-minimized 驱动。 */
+/* 卡片铺满视口后，文档本身不能再滚：否则用户仍能把整页拖进卡片下方的空白区。 */
+html[data-dmb-question]{
+  overflow:hidden !important;height:100% !important;overscroll-behavior:none !important}
+html[data-dmb-question] body{
+  overflow:hidden !important;height:100% !important;overscroll-behavior:none !important}
+/* 报障 1 里那个悬空的圆箭头就是宿主自己的「回到底部」按钮（V4vHZW_toBottom，
+   position:fixed + z-index:2）。卡片所在的 composerSeat 是 z-index:9 的层叠上下文，
+   卡片的 2147482300 被困在里面，压不过这个按钮 → 它飘在卡片正中间。
+   全屏卡片打开时「回到底部」本来也没有意义，直接藏掉。 */
+html[data-dmb-question] [class*="_toBottom"]{
+  display:none !important}
+/* 顶部让出宿主的标签栏 + 会话头（--dmb-q-top 由 installQuestionFullscreen 写入
+   对话区上沿）：卡片若从 0 开始铺，标题会被宿主的 tab 条压住。 */
 html[data-dmb-narrow="1"] [class*="wnLwla_frame"]{
-  position:fixed!important;inset:0!important;z-index:2147482300!important;
+  position:fixed!important;inset:var(--dmb-q-top,0px) 0 0 0!important;z-index:2147482300!important;
   box-sizing:border-box!important;display:flex!important;align-items:stretch!important;
   justify-content:center!important;width:100vw!important;max-width:100vw!important;
-  height:100dvh!important;max-height:100dvh!important;margin:0!important;padding:0!important;
+  height:calc(100dvh - var(--dmb-q-top,0px))!important;max-height:calc(100dvh - var(--dmb-q-top,0px))!important;margin:0!important;padding:0!important;
   background:var(--dsw-specific-input-major,var(--dsw-alias-bg-module-platform,#fff))!important;
   overflow:hidden!important}
-/* e2e/reg4-batch4-ux-stability.mjs UX-03 以字面量 .wnLwla_frame 探测规则存在。 */
-html[data-dmb-narrow="1"] .wnLwla_frame{position:fixed!important;inset:0!important;width:100vw!important}
+/* e2e/reg4-batch4-ux-stability.mjs UX-03 以字面量 .wnLwla_frame 探测规则存在。
+   注意它与上一条同特异性、且在文档里更靠后，所以这里必须写同一套 inset。 */
+html[data-dmb-narrow="1"] .wnLwla_frame{
+  position:fixed!important;inset:var(--dmb-q-top,0px) 0 0 0!important;width:100vw!important}
 html[data-dmb-narrow="1"] [class*="wnLwla_frame"][data-dmb-question-minimized="1"]{
   inset:auto 8px calc(env(safe-area-inset-bottom) + 8px) 8px!important;
   width:auto!important;max-width:none!important;height:auto!important;
@@ -1310,6 +1383,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
     const WINDOWS_MCP_WELCOME_KEY = 'dsh-windows-mcp:welcome'
     const WINDOWS_MCP_PENDING_KEY = 'dsh-windows-mcp:welcome-pending'
     const REPO_URL = 'https://github.com/msz-legend/dsh-mobile-agent'
+    const ISSUE_URL = 'https://github.com/msz-legend/dsh-mobile-agent/issues/new'
 
     /** 是否手机面：APP 的 WebView（UA 带 wv）或窄屏浏览器；桌面浏览器返回 false。 */
     function isPhoneSurface() {
@@ -1506,6 +1580,8 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
         setStarNote(result.started ? T.welcomeStarAction : T.welcomeStarBlocked)
         // 顺手把地址塞进剪贴板：用户下一步多半就是粘到浏览器里。
         void copyText(REPO_URL)
+        // 点了 Star 就视为已 star：服务端永久停止补弹（用户拍板的信号）。
+        if (typeof props.onStar === 'function') props.onStar()
       }
 
       const copyRepo = () => {
@@ -1576,6 +1652,19 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
             { className: 'dmb-welcome-actions' },
             h('button', { type: 'button', className: 'dmb-btn dmb-welcome-star', onClick: openRepo }, '★ ' + T.welcomeStar),
             h('button', { type: 'button', className: 'dmb-btn', onClick: props.onClose }, T.welcomeClose),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dmb-btn dmb-welcome-mute',
+                // 用户拍板：点「不再提醒」= 永久停，不再补弹。
+                onClick: () => {
+                  const close = typeof props.onDismiss === 'function' ? props.onDismiss : props.onClose
+                  close()
+                },
+              },
+              T.welcomeMute,
+            ),
           ),
           starFallback,
         ),
@@ -1584,13 +1673,68 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
 
     function WelcomeOverlay() {
       ensureStyle()
-      // 判断一次就够：首屏尺寸/UA 在会话内不变，避免 resize 时把已关掉的卡又弹回来。
-      // PC 端也弹（同一份 DSH，讲的是这台设备能接管手机），手机端弹手机视角的版本。
-      const [eligible] = react.useState(() => welcomeSeen() === false)
-      const [open, setOpen] = react.useState(eligible)
+      // 展示节奏由服务端决定（lib/star-cadence.js）：首次 → 第 3 天补一次 → 永久停。
+      // 不能只用 localStorage：宿主端口默认 0，端口一变 origin 就变，localStorage 清空
+      // 会把老用户当成新装用户重弹。服务端读不到时退回「本地没见过就弹一次」。
+      const [open, setOpen] = react.useState(false)
+      const reported = react.useRef(false)
+
+      react.useEffect(() => {
+        let live = true
+        const fallback = () => {
+          if (live && welcomeSeen() === false) setOpen(true)
+        }
+        try {
+          void fetch(BASE + '/star-card', { credentials: 'same-origin' })
+            .then((response) => (response.ok ? response.json() : null))
+            .then((data) => {
+              if (!live) return
+              if (data !== null && typeof data === 'object' && typeof data.show === 'boolean') {
+                if (data.show === true) setOpen(true)
+                return
+              }
+              fallback()
+            })
+            .catch(fallback)
+        } catch { fallback() }
+        return () => { live = false }
+      }, [])
+
+      // 真的显示出来了才记一次「已展示」，避免加载即计数把 3 天后的补弹吃掉。
+      react.useEffect(() => {
+        if (!open || reported.current) return
+        reported.current = true
+        try {
+          void fetch(BASE + '/star-card', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ event: 'shown' }),
+          }).catch(() => {})
+        } catch { /* noop */ }
+      }, [open])
+
       if (!open) return null
+      const report = (event) => {
+        try {
+          void fetch(BASE + '/star-card', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ event }),
+          }).catch(() => {})
+        } catch { /* noop */ }
+      }
       const tree = h(WelcomeDialog, {
         phone: isPhoneSurface(),
+        onStar: () => {
+          report('starred')
+          welcomeRemember()
+        },
+        onDismiss: () => {
+          report('dismissed')
+          welcomeRemember()
+        },
         onClose: () => {
           setOpen(false)
           welcomeRemember()
@@ -2917,6 +3061,77 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       )
     }
 
+    /**
+     * 配置页顶部的常驻条：要 Star + 提 issue。
+     *
+     * 为什么不是弹窗：用户已经关了欢迎卡之后，这里是他「想起来了想支持一下」的唯一入口；
+     * 弹窗式的挽留会变成骚扰。所以做成一条可折叠的常驻条，放在面板最上方、
+     * 所有 <details> 分组之外（不随分组收起而消失）。
+     * 「不再显示」写 localStorage：这是纯展示偏好，不涉及跨端口/跨设备语义，
+     * 与欢迎卡的落盘节奏（lib/star-cadence.js）是两件事。
+     */
+    const STAR_BAR_HIDDEN_KEY = 'dsh-mobile-bridge:star-bar-hidden'
+
+    function starBarHidden() {
+      try {
+        return window.localStorage.getItem(STAR_BAR_HIDDEN_KEY) === '1'
+      } catch {
+        return false
+      }
+    }
+
+    function StarBar() {
+      const [hidden, setHidden] = react.useState(() => starBarHidden())
+      if (hidden) return null
+      const hide = () => {
+        try {
+          window.localStorage.setItem(STAR_BAR_HIDDEN_KEY, '1')
+        } catch { /* 隐私模式：本次隐藏，刷新后再出现 */ }
+        setHidden(true)
+        showPhoneModeToast(T.starCardHiddenToast)
+      }
+      return h(
+        'div',
+        { className: 'dmb-starbar' },
+        h(
+          'div',
+          { className: 'dmb-starbar-text' },
+          h('b', null, T.starCardTitle),
+          h('span', null, T.starCardBody),
+        ),
+        h(
+          'div',
+          { className: 'dmb-starbar-actions' },
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dmb-btn dmb-starbar-star',
+              onClick: () => {
+                const result = openExternal(REPO_URL)
+                if (!result.started) showPhoneModeToast(REPO_URL)
+                void copyText(REPO_URL)
+              },
+            },
+            T.starCardStar,
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dmb-btn',
+              onClick: () => {
+                const result = openExternal(ISSUE_URL)
+                if (!result.started) showPhoneModeToast(ISSUE_URL)
+              },
+            },
+            T.starCardIssue,
+          ),
+          h('button', { type: 'button', className: 'dmb-btn dmb-starbar-hide', onClick: hide }, T.starCardHide),
+        ),
+      )
+    }
+
     function SettingsPanel() {
       ensureStyle()
       const data = useOverview()
@@ -2946,6 +3161,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       return h(
         'div',
         { className: 'dmb-settings' },
+        h(StarBar, null),
         h(
           'details',
           { className: 'dmb-group', open: true },
@@ -3240,8 +3456,16 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
         })
         return labelled ?? buttons[0]
       }
+      // 卡片从「对话区上沿」开始铺，而不是从视口 0 开始：宿主顶部还有 tab 条 +
+      // 会话头（合计约 51px），卡片若盖住它们，标题会被 tab 条压住。
+      function writeTopInset() {
+        const scroller = document.querySelector('[class*="_scrollBody"]')
+        const top = scroller === null ? 0 : Math.max(0, Math.round(scroller.getBoundingClientRect().top))
+        document.documentElement.style.setProperty('--dmb-q-top', `${top}px`)
+      }
       function cleanup() {
         document.documentElement.removeAttribute('data-dmb-question')
+        document.documentElement.style.removeProperty('--dmb-q-top')
         document.querySelectorAll('[data-question-key],[class*="wnLwla_frame"]').forEach((node) => {
           node.removeAttribute('data-dmb-question-minimized')
         })
@@ -3260,6 +3484,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
         const { root, card, header } = dom
         if (header === undefined || header === null) return
         document.documentElement.setAttribute('data-dmb-question', '1')
+        writeTopInset()
         root.setAttribute(
           'data-dmb-question-minimized',
           typeof card.className === 'string' && card.className.indexOf('cardMinimized') !== -1 ? '1' : '0',
@@ -3512,6 +3737,66 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
     }
 
     /**
+     * 座位高度探针（报障 3）。
+     *
+     * 宿主的 composerSeat 是 sticky 且挂在 _scrollBody 内部，对话滚动容器因此
+     * 一直延伸到视口底部，把 composer 的高度也算进滚动区，滑块行程就按「对话 +
+     * composer」算。手机是覆盖式滚动条，改 track margin 无效，所以 CSS 侧改成
+     * 结构性方案：座位 fixed 到视口底部，滚动容器高度减掉座位高度。
+     * 内缩量必须等于座位实时高度，否则草稿变高 / 输入法弹出时又会对不上。
+     * 这里用 ResizeObserver 量 [class*="_composerSeat"]，把高度写进
+     * html 上的 --dmb-seat-h；CSS 侧由 DMB-023 的规则消费（见 STYLE 里的注释）。
+     * 座位节点会被宿主整体换掉，所以同时用 MutationObserver 重新挂观察器。
+     */
+    function installSeatHeightProbe() {
+      if (typeof document === 'undefined') return
+      if (typeof ResizeObserver === 'undefined') return
+      const root = document.documentElement
+      if (root === null) return
+      let seat
+      let observer
+      let last = -1
+      const write = () => {
+        if (seat === undefined || seat === null || seat.isConnected !== true) {
+          if (last !== 0) {
+            last = 0
+            root.style.removeProperty('--dmb-seat-h')
+          }
+          return
+        }
+        const height = Math.round(seat.getBoundingClientRect().height)
+        // 对话流式输出时 DOM 每秒变动很多次，这里必须只在真正变化时才写，
+        // 否则每次写入都会让浏览器重算整条滚动容器的布局。
+        if (height === last) return
+        last = height
+        if (height > 0) root.style.setProperty('--dmb-seat-h', `${height}px`)
+        else root.style.removeProperty('--dmb-seat-h')
+      }
+      const attach = () => {
+        // 座位还在就不必重新查 DOM：MutationObserver 订阅的是整棵子树，
+        // 流式输出期间每秒会触发很多次，这里必须廉价地提前返回。
+        if (seat !== undefined && seat !== null && seat.isConnected === true) return
+        const next = document.querySelector('[class*="_composerSeat"], [data-dsh-claude-part="composer-seat"]')
+        if (next === seat) return
+        if (observer !== undefined) observer.disconnect()
+        seat = next
+        if (seat !== null && seat !== undefined) {
+          observer = new ResizeObserver(write)
+          observer.observe(seat)
+        }
+        last = -1
+        write()
+      }
+      attach()
+      window.addEventListener('resize', write, { passive: true })
+      window.addEventListener('orientationchange', write, { passive: true })
+      if (window.visualViewport) window.visualViewport.addEventListener('resize', write, { passive: true })
+      if (typeof MutationObserver !== 'undefined') {
+        new MutationObserver(attach).observe(root, { childList: true, subtree: true })
+      }
+    }
+
+    /**
      * 侧栏展开态信号。
      *
      * 宿主新版在展开态把侧栏根上的 _quietBars/_collapsed 类都摘掉，只剩 _root，
@@ -3736,35 +4021,108 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       )
     }
 
-    function PhoneModeToggle() {
+    function PhoneModeToggle(props) {
       ensureStyle()
+      // 会话级开关：`conversation.input.left` 是 session 作用域的 slot，宿主的
+      // scoped-slots 在解析 inject 时把会话 id 作为第一个实参传入
+      // （dsh-client-ui-renderer/src/client/scoped-slots.tsx:182 `args.push(binding.key)`），
+      // 所以这里的 sessionId 由宿主给定，不是我们自己猜的。
+      const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
       const [enabled, setEnabled] = react.useState(false)
 
-      react.useEffect(() => {
-        let live = true
+      // 同一会话可以同时开在桌面页和手机上：两端各持一份 React state，
+      // 谁拨动开关都要让另一端看见。三条通道一起用——
+      // ① SSE `phone-mode` 广播：对端拨动后立刻同步；
+      // ② 挂载/切会话时拉一次：拿到当前真值；
+      // ③ 定时兜底轮询：SSE 断开或服务端未重载时仍能收敛。
+      const readMode = react.useCallback((live) => {
+        if (sessionId === '') return
         try {
-          void fetch(BASE + '/phone-control/mode', { credentials: 'same-origin' })
+          void fetch(BASE + '/phone-control/mode?sessionId=' + encodeURIComponent(sessionId), { credentials: 'same-origin' })
             .then((response) => (response.ok ? response.json() : null))
             .then((data) => {
-              if (live && data !== null && typeof data === 'object' && typeof data.enabled === 'boolean') {
+              if (live() && data !== null && typeof data === 'object' && typeof data.enabled === 'boolean') {
                 setEnabled(data.enabled)
               }
             })
             .catch(() => {})
         } catch { /* 后端未重载则保持默认关闭 */ }
-        return () => { live = false }
-      }, [])
+      }, [sessionId])
+
+      react.useEffect(() => {
+        let live = true
+        const isLive = () => live
+        setEnabled(false) // 切会话先归零，避免把上一个会话的开启状态闪给这个会话
+        if (sessionId === '') return () => { live = false }
+        readMode(isLive)
+        let source
+        let retry
+        const connect = () => {
+          if (!live || typeof EventSource === 'undefined') return
+          try {
+            source = new EventSource(BASE + '/events', { withCredentials: true })
+          } catch {
+            retry = setTimeout(connect, 5000)
+            return
+          }
+          source.onmessage = (event) => {
+            let message
+            try {
+              message = JSON.parse(event.data)
+            } catch {
+              return
+            }
+            // 只认本会话的模式广播；别的会话的开关与这里无关。
+            if (message?.type === 'phone-mode' && message.sessionId === sessionId
+              && typeof message.enabled === 'boolean' && live) {
+              setEnabled(message.enabled)
+            }
+          }
+          source.onerror = () => {
+            try {
+              source.close()
+            } catch { /* ignore */ }
+            if (live) retry = setTimeout(connect, 5000)
+          }
+        }
+        connect()
+        // SSE 是即时通道；轮询是兜底通道。两通道同时存在的原因：宿主后端
+        // 热重载不一定重新导入 routes.js，广播可能根本没发出来，这时只有
+        // 轮询能收敛。5s 一次对一个小 JSON 来说代价可以忽略。
+        const timer = setInterval(() => { if (live) readMode(isLive) }, 5000)
+        // 手机切回前台、桌面切回标签页时立刻对齐一次，避免看到过期状态。
+        const onVisible = () => {
+          if (live && (typeof document === 'undefined' || document.visibilityState !== 'hidden')) readMode(isLive)
+        }
+        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+          document.addEventListener('visibilitychange', onVisible)
+          window.addEventListener?.('focus', onVisible)
+        }
+        return () => {
+          live = false
+          clearInterval(timer)
+          if (retry !== undefined) clearTimeout(retry)
+          if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+            document.removeEventListener('visibilitychange', onVisible)
+            window.removeEventListener?.('focus', onVisible)
+          }
+          try {
+            source?.close()
+          } catch { /* ignore */ }
+        }
+      }, [sessionId, readMode])
 
       const toggle = () => {
         const next = !enabled
         setEnabled(next)
         showPhoneModeToast(next ? T.phoneModeOnToast : T.phoneModeOffToast)
+        if (sessionId === '') return
         try {
           void fetch(BASE + '/phone-control/mode', {
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ enabled: next }),
+            body: JSON.stringify({ sessionId, enabled: next }),
           })
             .then((response) => (response.ok ? response.json() : null))
             .then((data) => {
@@ -3998,6 +4356,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       ensureStyle()
       installNarrowFlag()
       installSidebarState()
+      installSeatHeightProbe()
       installRailOpenShortcut()
       installAutoCollapseOnSessionPick()
       installNoAutoKeyboardOnOpen()

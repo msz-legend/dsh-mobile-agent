@@ -1,10 +1,12 @@
 // 手机模式系统提示回归测试。
-// 关键回归点：DSH 的 SystemPrompt.section() 要求 spec.order 是有限数字，
+// 关键回归点 1：DSH 的 SystemPrompt.section() 要求 spec.order 是有限数字，
 // 早期实现漏写 order → section() 抛 TypeError → 被外层 catch 吞掉 →
 // 「开启 AI 控制手机后只用手机工具」这条规则从未进入 system prompt。
-// 本测试用镜像该校验的假 ctx 真实调用 registerPhoneModePrompt，确保段落注册成功。
+// 关键回归点 2：手机模式是**会话级**的，text(context) 必须按 context.agent 判定，
+// 不能再读进程级开关（否则开一个会话就把所有会话的提示词都改掉）。
 import assert from 'node:assert/strict'
-import { registerPhoneModePrompt, phoneMode } from '../index.js'
+import { attachPhoneModeStore, registerPhoneModePrompt, setPhoneMode } from '../index.js'
+import { createPhoneModeStore } from '../lib/phone-mode-store.js'
 
 let passed = 0
 const test = async (name, fn) => {
@@ -36,57 +38,75 @@ function makeCtx() {
   return { ctx, sections }
 }
 
-await test('registers a section with a finite order (no silent drop)', async () => {
-  const { ctx, sections } = makeCtx()
-  const dispose = registerPhoneModePrompt(ctx)
-  assert.ok(dispose, 'registerPhoneModePrompt should return a disposer')
-  assert.equal(sections.length, 1, 'section must actually be registered')
-  const spec = sections[0]
-  assert.equal(spec.name, 'dsh-mobile-bridge-phone-control')
-  assert.ok(Number.isFinite(spec.order), 'order must be finite, otherwise DSH throws')
-  assert.equal(typeof spec.text, 'function', 'text must stay dynamic for live toggle')
-  dispose()
-})
+const ON = 'session-on'
+const OFF = 'session-off'
+const ctxOf = (id) => ({ agent: { id } })
 
-await test('enabled text restricts to phone tools and spans the whole agent chain', async () => {
-  const { ctx, sections } = makeCtx()
-  registerPhoneModePrompt(ctx)
-  const spec = sections[0]
-  const previous = phoneMode.enabled
-  phoneMode.enabled = true
-  try {
-    const text = spec.text()
+attachPhoneModeStore(createPhoneModeStore({}))
+setPhoneMode(ON, true)
+setPhoneMode(OFF, false)
+
+try {
+  await test('registers a section with a finite order (no silent drop)', async () => {
+    const { ctx, sections } = makeCtx()
+    const dispose = registerPhoneModePrompt(ctx)
+    assert.ok(dispose, 'registerPhoneModePrompt should return a disposer')
+    assert.equal(sections.length, 1, 'section must actually be registered')
+    const spec = sections[0]
+    assert.equal(spec.name, 'dsh-mobile-bridge-phone-control')
+    assert.ok(Number.isFinite(spec.order), 'order must be finite, otherwise DSH throws')
+    assert.equal(typeof spec.text, 'function', 'text must stay dynamic for live toggle')
+    dispose()
+  })
+
+  await test('enabled text restricts to phone tools, scoped to this session only', async () => {
+    const { ctx, sections } = makeCtx()
+    registerPhoneModePrompt(ctx)
+    const spec = sections[0]
+    const text = spec.text(ctxOf(ON))
     assert.match(text, /SYSTEM-LEVEL HARD RULE/)
-    assert.match(text, /CARRIED THROUGH THE WHOLE CHAIN/)
-    assert.match(text, /every subagent\/fork\/delegation you spawn/)
+    assert.match(text, /SESSION-SCOPED ONLY/)
     assert.match(text, /ONLY these phone-control tools exist right now/)
     assert.match(text, /do NOT use any computer-side tool/)
     assert.match(text, /execute immediately without an approval card/)
     assert.match(text, /C3 high-risk actions/)
+    // 用户拍板「不继承」：不能再宣称覆盖子代理/派生会话。
+    assert.doesNotMatch(text, /CARRIED THROUGH THE WHOLE CHAIN/)
+    assert.doesNotMatch(text, /every subagent\/fork\/delegation you spawn/)
     for (const tool of [
       'phone_control', 'run_plan', 'phone_profile', 'phone_learn', 'vision_locate',
     ]) {
       assert.ok(text.includes(tool), `allowed phone tool ${tool} must be named`)
     }
-  } finally {
-    phoneMode.enabled = previous
-  }
-})
+  })
 
-await test('text re-evaluates when the toggle changes (no stale prompt)', async () => {
-  const { ctx, sections } = makeCtx()
-  registerPhoneModePrompt(ctx)
-  const spec = sections[0]
-  const previous = phoneMode.enabled
-  try {
-    phoneMode.enabled = false
+  await test('text re-evaluates per session (no stale prompt, no cross-session leak)', async () => {
+    const { ctx, sections } = makeCtx()
+    registerPhoneModePrompt(ctx)
+    const spec = sections[0]
+    assert.match(spec.text(ctxOf(OFF)), /Phone mode is currently OFF/)
+    assert.match(spec.text(ctxOf(OFF)), /computer-side tools are hidden/)
+    assert.match(spec.text(ctxOf(ON)), /ONLY these phone-control tools exist right now/)
+
+    // 同一个 spec，两个会话同时取文案：互不影响。
+    setPhoneMode(OFF, true)
+    try {
+      assert.match(spec.text(ctxOf(OFF)), /ONLY these phone-control tools exist right now/)
+      assert.match(spec.text(ctxOf(ON)), /ONLY these phone-control tools exist right now/)
+      setPhoneMode(ON, false)
+      assert.match(spec.text(ctxOf(ON)), /Phone mode is currently OFF/)
+      assert.match(spec.text(ctxOf(OFF)), /ONLY these phone-control tools exist right now/)
+    } finally {
+      setPhoneMode(OFF, false)
+      setPhoneMode(ON, true)
+    }
+
+    // 没有 agent（诊断等场景）一律按关闭处理，最小权限。
     assert.match(spec.text(), /Phone mode is currently OFF/)
-    assert.match(spec.text(), /computer-side tools are hidden/)
-    phoneMode.enabled = true
-    assert.match(spec.text(), /ONLY these phone-control tools exist right now/)
-  } finally {
-    phoneMode.enabled = previous
-  }
-})
+    assert.match(spec.text({}), /Phone mode is currently OFF/)
+  })
+} finally {
+  attachPhoneModeStore(null)
+}
 
 console.log(`OK ${passed} phone-mode prompt tests`)

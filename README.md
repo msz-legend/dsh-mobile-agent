@@ -46,7 +46,7 @@ DSH Desktop 的 Web 界面只监听 `127.0.0.1`，手机无法直接访问。本
 ### 🤖 Agent 操作手机
 - **15 项原子能力**：点击 / 输入 / 滑动 / 启动应用 / 返回主页 / 亮度 / 音量 / 拨号 / 短信 / 截图 / UI 树读取……由 Android 无障碍服务执行。
 - **强制人工审批闸门**：每条操作先在电脑弹出确认卡（用途 / 风险 / 选项一目了然），可选「仅本次 / 始终允许 / 拒绝」；超时与离线一律 fail-closed。
-- **AI 控制手机模式**：设置里一个开关，Agent 立即切换为「所有任务走手机控制通道」，审批倒计时降到 5 秒，流畅不卡顿。
+- **AI 控制手机模式（会话级）**：对话输入框旁一个开关，只对**当前会话**生效——Agent 立即切换为「所有任务走手机控制通道」，审批倒计时降到 5 秒，流畅不卡顿。换个会话就是另一份独立开关，互不影响。
 
 ### 🧠 应用自主学习（AppMemory）
 - **录制式示范**：你手动操作一遍，Agent 记录每一步（目标控件 / 动作 / 页面指纹）。
@@ -121,7 +121,7 @@ plugin_manager action=install_bundle target=<本目录绝对路径>
     maxWebDevices: 3
     approvalTimeoutMs: 60000
     approvalTimeoutRemoteMs: 30000
-    approvalTimeoutAutoAllow: true   # 手机模式开启时自动降到 5s
+    approvalTimeoutAutoAllow: true   # 开启手机模式的会话里自动降到 5s
     taskNotifyEnabled: true
     storeDir: ''                 # 默认 ~/.dsh/dsh-mobile-bridge
 ```

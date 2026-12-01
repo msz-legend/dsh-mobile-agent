@@ -38,7 +38,7 @@
             android:layout_weight="1"
             android:layout_marginStart="8dp"
             android:layout_marginEnd="8dp"
-            android:text="@string/status_disconnected"
+            android:text="@string/status_unbound"
             android:textSize="12sp"
             android:textColor="@color/text_secondary"
             android:maxLines="2"
@@ -46,15 +46,15 @@
             android:breakStrategy="simple" />
 
         <com.google.android.material.button.MaterialButton
-            android:id="@+id/profileEntryButton"
-            android:layout_width="wrap_content"
+            android:id="@+id/topBarMoreButton"
+            android:layout_width="36dp"
             android:layout_height="36dp"
             android:layout_marginStart="4dp"
+            android:contentDescription="@string/topbar_more"
             android:minWidth="0dp"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
-            android:text="@string/profile_entry"
-            android:textSize="11sp"
+            android:padding="0dp"
+            android:text="⋮"
+            android:textSize="16sp"
             style="@style/SecondaryButton" />
 
     </LinearLayout>

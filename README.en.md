@@ -46,7 +46,7 @@ DSH Desktop's Web UI only listens on `127.0.0.1`. This plugin puts an **edge gat
 ### 🤖 Agent drives the phone
 - **15 atomic capabilities**: tap / input / swipe / launch app / home / brightness / volume / call / SMS / screenshot / UI-tree read … executed by the Android accessibility service.
 - **Mandatory approval gate**: every action first pops an approval card on the PC (purpose / risk / options at a glance) — "once / always / reject"; timeouts and offline are fail-closed.
-- **AI-control-phone mode**: one switch flips the Agent's prompt to "route everything through the phone control channel", and the approval countdown drops to 5 seconds — smooth, not sluggish.
+- **AI-control-phone mode (per-session)**: one switch beside the composer flips **only the current session** — the Agent's prompt becomes "route everything through the phone control channel", and the approval countdown drops to 5 seconds. Every other session keeps its own independent switch.
 
 ### 🧠 App self-learning (AppMemory)
 - **Record a demonstration**: you operate once, the Agent records each step (target widget / action / page fingerprint).

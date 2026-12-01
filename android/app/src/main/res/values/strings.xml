@@ -76,6 +76,16 @@
     <string name="status_reconnecting">正在重新连接…</string>
     <string name="accessibility_disabled">无障碍服务已关闭</string>
     <string name="accessibility_enabled">无障碍服务已开启</string>
+
+    <!-- Top bar: two-dimension status (connection × operability) -->
+    <string name="status_unbound">未绑定 · 扫码连接</string>
+    <string name="status_operable">已连接 · 可操作手机</string>
+    <string name="status_connected_no_a11y">已连接 · 无障碍未开启</string>
+    <string name="topbar_more">更多</string>
+    <string name="topbar_menu_profile">设备画像</string>
+    <string name="topbar_menu_app_learning">应用自动学习</string>
+    <string name="topbar_menu_issue">提交 issue</string>
+    <string name="accessibility_banner_cta_a11y">无障碍未开启 · 点这里去开启</string>
     
     <!-- QR Scanner -->
     <string name="qr_scan_title">扫描配对二维码</string>

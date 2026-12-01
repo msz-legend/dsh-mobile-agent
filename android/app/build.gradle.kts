@@ -20,8 +20,8 @@ android {
         applicationId = "com.dsh.mobilebridge"
         minSdk = 29
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.7.0"
+        versionCode = 8
+        versionName = "0.8.0"
     }
 
     signingConfigs {

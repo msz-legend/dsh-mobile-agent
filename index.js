@@ -18,6 +18,8 @@ import { createRequire } from 'node:module'
 const nodeRequire = createRequire(import.meta.url)
 
 import { createStore } from './lib/store.js'
+import { createPhoneModeStore } from './lib/phone-mode-store.js'
+import { createStarCadence } from './lib/star-cadence.js'
 import { createEventHub } from './lib/events.js'
 import { createArgsObserver } from './lib/args-observer.js'
 import { createSessionOrigin } from './lib/session-origin.js'
@@ -91,14 +93,38 @@ const asPositiveInt = (value, fallback) => {
   return Number.isFinite(number) && number > 0 ? Math.floor(number) : fallback
 }
 
-/** 「本次操作在手机上执行」模式：由 PC UI 的手机图标切换。 */
+/**
+ * 「本次操作在手机上执行」模式：由 PC UI 的手机图标切换。
+ *
+ * 会话级状态，不是应用级：原先这里是进程单例 `phoneMode = { enabled: false }`，
+ * 一个会话打开开关会让所有会话都看不到电脑工具。现在由 apply() 用
+ * createPhoneModeStore 建实例并挂到 phoneModeStore，所有判定都带 sessionId。
+ * 宿主侧 `Agent.id === SessionId`（dsh-agent/src/types.ts:16-19），所以按 agent
+ * 判定等价于按会话判定。
+ */
 export const phoneMode = { enabled: false }
 
+/** 由 apply() 赋值的会话级开关状态源；未赋值前一律视为关闭（最小权限）。 */
+let phoneModeStore = null
+
 /**
- * 手机模式允许保留的工具。只列真正注册为 agent tool 的名字；
- * phone_tap / phone_input 等是 phone_control 的 action，不是独立工具，
- * 写在这里是为了让系统提示与 gate 使用同一份清单，避免两处漂移。
+ * 挂上会话级状态源。apply() 与测试都走这里，保证「谁是唯一真源」只有一处。
+ * 传 null 表示卸载（回到「全部会话关闭」）。
  */
+export function attachPhoneModeStore(next) {
+  phoneModeStore = next ?? null
+  try { phoneToolGate?.reapply() } catch { /* a gate failure must not break the wiring */ }
+  return phoneModeStore
+}
+
+/** 该会话是否处于手机模式。空 sessionId 一律 false。 */
+export function isPhoneModeOn(sessionId) {
+  return phoneModeStore?.isOn?.(sessionId) === true
+}
+
+/** 手机模式允许保留的工具。只列真正注册为 agent tool 的名字；
+ *  phone_tap / phone_input 等是 phone_control 的 action，不是独立工具，
+ *  写在这里是为了让系统提示与 gate 使用同一份清单，避免两处漂移。 */
 export const PHONE_MODE_TOOL_NAMES = Object.freeze([
   'phone_control',
   'run_plan',
@@ -117,14 +143,17 @@ const PHONE_MODE_SECTION_ORDER = 100
 let phoneToolGate = null
 
 /**
- * 手机模式开关的唯一入口：先改状态，再让工具门立刻重算。
+ * 手机模式开关的唯一入口：**会话级**。先改该会话的状态，再让工具门立刻重算。
  * 客户端按钮 / HTTP /phone-control/mode 都走这里，避免只改提示词、
  * 但模型下一步仍能看到电脑工具（或关掉模式后仍看不到手机工具）。
+ * @param sessionId 宿主会话 id（= agent id）。缺失即拒绝，不再退回全局。
+ * @param enabled 目标状态。
  */
-export function setPhoneMode(enabled) {
-  phoneMode.enabled = enabled === true
+export function setPhoneMode(sessionId, enabled) {
+  if (phoneModeStore === null) return false
+  const on = phoneModeStore.set(sessionId, enabled === true)
   try { phoneToolGate?.reapply() } catch { /* a gate failure must not break the toggle */ }
-  return phoneMode.enabled
+  return on
 }
 
 /** 手机模式开启时的审批倒计时（毫秒）：用户决定降到 5 秒以加快自动化执行。 */
@@ -181,9 +210,20 @@ function readLocalTunnelConfig(dir) {
 
 /**
  * 把手机画像注册为只读 agent 工具（架构 spec 任务 5）。
- * 宿主若提供 ctx.tools.register 且 @deepseek-ai/dsh-tools 可解析则注册；
- * 否则静默降级（ctx.provide + /phone-profile.json 已可读取），不阻塞插件加载。
- * 返回 disposer 或 null。作者 schema 的每个 object 节点显式声明 additionalProperties。
+ *
+ * 注册方式（HANDOFF §9 的修复，Option A）：**不经过 defineTool**。
+ * 原先这里先取 `tools.defineTool`、再退回 `nodeRequire('@deepseek-ai/dsh-tools')`，
+ * 两个都拿不到就在 try/catch 之外 `return null` —— 宿主 ToolsService 根本没有
+ * defineTool 成员（它是 @deepseek-ai/dsh-tools 的模块级导出，而 package.json 从未
+ * 声明该依赖），于是 5 个 agent 工具全部静默不注册，外部只看到「手机工具找不到」。
+ * `tools.register(definition)` 只校验 output.render 是函数 + output.schema 合法，
+ * 不校验参数 DSL，所以直接把 definition 交给 register 即可。
+ *
+ * render 契约是 `(args, value) => ContentBlock[]`（dsh-tools/src/contracts.ts:21，
+ * 宿主调用 `tool.output.render(exec.arguments, value)`），不是单参数返回字符串。
+ *
+ * 宿主若拿不到 tools 服务则静默降级（ctx.provide + /phone-profile.json 仍可读取），
+ * 不阻塞插件加载。返回 disposer 或 null。
  */
 function registerPhoneProfileTool(ctx, phoneProfile, log) {
   // Cordis 对未声明 inject 的服务访问会抛错（optional chaining 挡不住）：
@@ -194,18 +234,8 @@ function registerPhoneProfileTool(ctx, phoneProfile, log) {
   if (tools === undefined || tools === null) return null
   const register = tools.register
   if (typeof register !== 'function') return null
-  let defineTool = tools.defineTool
-  if (typeof defineTool !== 'function') {
-    try {
-      // DSH 宿主在 app.asar 内提供 dsh-tools；解析失败即降级（不硬依赖）。
-      defineTool = nodeRequire('@deepseek-ai/dsh-tools').defineTool
-    } catch {
-      defineTool = null
-    }
-  }
-  if (typeof defineTool !== 'function') return null
   try {
-    const definition = defineTool({
+    const definition = {
       name: 'phone_profile',
       description: 'Read the paired Android phone capability profile (brand/API/accessibility/screenshot/app list). Read-only; returns unavailable if the phone has not reported yet.',
       parameters: { type: 'object', additionalProperties: false, properties: {}, required: [] },
@@ -219,17 +249,19 @@ function registerPhoneProfileTool(ctx, phoneProfile, log) {
             profile: { type: 'object', additionalProperties: true },
           },
         },
-        render: (value) => (typeof value?.summary === 'string' ? value.summary : JSON.stringify(value)),
+        render: (_args, value) => [{ type: 'text', text: typeof value?.summary === 'string' ? value.summary : JSON.stringify(value) }],
       },
       execute: async () => {
         const view = phoneProfile.get()
         return { available: view.available, summary: phoneProfile.describe(), profile: view.profile }
       },
-    })
+    }
     const dispose = register.call(tools, definition)
     // 一行只读提示：告诉 agent 有这个工具，而不是把整份画像塞进 system prompt。
+    // order 必须有限，否则 section() 抛 TypeError 被吞掉、这段规则从未进入 prompt。
     const section = ctx?.systemPrompt?.section?.({
       name: 'dsh-mobile-bridge-phone-profile',
+      order: PHONE_MODE_SECTION_ORDER + 10,
       text: 'When controlling the paired Android phone, call the phone_profile tool first to learn its capabilities before choosing actions.',
     })
     return () => {
@@ -301,17 +333,19 @@ export function registerPhoneToolGate(ctx, log) {
     }
   }
 
-  /** 只从当前已注册的 schema 里算 deny，避免 restrict() 因未知名字抛错。 */
-  function denyFor() {
+  /** 只从当前已注册的 schema 里算 deny，避免 restrict() 因未知名字抛错。
+   *  deny 的内容取决于**这个 agent 所属会话**是否开了手机模式（会话级）。 */
+  function denyFor(sessionId) {
     let known
     try { known = serviceOf()?.schemas?.() } catch { return null }
     if (!Array.isArray(known)) return null
+    const on = isPhoneModeOn(sessionId)
     const deny = []
     for (const schema of known) {
       const name = toolNameOf(schema)
       if (typeof name !== 'string' || name === '') continue
       const isPhoneTool = PHONE_MODE_TOOL_SET.has(name)
-      if (phoneMode.enabled ? !isPhoneTool : isPhoneTool) deny.push(name)
+      if (on ? !isPhoneTool : isPhoneTool) deny.push(name)
     }
     return deny
   }
@@ -339,12 +373,15 @@ export function registerPhoneToolGate(ctx, log) {
   function applyToAgent(agent) {
     if (disposed || applying) return
     if (agent === null || typeof agent !== 'object') return
+    // 非对象 agent 也可能带 id（测试桩常用纯 id 字段）。
     live.add(agent)
     applying = true
     try {
       const scoped = agent?.ctx?.get?.('tools') ?? agent?.ctx?.tools
       if (typeof scoped?.restrict !== 'function') return
-      const deny = denyFor()
+      // Agent.id 就是 SessionId（dsh-agent/src/types.ts:16-19），所以这里天然是会话级。
+      const sessionId = agent?.id ?? agent?.session?.id ?? agent
+      const deny = denyFor(typeof sessionId === 'string' ? sessionId : String(sessionId ?? ''))
       if (deny === null) return
       const key = deny.slice().sort().join(',')
       const previous = applied.get(agent)
@@ -390,6 +427,8 @@ export function registerPhoneToolGate(ctx, log) {
   hook('agent/disposed', (payload) => {
     release(payload?.agent)
     live.delete(payload?.agent)
+    // 会话关了就清掉该会话的手机模式记录，防止 sessionId 复用后误继承旧状态。
+    try { phoneModeStore?.forget?.(payload?.agent?.id ?? payload?.agent?.session?.id) } catch { /* cleanup is best-effort */ }
   })
   // pre-step 是 waterfall：必须把 next() 交回去，否则会吞掉宿主的 enter 决定。
   hook('agent/pre-step', async (payload, next) => {
@@ -407,10 +446,13 @@ export function registerPhoneToolGate(ctx, log) {
         const disposeGuard = scoped.tools.guard((execution) => {
           const name = execution?.name
           if (typeof name !== 'string' || name === '') return undefined
-          if (phoneMode.enabled && !PHONE_MODE_TOOL_SET.has(name)) {
+          // 宿主在 agent loop 里填 execution.agent（dsh-tools/src/contracts.ts:187-188），
+          // 所以这里能拿到发起调用的会话；拿不到就按「关闭」处理，最小权限。
+          const on = isPhoneModeOn(execution?.agent?.id ?? execution?.agent?.session?.id)
+          if (on && !PHONE_MODE_TOOL_SET.has(name)) {
             return `Phone mode is on for this session, so "${name}" is not available. Use the phone-control tools instead, or switch "AI control phone" off first.`
           }
-          if (!phoneMode.enabled && PHONE_MODE_TOOL_SET.has(name)) {
+          if (!on && PHONE_MODE_TOOL_SET.has(name)) {
             return `Phone mode is off for this session, so "${name}" is not available. Switch "AI control phone" on first.`
           }
           return undefined
@@ -453,9 +495,13 @@ export function registerPhoneModePrompt(ctx) {
           // TypeError('prompt section "..." order must be a finite number')，
           // 被下面的 catch 吞掉后整段规则从未进入 system prompt。
           order: PHONE_MODE_SECTION_ORDER,
-          text: () => (phoneMode.enabled === true
-            ? `PHONE MODE IS ON — SYSTEM-LEVEL HARD RULE, CARRIED THROUGH THE WHOLE CHAIN (this session AND every subagent/fork/delegation you spawn, which inherit this system prompt): the user enabled "AI control phone". ONLY these phone-control tools exist right now — ${PHONE_MODE_TOOL_NAMES.join(', ')}. HARD RULE FOR THIS SESSION: do NOT use any computer-side tool (pwsh, shell, terminal, computer-use, windows-mcp, web tools, file read/write/edit, glob, grep). Route EVERY user request through phone_control / run_plan on the paired phone instead, even when the request sounds like a PC task (for example screen brightness, volume, opening an app, inspecting a file). Do not switch tools just because a step looks easier on the computer; if a capability is unavailable on the phone, say so instead of falling back to computer tools. Call phone_profile first, read the UI tree before tapping, and describe what you are about to do. While phone mode is ON, non-banned phone actions (reads, taps, input, swipes, navigation, screenshots, volume, etc.) execute immediately without an approval card; C3 high-risk actions (delete, payment, shutdown, screen lock, factory reset) are hard-blocked and must never be attempted. Never claim a C3 action executed.`
-            : 'Phone mode is currently OFF, so phone-control tools are hidden. The user can switch "AI control phone" on in the composer; after that, phone_control and run_plan become available and computer-side tools are hidden. Do not claim to control the phone while phone mode is off.'),
+          // 会话级：宿主在组装时把 agent 塞进 AssembleContext
+          // （dsh-agent/src/runtime-types.ts:18-25 的 declaration merge +
+          //  dsh-agent/src/dispatch.ts:174-175 assembleContextFor），
+          // 所以这里按 context.agent.id 出不同文案，而不是全局一个状态。
+          text: (context) => (isPhoneModeOn(context?.agent?.id ?? context?.agent?.session?.id)
+            ? `PHONE MODE IS ON FOR THIS SESSION — SYSTEM-LEVEL HARD RULE, SESSION-SCOPED ONLY: the user enabled "AI control phone" for this session. ONLY these phone-control tools exist right now — ${PHONE_MODE_TOOL_NAMES.join(', ')}. HARD RULE FOR THIS SESSION: do NOT use any computer-side tool (pwsh, shell, terminal, computer-use, windows-mcp, web tools, file read/write/edit, glob, grep). Route EVERY user request through phone_control / run_plan on the paired phone instead, even when the request sounds like a PC task (for example screen brightness, volume, opening an app, inspecting a file). Do not switch tools just because a step looks easier on the computer; if a capability is unavailable on the phone, say so instead of falling back to computer tools. Call phone_profile first, read the UI tree before tapping, and describe what you are about to do. While phone mode is ON, non-banned phone actions (reads, taps, input, swipes, navigation, screenshots, volume, etc.) execute immediately without an approval card; C3 high-risk actions (delete, payment, shutdown, screen lock, factory reset) are hard-blocked and must never be attempted. Never claim a C3 action executed.`
+            : 'Phone mode is currently OFF for this session, so phone-control tools are hidden. The user can switch "AI control phone" on in the composer for this session; after that, phone_control and run_plan become available and computer-side tools are hidden for this session only. Do not claim to control the phone while phone mode is off.'),
         })
       } catch (error) { /* systemPrompt.section unavailable — degrade silently */ }
     })
@@ -467,17 +513,23 @@ export function registerPhoneModePrompt(ctx) {
   }
 }
 
+/**
+ * 注册 phone_control / run_plan 两个 agent 工具。
+ *
+ * 注册方式同 phone_profile：直接 `tools.register(definition)`，不走 defineTool。
+ *
+ * sessionId 不再暴露给模型。原先两个 schema 都有 `sessionId: { type:'string' }`，
+ * 由模型自己填 —— 会话级手机模式下这等于「模型报哪个会话就按哪个会话放行」，
+ * 一个处于关闭状态的会话可以伪称已开启的会话 id 来绕过审批与工具门。
+ * 现在 execute 取宿主填好的 `exec.agent.id`（dsh-tools/src/contracts.ts:187-188），
+ * 模型无从伪造。
+ */
 function registerPhoneControlAgentTool(ctx, phoneControlTool, log) {
   let tools
   try { tools = ctx?.tools } catch { return null }
   if (tools === undefined || tools === null) return null
   const register = tools.register
   if (typeof register !== 'function') return null
-  let defineTool = tools.defineTool
-  if (typeof defineTool !== 'function') {
-    try { defineTool = nodeRequire('@deepseek-ai/dsh-tools').defineTool } catch { defineTool = null }
-  }
-  if (typeof defineTool !== 'function') return null
 
   const PHONE_ACTIONS = [
     'tap', 'input_text', 'swipe', 'launch_app', 'back', 'home', 'recents', 'wait_ui',
@@ -493,12 +545,15 @@ function registerPhoneControlAgentTool(ctx, phoneControlTool, log) {
       error: { type: 'object', additionalProperties: true },
     },
   }
-  const render = (value) => (value?.status === 'ok'
-    ? `手机操作完成：${JSON.stringify(value?.data ?? {})}`
-    : `手机操作未完成：${value?.error?.message ?? '未知原因'}（需人工确认的操作若被拒绝不会执行）`)
+  const render = (_args, value) => [{
+    type: 'text',
+    text: value?.status === 'ok'
+      ? `手机操作完成：${JSON.stringify(value?.data ?? {})}`
+      : `手机操作未完成：${value?.error?.message ?? '未知原因'}（需人工确认的操作若被拒绝不会执行）`,
+  }]
 
   try {
-    const controlDefinition = defineTool({
+    const controlDefinition = {
       name: 'phone_control',
       description:
         'Control the paired Android phone: tap, type text, swipe, launch an app, system back/home/recents, read the UI tree, screenshot, read state, set brightness/volume, open dialer or SMS composer, show a notification on the phone (action=show_notification with payload.title and payload.message). EVERY call requires an on-phone human approval — the user must tap "allow once" before anything executes. Do not claim an action succeeded unless status is ok.',
@@ -514,18 +569,18 @@ function registerPhoneControlAgentTool(ctx, phoneControlTool, log) {
               'Operation arguments. tap/input_text use selector {by,value,matchIndex?} or x/y; swipe uses fromX/fromY/toX/toY; launch_app uses package; show_notification uses title/message (notificationId/ongoing optional); run_plan uses plan {steps:[{cap,args}],on_failure?}.',
           },
           deviceId: { type: 'string' },
-          sessionId: { type: 'string' },
           timeoutMs: { type: 'number' },
         },
         required: ['action'],
       },
       output: { schema: outputSchema, render },
-      execute: async (args) => phoneControlTool.invoke(args),
-    })
-    const planDefinition = defineTool({
+      // exec.agent.id = 当前会话，服务端取，不接受模型输入。
+      execute: async (args, exec) => phoneControlTool.invoke(args, { sessionId: exec?.agent?.id ?? exec?.agent?.session?.id }),
+    }
+    const planDefinition = {
       name: 'run_plan',
       description:
-        'Run a multi-step phone-control plan. When phone mode is ON, non-C3 steps execute without approval cards; C3 high-risk steps are rejected by plan validation. Steps are declarative {cap,args} using phone_control capabilities. Call phone_profile first to learn what the phone supports.',
+        'Run a multi-step phone-control plan. When phone mode is ON for this session, non-C3 steps execute without approval cards; C3 high-risk steps are rejected by plan validation. Steps are declarative {cap,args} using phone_control capabilities. Call phone_profile first to learn what the phone supports.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -542,18 +597,16 @@ function registerPhoneControlAgentTool(ctx, phoneControlTool, log) {
             },
           },
           deviceId: { type: 'string' },
-          sessionId: { type: 'string' },
         },
         required: ['plan'],
       },
       output: { schema: outputSchema, render },
-      execute: async (args) => phoneControlTool.invoke({
+      execute: async (args, exec) => phoneControlTool.invoke({
         action: 'run_plan',
         payload: { plan: args.plan },
         deviceId: args.deviceId,
-        sessionId: args.sessionId,
-      }),
-    })
+      }, { sessionId: exec?.agent?.id ?? exec?.agent?.session?.id }),
+    }
 
     const disposers = [register.call(tools, controlDefinition), register.call(tools, planDefinition)]
     return () => {
@@ -576,13 +629,8 @@ function registerAppMemoryTool(ctx, appMemory, log) {
   if (tools === undefined || tools === null) return null
   const register = tools.register
   if (typeof register !== 'function') return null
-  let defineTool = tools.defineTool
-  if (typeof defineTool !== 'function') {
-    try { defineTool = nodeRequire('@deepseek-ai/dsh-tools').defineTool } catch { defineTool = null }
-  }
-  if (typeof defineTool !== 'function') return null
   try {
-    const definition = defineTool({
+    const definition = {
       name: 'app_memory',
       description:
         'List or delete learned app-operation recipes stored locally on this PC (never uploaded, never contains credentials). Use action=list to see verified recipes for reusing a learned multi-step flow on an unfamiliar app; action=export for a full backup; action=remove to delete one recipe by id or all with id="*".',
@@ -606,12 +654,11 @@ function registerAppMemoryTool(ctx, appMemory, log) {
             summary: { type: 'string' },
           },
         },
-        render: (value) => {
-          if (Array.isArray(value?.recipes)) {
-            const verified = value.recipes.filter((r) => r?.status === 'verified')
-            return `本机配方 ${value.recipes.length} 条（已验证 ${verified.length} 条）`
-          }
-          return value?.summary ?? JSON.stringify(value)
+        render: (_args, value) => {
+          const text = Array.isArray(value?.recipes)
+            ? `本机配方 ${value.recipes.length} 条（已验证 ${value.recipes.filter((r) => r?.status === 'verified').length} 条）`
+            : value?.summary ?? JSON.stringify(value)
+          return [{ type: 'text', text }]
         },
       },
       execute: async (args) => {
@@ -626,7 +673,7 @@ function registerAppMemoryTool(ctx, appMemory, log) {
         const recipes = await appMemory.listAll()
         return { ok: true, recipes, summary: `本机配方 ${recipes.length} 条` }
       },
-    })
+    }
     const dispose = register.call(tools, definition)
     return () => { try { dispose?.() } catch { /* noop */ } }
   } catch (error) {
@@ -649,14 +696,9 @@ function registerLearnTool(ctx, appMemory, phoneProfile, log) {
   if (tools === undefined || tools === null) return null
   const register = tools.register
   if (typeof register !== 'function') return null
-  let defineTool = tools.defineTool
-  if (typeof defineTool !== 'function') {
-    try { defineTool = nodeRequire('@deepseek-ai/dsh-tools').defineTool } catch { defineTool = null }
-  }
-  if (typeof defineTool !== 'function') return null
   try {
-    const render = (value) => value?.summary ?? JSON.stringify(value)
-    const def = defineTool({
+    const render = (_args, value) => [{ type: 'text', text: value?.summary ?? JSON.stringify(value) }]
+    const def = {
       name: 'phone_learn',
       description:
         'Decide how to operate an unfamiliar Android app. action=plan returns a graded decision (C2/C3 blocks, reuse a verified local recipe, or explore with mandatory step-by-step approval); pass package, page fingerprint, action and args. action=finalize promotes a candidate recipe to verified using host evidence (beforeTree/afterTree/fingerprint/windowChanged/errors). action=record turns a human demonstration event list into a candidate recipe (never stores credentials). Recipes live only on this PC. This tool never drives the phone—execute with phone_control/run_plan which always require on-phone approval.',
@@ -719,7 +761,7 @@ function registerLearnTool(ctx, appMemory, phoneProfile, log) {
         }
         return { ok: false, error: 'unknown-action', summary: '未知动作' }
       },
-    })
+    }
     const dispose = register.call(tools, def)
     return () => { try { dispose?.() } catch { /* noop */ } }
   } catch (error) {
@@ -740,11 +782,6 @@ function registerVisionLocateTool(ctx, log) {
   if (tools === undefined || tools === null) return null
   const register = tools.register
   if (typeof register !== 'function') return null
-  let defineTool = tools.defineTool
-  if (typeof defineTool !== 'function') {
-    try { defineTool = nodeRequire('@deepseek-ai/dsh-tools').defineTool } catch { defineTool = null }
-  }
-  if (typeof defineTool !== 'function') return null
 
   // llm / attachments / agentDefaultModel 是 DSH Service，必须经 ctx.inject 访问。
   // 宿主模型桥接见 lib/dsh-vision-bridge.js（可独立单测覆盖不支持视觉等分支）。
@@ -752,8 +789,8 @@ function registerVisionLocateTool(ctx, log) {
 
   try {
     const vision = createVisionService({ log, callModel })
-    const render = (v) => v?.summary ?? JSON.stringify(v)
-    const def = defineTool({
+    const render = (_args, value) => [{ type: 'text', text: value?.summary ?? JSON.stringify(value) }]
+    const def = {
       name: 'vision_locate',
       description:
         'Fallback visual grounding when the UI tree is insufficient (self-drawn/Canvas/no semantic nodes). Give a phone screenshot (base64 from phone_control screenshot), a target element description, pixel width/height and package name. Image recognition uses the vision-capable model referenced by the current DSH session (no external gateway): if the selected model has no image modality it reports model-not-vision and asks to switch models. Returns screen coordinates {x,y} plus bbox. Sensitive pages (WeChat/contacts/SMS/payment/password) are refused (C2). It NEVER taps by itself — use phone_control tap with the returned point, which still requires on-phone approval. The screenshot is admitted through DSH attachments and stored as an immutable attachment.',
@@ -816,7 +853,7 @@ function registerVisionLocateTool(ctx, log) {
           summary: `定位到 (${r.point.x},${r.point.y})，请用 phone_control tap 点击（仍需人工批准）`,
         }
       },
-    })
+    }
     const dispose = register.call(tools, def)
     return () => { try { dispose?.() } catch { /* noop */ } }
   } catch (error) {
@@ -839,8 +876,15 @@ export function createPhoneControlTool({ bridge, controlPlane, planRunner, riskB
     schema: PHONE_CONTROL_SCHEMA.inputSchema,
     tools: PHONE_CONTROL_TOOLS,
     isPhoneControl,
-    invoke: async (args) => {
+    /**
+     * @param args 模型给的参数。
+     * @param meta 服务端上下文：{ sessionId }。agent tool 走 execute(args, exec) 时
+     *   由宿主填 exec.agent.id 传入；模型无法自行指定会话（原先 schema 暴露了
+     *   sessionId，等于让模型自报身份，会话级模式下可越权）。
+     */
+    invoke: async (args, meta = {}) => {
       const input = args !== null && typeof args === 'object' ? args : {}
+      const serverSessionId = typeof meta?.sessionId === 'string' ? meta.sessionId : ''
       const check = validatePhoneControlAction(input)
       if (!check.ok) {
         return { status: 'error', error: { code: check.error, message: `phone_control rejected: ${check.error}` } }
@@ -853,6 +897,7 @@ export function createPhoneControlTool({ bridge, controlPlane, planRunner, riskB
           plan: input.payload?.plan,
           callId: input.callId,
           deviceId: input.deviceId,
+          sessionId: serverSessionId,
         })
       }
       // 审批下沉到工具内部：HTTP 端点 / ctx.provide 拿到该对象的任何调用方都必须过这一关。
@@ -862,7 +907,7 @@ export function createPhoneControlTool({ bridge, controlPlane, planRunner, riskB
         toolName: PHONE_CONTROL_SCHEMA.name,
         callId: input.callId,
         args: input,
-        sessionId: input.sessionId,
+        sessionId: serverSessionId,
       })
       if (outcome !== 'allowed-once') {
         const code = `approval-${outcome}`
@@ -875,7 +920,7 @@ export function createPhoneControlTool({ bridge, controlPlane, planRunner, riskB
         instructionId: typeof input.instructionId === 'string' && input.instructionId !== ''
           ? input.instructionId
           : `ctl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
-        sessionId: typeof input.sessionId === 'string' ? input.sessionId : '',
+        sessionId: serverSessionId,
         deviceId: typeof input.deviceId === 'string' ? input.deviceId : undefined,
         action: check.action,
         payload: input.payload !== null && typeof input.payload === 'object' ? input.payload : {},
@@ -984,6 +1029,12 @@ export function apply(ctx, raw) {
 
   const storeDir = config.storeDir === '' ? path.join(os.homedir(), '.dsh', 'dsh-mobile-bridge') : config.storeDir
   const store = createStore(storeDir)
+  // 会话级手机模式状态源：必须在 registerPhoneModePrompt / registerPhoneToolGate /
+  // createApprovalBridge 之前就位，否则它们拿到的判定全是「关闭」。
+  attachPhoneModeStore(createPhoneModeStore({ store, log }))
+  // 欢迎卡（要 Star）的展示节奏：首次弹一次 → 第 3 天补一次 → 永久停。
+  // 落盘到 <storeDir>/onboarding.json，避免宿主端口变化清空 localStorage 后重复弹卡。
+  const starCadence = createStarCadence({ store, log })
   const always = createAlways({ store, config, log })
   const pairing = createPairing({ config, store, log })
   // 绑定密码：首次运行生成随机值落盘 <storeDir>/binding.json(0600)，手机凭密码自助绑定。
@@ -1028,9 +1079,11 @@ export function apply(ctx, raw) {
     notifyPhone: (payload) => phoneNotifier.notifyApproval(payload),
     // 手机模式开启时把审批倒计时缩短到 5 秒（仅作用于已推送审批卡的 timer 路径，
     // 符合用户"打开 AI 控制手机后倒计时降到 5 秒加快运行"的决定）；关闭时回落到配置值。
-    timeoutMsOf: ({ baseTimeoutMs }) => (phoneMode.enabled === true ? PHONE_MODE_APPROVAL_TIMEOUT_MS : baseTimeoutMs),
+    // 会话级：只有开着手机模式的那个会话走 5 秒，其它会话保持配置值。
+    timeoutMsOf: ({ baseTimeoutMs, sessionId }) => (isPhoneModeOn(sessionId) ? PHONE_MODE_APPROVAL_TIMEOUT_MS : baseTimeoutMs),
     // 手机模式开启时，读/点/输入等非 C3 动作直接放行；C3 仍由 phone-control 校验层硬拒绝。
-    isPhoneModeEnabled: () => phoneMode.enabled === true,
+    // 会话级：按发起审批的会话判定。
+    isPhoneModeEnabled: (sessionId) => isPhoneModeOn(sessionId),
   })
   const disposeApproval = ctx.on('approval/request', bridge.handler, { prepend: true, global: true })
   log(`approval bridge attached (timeout local=${config.approvalTimeoutMs}ms remote=${config.approvalTimeoutRemoteMs}ms)`)
@@ -1242,6 +1295,8 @@ export function apply(ctx, raw) {
         controlPlane,
         phoneMode,
         setPhoneMode,
+        isPhoneModeOn,
+        starCadence,
         phoneProfile,
         phoneControlTool,
         appMemory,

@@ -80,3 +80,12 @@ docs/screenshots/promo-v06/
 /test-output.txt
 /validation/reports/
 /validation/shots/
+
+# 本地验证产物（截图 / 备份 APK / 探针脚本 / UI dump，体积大且含设备信息，不入库）
+/validation/
+/rebind_state.png
+
+# 工作文档（HANDOFF / 设计方案 / 排查记录，保留本地不入库）
+/HANDOFF.md
+/PLAN-*.md
+/手机工具失效排查报告.md
