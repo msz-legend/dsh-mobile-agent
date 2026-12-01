@@ -113,6 +113,7 @@ class MainActivity : AppCompatActivity() {
 
     // DMB-025：顶栏通道胶囊（独立信息）与软恢复按钮状态。
     private var topBarRefreshRunning = false
+    private var topBarRefreshNote: String? = null
     private var topBarRefreshAnimation: Animation? = null
     private val topBarRefreshRunnable = Runnable { finishTopBarRefresh() }
 
@@ -1320,6 +1321,69 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private data class RefreshRepairResult(
+        val switched: Boolean,
+        val ok: Boolean,
+        val detail: String,
+    )
+
+    /**
+     * 顶栏刷新时调用 PC 自愈端点：修隧道 → 拿最新通道列表 → 必要时切回局域网。
+     * 失败不抛异常、不打断原有「重连 + 重载」四步。
+     */
+    private suspend fun repairConnectionOnRefresh(): RefreshRepairResult = withContext(Dispatchers.IO) {
+        val base = authStoreSafeBase() ?: return@withContext RefreshRepairResult(false, false, "")
+        val token = authStore.deviceToken ?: return@withContext RefreshRepairResult(false, false, "")
+        val url = base.trimEnd('/') + "/plugins/dsh-mobile-bridge/repair"
+        try {
+            val client = OkHttpClient.Builder()
+                .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+                .callTimeout(35, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
+            val request = Request.Builder()
+                .url(url)
+                .header("Cookie", "$DEVICE_COOKIE=$token")
+                .header("User-Agent", "dsh-mobile-bridge-android")
+                .post(FormBody.Builder().build())
+                .build()
+            client.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    return@withContext RefreshRepairResult(false, false, "HTTP ${response.code}")
+                }
+                val json = org.json.JSONObject(body)
+                val channels = ChannelStore.parse(json.optJSONArray("channels")?.toString())
+                val lanBase = ChannelStore.normalize(json.optString("lanBase"))
+                val currentBase = ChannelStore.normalize(authStore.publicBase)
+                val ok = json.optBoolean("ok", false)
+                val changed = json.optBoolean("changed", false)
+                val reachable = json.optBoolean("reachable", false)
+                val detail = when {
+                    reachable && changed -> getString(R.string.topbar_repair_ok)
+                    reachable -> getString(R.string.topbar_repair_reachable)
+                    else -> getString(R.string.topbar_repair_fail)
+                }
+                val shouldSwitch =
+                    lanBase != null && lanBase != currentBase &&
+                        ChannelStore.isAllowed(channels, lanBase) &&
+                        (!reachable || ChannelStore.parse(channels.toString()).none { it.base == currentBase })
+                withContext(Dispatchers.Main) {
+                    if (channels.isNotEmpty()) authStore.channelsJson = ChannelStore.serialize(channels)
+                    if (shouldSwitch) {
+                        switchToChannel(lanBase!!, ChannelLabel.shortLabel("lan"))
+                    } else {
+                        renderChannelChip()
+                    }
+                }
+                RefreshRepairResult(shouldSwitch, ok, detail)
+            }
+        } catch (e: Exception) {
+            Log.w("MainActivity", "repair on refresh failed: ${e.message}")
+            RefreshRepairResult(false, false, getString(R.string.topbar_repair_fail))
+        }
+    }
+
     private fun connectNow() {
         // Web 端已解绑：本机不再用已撤销 token 建连；重新扫码配对会清掉这个 flag。
         if (localUnbound) return
@@ -1499,13 +1563,14 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * DMB-025：顶栏刷新按钮 = 软恢复，不杀进程、不清缓存、不重新配对、不弹 banner。
-     * 顺序对应原型四步：校验通道 → 强制重连 WS → 重载 WebView → 重拉会话列表。
-     * 整个过程按钮置灰 + 图标旋转，避免用户连点叠加连接/WebView 任务。
+     * 顺序：自愈 → 校验/切换通道 → 强制重连 WS → 重载 WebView → 重拉会话列表。
+     * 自愈失败不中断后续软恢复；按钮置灰 + 图标旋转，避免连点叠加任务。
      */
     private fun runTopBarRefresh() {
         if (topBarRefreshRunning || localUnbound || !hasPairing()) return
         topBarRefreshRunning = true
         topBarRefresh.isEnabled = false
+        topBarRefreshNote = null
         statusText.text = getString(R.string.topbar_refresh_running)
         topBarRefreshAnimation = RotateAnimation(
             0f, 360f,
@@ -1517,17 +1582,22 @@ class MainActivity : AppCompatActivity() {
         }
         topBarRefresh.startAnimation(topBarRefreshAnimation)
 
-        // 01 校验当前通道（异步拉取成功后 renderChannelChip 会再次更新胶囊）
-        refreshChannels()
-        // 02 强制重连 WebSocket（保留前台服务与配对状态）
-        wsManager?.forceReconnect("user-refresh")
-        // 03 重载 WebView 页面（force 绕过同 base 节流，页面卡死时真正 loadUrl）
-        loadWebUi(force = true)
-        // 04 重拉会话列表
-        refreshNativeSessions(force = true)
-
+        // 00 先让 PC 自愈（修隧道 + 刷新通道）；无论成功与否都继续软恢复四步。
+        // 兜底 finish：PC 端无响应时最长转 36s，正常路径会提前 finish。
         topBarRefresh.removeCallbacks(topBarRefreshRunnable)
-        topBarRefresh.postDelayed(topBarRefreshRunnable, 1800L)
+        topBarRefresh.postDelayed(topBarRefreshRunnable, 36_000L)
+        scope.launch(Dispatchers.IO) {
+            val repaired = repairConnectionOnRefresh()
+            withContext(Dispatchers.Main) {
+                topBarRefreshNote = repaired.detail
+                // 自愈若未切通道，仍按原逻辑拉一次最新通道列表。
+                if (!repaired.switched) refreshChannels()
+                wsManager?.forceReconnect("user-refresh")
+                loadWebUi(force = true)
+                refreshNativeSessions(force = true)
+                finishTopBarRefresh()
+            }
+        }
     }
 
     private fun finishTopBarRefresh() {
@@ -1541,8 +1611,11 @@ class MainActivity : AppCompatActivity() {
         renderChannelChip()
         if (!localUnbound && hasPairing()) {
             renderTopBarStatus(lastConnectionStatus)
-            Toast.makeText(this, R.string.topbar_refresh_done, Toast.LENGTH_SHORT).show()
+            val note = topBarRefreshNote
+            val text = if (note.isNullOrEmpty()) getString(R.string.topbar_refresh_done) else "$note · ${getString(R.string.topbar_refresh_done)}"
+            Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
         }
+        topBarRefreshNote = null
     }
 
     private fun updateStatus(status: WebSocketManager.ConnectionStatus) {

@@ -92,6 +92,9 @@
     <string name="topbar_refresh_desc">重新连接并重载页面</string>
     <string name="topbar_refresh_running">正在恢复连接与页面…</string>
     <string name="topbar_refresh_done">已重新连接并重载页面</string>
+    <string name="topbar_repair_ok">隧道已修复并重新连接</string>
+    <string name="topbar_repair_reachable">连接正常，已重载页面</string>
+    <string name="topbar_repair_fail">自愈未成功，已尝试现有通道</string>
     
     <!-- QR Scanner -->
     <string name="qr_scan_title">扫描配对二维码</string>
