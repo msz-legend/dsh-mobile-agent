@@ -34,6 +34,15 @@
         </intent>
     </queries>
 
+    <!-- launch_app 需要按任意包名解析启动意图。Android 11+ 的包可见性过滤会让
+         getLaunchIntentForPackage() 对未声明的包恒返回 null，launch_app 因此报
+         app_not_found —— 这不是"应用没装"，而是被可见性挡住了。
+         本应用是用户自己侧载的本地 Agent 工具，按包名启动任意应用是其核心能力，
+         故申请 QUERY_ALL_PACKAGES；仅用于 getLaunchIntentForPackage 解析，
+         不做应用清单枚举上传。 -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
+
     <application
         android:name=".DshApplication"
         android:allowBackup="true"

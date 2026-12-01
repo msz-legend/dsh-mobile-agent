@@ -370,4 +370,19 @@ await test('notifyPhone sends notify frame only to online devices with increasin
   assert.equal(plane.notifyPhone({ title: '任务完成', body: 'x' }), 0, '设备离线时不下发')
 })
 
+// N2) 手机上行 ping 必须回 pong —— 手机端连续 2 次收不到 pong 就自行断线重连，
+//     服务端不回会导致连接每 ~40s 被掐断一次，指令落在重连空窗里。
+await test('device ping is answered with pong', async () => {
+  const { plane } = makePlane()
+  const ws = new MockWS()
+  plane.register('dev_test', ws)
+  ws.sent.length = 0
+  ws.emit('message', JSON.stringify({ type: 'ping' }))
+  assert.equal(ws.sent.length, 1, 'ping 必须得到一条回帧')
+  assert.equal(parseTextFrame(ws.sent[0]).type, 'pong')
+  // pong 不得被当成指令结果，也不得污染 pending
+  assert.equal(plane.pendingCount(), 0)
+  plane.stop()
+})
+
 console.log(`\n${passed} checks passed`)
