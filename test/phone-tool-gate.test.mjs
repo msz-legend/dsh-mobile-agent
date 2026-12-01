@@ -58,18 +58,17 @@ try {
   attachPhoneModeStore(createPhoneModeStore({}))
   const { gate, agentA, agentB, restrictions, guards, setCurrentAgent } = createHarness()
 
-  // 只开 session-a：session-a 只留手机工具，session-b 保持电脑工具（会话级隔离的核心断言）。
+  // 只开 session-a：追加式语义 —— session-a 手机工具与电脑工具并存（不 deny 任何东西），
+  // session-b 未开启则只隐藏手机工具（会话级隔离的核心断言）。
   assert.equal(setPhoneMode('session-a', true), true)
   assert.equal(isPhoneModeOn('session-a'), true)
   assert.equal(isPhoneModeOn('session-b'), false)
   gate.reapply()
 
   const entryA = restrictions.filter((entry) => entry.agent === 'session-a').at(-1)
-  assert.ok(entryA, 'session-a should have been restricted')
-  assert.ok(entryA.deny.includes('pwsh'), 'phone mode should hide pwsh for session-a')
-  assert.ok(entryA.deny.includes('read'), 'phone mode should hide read for session-a')
-  assert.ok(!entryA.deny.includes('phone_control'), 'phone mode should keep phone_control for session-a')
-  assert.ok(!entryA.deny.includes('run_plan'), 'phone mode should keep run_plan for session-a')
+  // 追加式：开启时不产生任何 deny，所以 session-a 压根不该被 restrict 过。
+  assert.equal(entryA, undefined, 'phone mode ON must not restrict any tool for session-a')
+  assert.ok(!restrictions.some((entry) => entry.agent === 'session-a'), 'session-a should never be restricted while phone mode is on')
 
   const entryB = restrictions.filter((entry) => entry.agent === 'session-b').at(-1)
   assert.ok(entryB, 'session-b should have been restricted')
@@ -77,16 +76,16 @@ try {
   assert.ok(entryB.deny.includes('run_plan'), 'off session should hide run_plan')
   assert.ok(!entryB.deny.includes('pwsh'), 'off session should keep pwsh')
 
-  // guard 也按会话判定：session-a 开、session-b 关。
+  // guard 也按会话判定：开着时任何工具都放行，关着时手机工具被拒。
   const guard = guards[0]
-  assert.match(guard({ name: 'pwsh', agent: agentA }), /Phone mode is on/)
+  assert.equal(guard({ name: 'pwsh', agent: agentA }), undefined)
   assert.equal(guard({ name: 'phone_control', agent: agentA }), undefined)
   assert.match(guard({ name: 'phone_control', agent: agentB }), /Phone mode is off/)
   assert.equal(guard({ name: 'pwsh', agent: agentB }), undefined)
   // 没有 agent（旧调用方）一律视为关闭：手机工具必须被拒。
   assert.match(guard({ name: 'phone_control' }), /Phone mode is off/)
 
-  // 切回关闭：session-a 恢复电脑工具。
+  // 切回关闭：session-a 手机工具被隐藏，电脑工具不受影响。
   assert.equal(setPhoneMode('session-a', false), false)
   gate.reapply()
   const entryA2 = restrictions.filter((entry) => entry.agent === 'session-a').at(-1)

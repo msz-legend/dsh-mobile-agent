@@ -125,7 +125,8 @@ export function isPhoneModeOn(sessionId) {
   return phoneModeStore?.isOn?.(sessionId) === true
 }
 
-/** 手机模式允许保留的工具。只列真正注册为 agent tool 的名字；
+/** 手机工具清单。手机模式是**追加式**的：开启时这些工具与电脑端工具同时可用；
+ *  关闭时只把这些工具藏起来（电脑端工具始终可用）。只列真正注册为 agent tool 的名字；
  *  phone_tap / phone_input 等是 phone_control 的 action，不是独立工具，
  *  写在这里是为了让系统提示与 gate 使用同一份清单，避免两处漂移。 */
 export const PHONE_MODE_TOOL_NAMES = Object.freeze([
@@ -139,7 +140,7 @@ export const PHONE_MODE_TOOL_NAMES = Object.freeze([
 const PHONE_MODE_TOOL_SET = new Set(PHONE_MODE_TOOL_NAMES)
 
 /** 手机模式提示段落的排序位：位于 persona(0) 之后、PLAN_POLICY(500) 与所有工具段落之前，
- *  让「只用手机工具」这条硬约束出现在 system prompt 靠前位置。必须有限，否则 section() 抛错。 */
+ *  让「手机工具已额外可用」这条说明出现在 system prompt 靠前位置。必须有限，否则 section() 抛错。 */
 const PHONE_MODE_SECTION_ORDER = 100
 
 /** 由 apply() 挂上的实时工具门；setPhoneMode() 在开关变化时立即重算。 */
@@ -212,6 +213,89 @@ function readLocalTunnelConfig(dir) {
 }
 
 /**
+ * 把工具返回值清洗成「无损 JSON」。
+ *
+ * 宿主对 agent 工具的 execute 返回值做无损 JSON 校验，遇到 `undefined` 键、
+ * 函数、Symbol、BigInt、循环引用会整条调用判失败，报
+ * `tool "phone_control" returned invalid output: value is not lossless JSON`
+ * —— 模型看到的是一次「工具坏了」，而实际上手机侧可能已经执行成功。
+ *
+ * 典型来源：`{ status, data: result.data, error: result.error }`，成功时
+ * error 是 undefined、失败时 data 是 undefined；这两个键都会让校验失败。
+ *
+ * 规则：丢掉 undefined / 函数 / Symbol 的键；BigInt 转字符串；非有限数字
+ * 转 null；循环引用处写 '[circular]'；Date 转 ISO；其余原样保留。
+ */
+function toLosslessJson(value, seen = new WeakSet()) {
+  if (value === null) return null
+  const type = typeof value
+  if (type === 'string' || type === 'boolean') return value
+  if (type === 'number') return Number.isFinite(value) ? value : null
+  if (type === 'bigint') return value.toString()
+  if (type === 'undefined' || type === 'function' || type === 'symbol') return undefined
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString()
+  if (Array.isArray(value)) {
+    if (seen.has(value)) return '[circular]'
+    seen.add(value)
+    const out = value.map((item) => {
+      const next = toLosslessJson(item, seen)
+      return next === undefined ? null : next
+    })
+    seen.delete(value)
+    return out
+  }
+  if (type === 'object') {
+    if (seen.has(value)) return '[circular]'
+    seen.add(value)
+    const out = {}
+    for (const key of Object.keys(value)) {
+      const next = toLosslessJson(value[key], seen)
+      if (next !== undefined) out[key] = next
+    }
+    seen.delete(value)
+    return out
+  }
+  return undefined
+}
+
+/** 工具 execute 的兜底出口：清洗 + 顶层 undefined 退化成 null。 */
+function lossless(value) {
+  const cleaned = toLosslessJson(value)
+  return cleaned === undefined ? null : cleaned
+}
+
+/**
+ * 取宿主的 tools 服务（工具注册表）。
+ *
+ * 为什么不能写 `ctx.tools`：cordis 的服务代理对**未 inject 的服务**直接抛
+ * `Error('cannot get property "tools" without inject')`（cordis lib/index.js:1257），
+ * 而本插件 `inject = []` 刻意零硬依赖。原先 6 个注册函数都写成
+ * `try { tools = ctx?.tools } catch { return null }` —— optional chaining 挡不住
+ * getter 抛错，异常被 catch 吞掉后直接 return null，于是 5 个手机工具全部静默
+ * 不注册，外部只看到「unknown tool phone_control」，system prompt 却仍然写着
+ * 「手机工具可用」。工具门没暴露这个 bug：它用的是 ctx.get('tools')。
+ *
+ * ctx.get(name) 是 cordis 的显式取值入口，不受 inject 限制，拿不到时返回
+ * undefined 而不抛错。这里以它为唯一通道，`ctx.tools` 只作为最后兜底（真被
+ * inject 过时才有值）。
+ */
+function resolveTools(ctx) {
+  if (ctx === null || ctx === undefined) return null
+  let tools
+  try {
+    tools = typeof ctx.get === 'function' ? ctx.get('tools') : undefined
+  } catch {
+    tools = undefined
+  }
+  if (tools === undefined || tools === null) {
+    try { tools = ctx.tools } catch { tools = undefined }
+  }
+  if (tools === undefined || tools === null) return null
+  if (typeof tools.register !== 'function') return null
+  return tools
+}
+
+/**
  * 把手机画像注册为只读 agent 工具（架构 spec 任务 5）。
  *
  * 注册方式（HANDOFF §9 的修复，Option A）：**不经过 defineTool**。
@@ -232,9 +316,8 @@ function registerPhoneProfileTool(ctx, phoneProfile, log) {
   // Cordis 对未声明 inject 的服务访问会抛错（optional chaining 挡不住）：
   // 本插件 inject=[] 刻意零硬依赖，这里必须在 try 里取服务，拿不到就静默降级，
   // 否则顶层抛错会让整个 fiber failed，连带 webServer 路由（二维码）都不挂载。
-  let tools
-  try { tools = ctx?.tools } catch { return null }
-  if (tools === undefined || tools === null) return null
+  const tools = resolveTools(ctx)
+  if (tools === null) return null
   const register = tools.register
   if (typeof register !== 'function') return null
   try {
@@ -262,11 +345,19 @@ function registerPhoneProfileTool(ctx, phoneProfile, log) {
     const dispose = register.call(tools, definition)
     // 一行只读提示：告诉 agent 有这个工具，而不是把整份画像塞进 system prompt。
     // order 必须有限，否则 section() 抛 TypeError 被吞掉、这段规则从未进入 prompt。
-    const section = ctx?.systemPrompt?.section?.({
-      name: 'dsh-mobile-bridge-phone-profile',
-      order: PHONE_MODE_SECTION_ORDER + 10,
-      text: 'When controlling the paired Android phone, call the phone_profile tool first to learn its capabilities before choosing actions.',
-    })
+    // 这里同样不能写 ctx.systemPrompt：未 inject 会抛，抛在 register 之后就会把
+    // 已经注册成功的工具变成「注册了但没人 dispose」的泄漏。用 ctx.get 显式取值。
+    let section
+    try {
+      const systemPrompt = typeof ctx.get === 'function' ? ctx.get('systemPrompt') : undefined
+      if (typeof systemPrompt?.section === 'function') {
+        section = systemPrompt.section({
+          name: 'dsh-mobile-bridge-phone-profile',
+          order: PHONE_MODE_SECTION_ORDER + 10,
+          text: 'When controlling the paired Android phone, call the phone_profile tool first to learn its capabilities before choosing actions.',
+        })
+      }
+    } catch { /* prompt section is optional */ }
     return () => {
       try { dispose?.() } catch { /* noop */ }
       try { section?.() } catch { /* noop */ }
@@ -295,9 +386,10 @@ function registerPhoneProfileTool(ctx, phoneProfile, log) {
  * system prompt 里连一句手机引导都没有，完全无法约束模型。解耦后，提示文字
  * 是否进入 system prompt 与工具能否注册无关。
  *
- * 文字从软措辞 "Prefer" 强化为明确约束：手机模式开启时要求本次会话不使用
- * 电脑端工具、所有请求走手机。注意这仍是 system prompt 层面的软约束（模型
- * 理论上仍可能忽略），100% 硬隔离需要宿主级 tool guard，属更高成本议题。
+ * 语义：手机模式是**追加式**能力（用户 2026-12-01 的设计修正）。开启后手机工具
+ * 与电脑端工具并存，模型按任务选路；关闭时手机工具隐藏，电脑端工具不受影响。
+ * 早前版本把手机模式做成「排他式」——开启后禁止一切电脑端工具——已废弃：
+ * 一旦手机工具注册失败（unknown tool），整个会话就失去全部工具能力，无自救路径。
  */
 function toolNameOf(schema) {
   if (Array.isArray(schema)) return typeof schema[0] === 'string' ? schema[0] : null
@@ -305,10 +397,16 @@ function toolNameOf(schema) {
 }
 
 /**
- * 实时工具门：手机模式开启时，只让手机工具出现在模型可见的工具列表里；
- * 关闭时，把手机工具藏起来，电脑工具恢复。切换后立刻重算当前所有 agent。
+ * 实时工具门：**追加式**语义。
+ *   手机模式开启 → 手机工具与电脑端工具同时可用（不 deny 任何东西）；
+ *   手机模式关闭 → 只把手机工具藏起来，电脑端工具始终可用。
+ * 切换后立刻重算当前所有 agent。
  *
- * 这是对 Windows MCP 插件 registerToolGate 的同款做法：
+ * 为什么不再做「开启时禁掉电脑端工具」：那是排他式设计，手机工具一旦注册失败
+ * （宿主工具表里没有 phone_control 等），会话就彻底无工具可用——连改代码自救的
+ * pwsh/read 都没了。追加式让手机能力是增益而非替换。
+ *
+ * 机制沿用 Windows MCP 插件 registerToolGate 的做法：
  *   1. 每个 agent 的 scoped tools 上挂 restrict({deny})，直接从 schema 列表里移除；
  *   2. 全局 tools.guard 同步兜底，模型即使记得工具名也执行不了。
  * 为什么不直接 register/dispose 工具：register 是全局的，且当前 step 的
@@ -337,18 +435,20 @@ export function registerPhoneToolGate(ctx, log) {
   }
 
   /** 只从当前已注册的 schema 里算 deny，避免 restrict() 因未知名字抛错。
-   *  deny 的内容取决于**这个 agent 所属会话**是否开了手机模式（会话级）。 */
+   *  deny 的内容取决于**这个 agent 所属会话**是否开了手机模式（会话级）。
+   *  追加式：开着 → 不 deny 任何工具（手机 + 电脑并存）；关着 → 只 deny 手机工具。 */
   function denyFor(sessionId) {
     let known
     try { known = serviceOf()?.schemas?.() } catch { return null }
     if (!Array.isArray(known)) return null
     const on = isPhoneModeOn(sessionId)
+    // 手机模式开启时不做任何限制：手机工具是追加能力，电脑端工具照常可用。
+    if (on) return []
     const deny = []
     for (const schema of known) {
       const name = toolNameOf(schema)
       if (typeof name !== 'string' || name === '') continue
-      const isPhoneTool = PHONE_MODE_TOOL_SET.has(name)
-      if (on ? !isPhoneTool : isPhoneTool) deny.push(name)
+      if (PHONE_MODE_TOOL_SET.has(name)) deny.push(name)
     }
     return deny
   }
@@ -449,12 +549,9 @@ export function registerPhoneToolGate(ctx, log) {
         const disposeGuard = scoped.tools.guard((execution) => {
           const name = execution?.name
           if (typeof name !== 'string' || name === '') return undefined
-          // 宿主在 agent loop 里填 execution.agent（dsh-tools/src/contracts.ts:187-188），
-          // 所以这里能拿到发起调用的会话；拿不到就按「关闭」处理，最小权限。
+          // 追加式：手机模式开启时不拦截任何工具（手机工具与电脑端工具并存）。
+          // 只保留「关闭时手机工具不可用」这一条，避免模型在关闭态误调手机工具。
           const on = isPhoneModeOn(execution?.agent?.id ?? execution?.agent?.session?.id)
-          if (on && !PHONE_MODE_TOOL_SET.has(name)) {
-            return `Phone mode is on for this session, so "${name}" is not available. Use the phone-control tools instead, or switch "AI control phone" off first.`
-          }
           if (!on && PHONE_MODE_TOOL_SET.has(name)) {
             return `Phone mode is off for this session, so "${name}" is not available. Switch "AI control phone" on first.`
           }
@@ -503,8 +600,8 @@ export function registerPhoneModePrompt(ctx) {
           //  dsh-agent/src/dispatch.ts:174-175 assembleContextFor），
           // 所以这里按 context.agent.id 出不同文案，而不是全局一个状态。
           text: (context) => (isPhoneModeOn(context?.agent?.id ?? context?.agent?.session?.id)
-            ? `PHONE MODE IS ON FOR THIS SESSION — SYSTEM-LEVEL HARD RULE, SESSION-SCOPED ONLY: the user enabled "AI control phone" for this session. ONLY these phone-control tools exist right now — ${PHONE_MODE_TOOL_NAMES.join(', ')}. HARD RULE FOR THIS SESSION: do NOT use any computer-side tool (pwsh, shell, terminal, computer-use, windows-mcp, web tools, file read/write/edit, glob, grep). Route EVERY user request through phone_control / run_plan on the paired phone instead, even when the request sounds like a PC task (for example screen brightness, volume, opening an app, inspecting a file). Do not switch tools just because a step looks easier on the computer; if a capability is unavailable on the phone, say so instead of falling back to computer tools. Call phone_profile first, read the UI tree before tapping, and describe what you are about to do. While phone mode is ON, non-banned phone actions (reads, taps, input, swipes, navigation, screenshots, volume, etc.) execute immediately without an approval card; C3 high-risk actions (delete, payment, shutdown, screen lock, factory reset) are hard-blocked and must never be attempted. Never claim a C3 action executed.`
-            : 'Phone mode is currently OFF for this session, so phone-control tools are hidden. The user can switch "AI control phone" on in the composer for this session; after that, phone_control and run_plan become available and computer-side tools are hidden for this session only. Do not claim to control the phone while phone mode is off.'),
+            ? `PHONE MODE IS ON FOR THIS SESSION (ADDITIVE, SESSION-SCOPED ONLY): the user enabled "AI control phone" for this session. These phone-control tools are now additionally available — ${PHONE_MODE_TOOL_NAMES.join(', ')} — alongside your normal computer-side tools, which remain fully usable (pwsh, file read/write/edit, glob, grep, web tools, skills, etc.). Choose per task: when the user asks about their phone (a countdown, a call, an app, phone brightness/volume, reading the phone screen), use the phone tools; when the work is on the computer (code, files, builds, research), use the computer tools. Do not refuse a computer-side tool just because phone mode is on, and do not route a phone request to a computer tool. Call phone_profile first, read the UI tree before tapping, and describe what you are about to do. While phone mode is ON, non-banned phone actions (reads, taps, input, swipes, navigation, screenshots, volume, etc.) execute immediately without an approval card; C3 high-risk actions (delete, payment, shutdown, screen lock, factory reset) are hard-blocked and must never be attempted. Never claim a C3 action executed.`
+            : 'Phone mode is currently OFF for this session, so phone-control tools are hidden. The user can switch "AI control phone" on in the composer for this session; after that the phone tools become additionally available while computer-side tools keep working as usual. Do not claim to control the phone while phone mode is off.'),
         })
       } catch (error) { /* systemPrompt.section unavailable — degrade silently */ }
     })
@@ -528,9 +625,8 @@ export function registerPhoneModePrompt(ctx) {
  * 模型无从伪造。
  */
 function registerPhoneControlAgentTool(ctx, phoneControlTool, log) {
-  let tools
-  try { tools = ctx?.tools } catch { return null }
-  if (tools === undefined || tools === null) return null
+  const tools = resolveTools(ctx)
+  if (tools === null) return null
   const register = tools.register
   if (typeof register !== 'function') return null
 
@@ -627,9 +723,8 @@ function registerPhoneControlAgentTool(ctx, phoneControlTool, log) {
  * 与画像同款降级。execute 只读/删除，不直接驱动手机、不绕过 C3/C2/审批。
  */
 function registerAppMemoryTool(ctx, appMemory, log) {
-  let tools
-  try { tools = ctx?.tools } catch { return null }
-  if (tools === undefined || tools === null) return null
+  const tools = resolveTools(ctx)
+  if (tools === null) return null
   const register = tools.register
   if (typeof register !== 'function') return null
   try {
@@ -671,10 +766,10 @@ function registerAppMemoryTool(ctx, appMemory, log) {
         }
         if (args?.action === 'export') {
           const doc = await appMemory.export()
-          return { ok: true, recipes: doc?.recipes ?? [], summary: `导出 ${doc?.recipes?.length ?? 0} 条配方（仅本机）` }
+          return lossless({ ok: true, recipes: doc?.recipes ?? [], summary: `导出 ${doc?.recipes?.length ?? 0} 条配方（仅本机）` })
         }
         const recipes = await appMemory.listAll()
-        return { ok: true, recipes, summary: `本机配方 ${recipes.length} 条` }
+        return lossless({ ok: true, recipes, summary: `本机配方 ${recipes.length} 条` })
       },
     }
     const dispose = register.call(tools, definition)
@@ -694,9 +789,8 @@ function registerAppMemoryTool(ctx, appMemory, log) {
  * C2/C3 硬拦截内置于编排器；本工具不直接驱动手机，动作仍走 phone_control/run_plan（含强制审批）。
  */
 function registerLearnTool(ctx, appMemory, phoneProfile, log) {
-  let tools
-  try { tools = ctx?.tools } catch { return null }
-  if (tools === undefined || tools === null) return null
+  const tools = resolveTools(ctx)
+  if (tools === null) return null
   const register = tools.register
   if (typeof register !== 'function') return null
   try {
@@ -746,21 +840,21 @@ function registerLearnTool(ctx, appMemory, phoneProfile, log) {
             captureAuthorized: a.captureAuthorized,
             autoAllowGlobal: a.autoAllowGlobal,
           })
-          return { ok: d.execute !== false, ...d, summary: d.execute === false ? `已拦截：${d.reason}` : `决策：${d.reason}（策略 ${d.strategy ?? 'n/a'}）` }
+          return lossless({ ok: d.execute !== false, ...d, summary: d.execute === false ? `已拦截：${d.reason}` : `决策：${d.reason}（策略 ${d.strategy ?? 'n/a'}）` })
         }
         if (a?.action === 'finalize') {
           const recipes = await appMemory.listAll()
           const recipe = recipes.find((r) => r && r.id === a.recipeId) ?? {}
           const result = finalizeLearning(a.verification ?? {}, recipe)
           if (result.promote && a.recipeId) await appMemory.setStatus(a.recipeId, 'verified')
-          return { ok: true, ...result, summary: result.promote ? '配方已升级为 verified' : `未升级：${result.reason}` }
+          return lossless({ ok: true, ...result, summary: result.promote ? '配方已升级为 verified' : `未升级：${result.reason}` })
         }
         if (a?.action === 'record') {
           const built = buildFromDemonstration({ package: a.package, pageText: a.pageText, fingerprint: a.fingerprint, events: a.events ?? [] })
           if (!built.ok) return { ok: false, error: built.error, summary: `未记录：${built.error}` }
           const recipe = { ...built.recipe, id: `recipe_${Date.now().toString(36)}`, intent: a.intent ?? '' }
           const saved = await appMemory.save(recipe)
-          return { ok: Boolean(saved), recipeId: saved?.id, summary: saved ? `已记录候选配方 ${saved.id}（须 finalize 验证）` : '记录失败' }
+          return lossless({ ok: Boolean(saved), recipeId: saved?.id, summary: saved ? `已记录候选配方 ${saved.id}（须 finalize 验证）` : '记录失败' })
         }
         return { ok: false, error: 'unknown-action', summary: '未知动作' }
       },
@@ -780,9 +874,8 @@ function registerLearnTool(ctx, appMemory, phoneProfile, log) {
  * 与画像同款降级注册。
  */
 function registerVisionLocateTool(ctx, log) {
-  let tools
-  try { tools = ctx?.tools } catch { return null }
-  if (tools === undefined || tools === null) return null
+  const tools = resolveTools(ctx)
+  if (tools === null) return null
   const register = tools.register
   if (typeof register !== 'function') return null
 
@@ -851,10 +944,10 @@ function registerVisionLocateTool(ctx, log) {
             : r.reason
           return { ok: false, reason: r.reason, summary: `定位失败：${hint}` }
         }
-        return {
+        return lossless({
           ok: true, point: r.point, bbox: r.bbox, reason: r.reason,
           summary: `定位到 (${r.point.x},${r.point.y})，请用 phone_control tap 点击（仍需人工批准）`,
-        }
+        })
       },
     }
     const dispose = register.call(tools, def)
@@ -896,12 +989,12 @@ export function createPhoneControlTool({ bridge, controlPlane, planRunner, riskB
       // 不在此处再做单次审批——否则会对同一意图弹两次卡。plan-runner 仍复用
       // bridge.requestDeviceApproval，审批门不被绕过。
       if (check.action === 'run_plan' && planRunner) {
-        return planRunner.run({
+        return lossless(await planRunner.run({
           plan: input.payload?.plan,
           callId: input.callId,
           deviceId: input.deviceId,
           sessionId: serverSessionId,
-        })
+        }))
       }
       // 审批下沉到工具内部：HTTP 端点 / ctx.provide 拿到该对象的任何调用方都必须过这一关。
       // requestDeviceApproval 复用 approval/request handler 的 pending / decide / 超时 /
@@ -932,11 +1025,12 @@ export function createPhoneControlTool({ bridge, controlPlane, planRunner, riskB
       }
       try {
         const result = await controlPlane.execute(instruction.deviceId, instruction)
-        return {
+        // data/error 至少有一个是 undefined，原样返回会被宿主的无损 JSON 校验拒绝。
+        return lossless({
           status: result.status,
           data: result.data,
           error: result.error,
-        }
+        })
       } catch (e) {
         return {
           status: 'error',

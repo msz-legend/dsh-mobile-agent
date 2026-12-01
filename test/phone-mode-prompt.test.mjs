@@ -62,15 +62,18 @@ try {
     dispose()
   })
 
-  await test('enabled text restricts to phone tools, scoped to this session only', async () => {
+  await test('enabled text declares ADDITIVE phone tools, scoped to this session only', async () => {
     const { ctx, sections } = makeCtx()
     registerPhoneModePrompt(ctx)
     const spec = sections[0]
     const text = spec.text(ctxOf(ON))
-    assert.match(text, /SYSTEM-LEVEL HARD RULE/)
+    assert.match(text, /ADDITIVE/)
     assert.match(text, /SESSION-SCOPED ONLY/)
-    assert.match(text, /ONLY these phone-control tools exist right now/)
-    assert.match(text, /do NOT use any computer-side tool/)
+    assert.match(text, /additionally available/)
+    // 追加式：必须明确电脑端工具仍然可用，而不是「禁止使用电脑端工具」。
+    assert.match(text, /remain fully usable/)
+    assert.doesNotMatch(text, /do NOT use any computer-side tool/)
+    assert.doesNotMatch(text, /ONLY these phone-control tools exist right now/)
     assert.match(text, /execute immediately without an approval card/)
     assert.match(text, /C3 high-risk actions/)
     // 用户拍板「不继承」：不能再宣称覆盖子代理/派生会话。
@@ -88,17 +91,17 @@ try {
     registerPhoneModePrompt(ctx)
     const spec = sections[0]
     assert.match(spec.text(ctxOf(OFF)), /Phone mode is currently OFF/)
-    assert.match(spec.text(ctxOf(OFF)), /computer-side tools are hidden/)
-    assert.match(spec.text(ctxOf(ON)), /ONLY these phone-control tools exist right now/)
+    assert.match(spec.text(ctxOf(OFF)), /computer-side tools keep working as usual/)
+    assert.match(spec.text(ctxOf(ON)), /ADDITIVE/)
 
     // 同一个 spec，两个会话同时取文案：互不影响。
     setPhoneMode(OFF, true)
     try {
-      assert.match(spec.text(ctxOf(OFF)), /ONLY these phone-control tools exist right now/)
-      assert.match(spec.text(ctxOf(ON)), /ONLY these phone-control tools exist right now/)
+      assert.match(spec.text(ctxOf(OFF)), /ADDITIVE/)
+      assert.match(spec.text(ctxOf(ON)), /ADDITIVE/)
       setPhoneMode(ON, false)
       assert.match(spec.text(ctxOf(ON)), /Phone mode is currently OFF/)
-      assert.match(spec.text(ctxOf(OFF)), /ONLY these phone-control tools exist right now/)
+      assert.match(spec.text(ctxOf(OFF)), /ADDITIVE/)
     } finally {
       setPhoneMode(OFF, false)
       setPhoneMode(ON, true)

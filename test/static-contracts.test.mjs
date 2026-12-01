@@ -316,6 +316,10 @@ const client = read('../client.js')
 
 // 附加 C19（issue session-284a16b2）：手机模式提示段落必须与 agent 工具注册解耦，
 // 且开启时用明确约束文字（不是软措辞 "Prefer"），确保提示一定进入 system prompt。
+//
+// 语义已按用户 2026-12-01 的设计修正改为**追加式**：开启后手机工具与电脑端工具
+// 并存，不再宣称「只留手机工具」。排他式断言必须消失，否则测试会把已废弃的设计
+// 钉回去。
 {
   const index = read('../index.js')
   assert.match(index, /function registerPhoneModePrompt\(ctx\)/)
@@ -324,12 +328,17 @@ const client = read('../client.js')
   // 回归：SystemPrompt.section() 要求有限 order，漏写会被 catch 吞掉导致整段消失。
   assert.match(index, /order: PHONE_MODE_SECTION_ORDER/)
   assert.match(index, /const PHONE_MODE_SECTION_ORDER = 100/)
-  assert.match(index, /HARD RULE FOR THIS SESSION/)
-  assert.match(index, /do NOT use any computer-side tool/)
+  // 追加式：明确声明手机工具是「额外可用」，电脑端工具「照常可用」。
+  assert.match(index, /ADDITIVE, SESSION-SCOPED ONLY/)
+  assert.match(index, /additionally available/)
+  assert.match(index, /remain fully usable/)
   // 用户拍板「不继承」：不能再宣称覆盖子代理/派生会话。
   assert.doesNotMatch(index, /CARRIED THROUGH THE WHOLE CHAIN/)
   assert.match(index, /SESSION-SCOPED ONLY/)
-  assert.match(index, /ONLY these phone-control tools exist right now/)
+  // 排他式措辞必须彻底消失（开启后禁用电脑端工具是已废弃设计）。
+  assert.doesNotMatch(index, /HARD RULE FOR THIS SESSION/)
+  assert.doesNotMatch(index, /do NOT use any computer-side tool/)
+  assert.doesNotMatch(index, /ONLY these phone-control tools exist right now/)
   // 旧的软措辞必须消失，避免模型把它当成"可选建议"。
   assert.doesNotMatch(index, /Prefer phone_control \/ run_plan for the user/)
   // section 注册不得留在工具注册函数内部（用函数体区间断言）。
@@ -337,11 +346,12 @@ const client = read('../client.js')
   const toolFnEnd = index.indexOf('function registerAppMemoryTool')
   const toolFn = index.slice(toolFnStart, toolFnEnd)
   assert.doesNotMatch(toolFn, /systemPrompt\.section/)
-  pass('C19 phone-mode prompt decoupled from tool registration + strengthened hard-rule wording')
+  pass('C19 phone-mode prompt decoupled from tool registration + additive wording')
 }
 
 // 附加 C20：手机模式必须真正切换工具列表，不能只改提示词。
-// 仿 Windows MCP 的 per-agent restrict + 全局 dispatch guard：开=只留手机工具，关=藏手机工具。
+// 仿 Windows MCP 的 per-agent restrict + 全局 dispatch guard：
+// 开=不限制任何工具（手机+电脑并存），关=只藏手机工具。
 {
   const index = read('../index.js')
   const routes = read('../lib/routes.js')
