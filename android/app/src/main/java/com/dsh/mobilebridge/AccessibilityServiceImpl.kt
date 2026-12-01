@@ -4,6 +4,7 @@
 package com.dsh.mobilebridge
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.GestureDescription
 import android.annotation.TargetApi
 import android.content.Intent
@@ -43,6 +44,11 @@ class AccessibilityServiceImpl : AccessibilityService() {
         connected = true
         serviceRef.set(this)
         PowerManagerHolder.context = applicationContext
+        // 多窗口选择器需要 interactive windows；XML 已声明，运行时再兜底一次（保留既有 flags）。
+        serviceInfo?.let { info ->
+            info.flags = info.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            serviceInfo = info
+        }
         Log.i(TAG, "Accessibility service connected")
         sendEvent("accessibility_enabled")
     }
@@ -101,10 +107,25 @@ class AccessibilityServiceImpl : AccessibilityService() {
         }
     }
 
+    /** 多根候选：当前活动窗口 + 所有 interactive windows，按节点身份去重。 */
+    private fun rootCandidates(): List<AccessibilityNodeInfo> {
+        val roots = mutableListOf<AccessibilityNodeInfo>()
+        rootInActiveWindow?.let { roots.add(it) }
+        val windows = windows
+        try {
+            windows.forEach { window ->
+                val root = window.root ?: return@forEach
+                if (roots.none { it === root }) roots.add(root)
+            }
+        } finally {
+            windows.forEach { it.recycle() }
+        }
+        return roots
+    }
+
     private fun findMatchingNodes(selector: Selector): List<AccessibilityNodeInfo> {
-        val root = rootInActiveWindow ?: return emptyList()
         val result = mutableListOf<AccessibilityNodeInfo>()
-        collectMatching(root, selector, result, 0)
+        rootCandidates().forEach { root -> collectMatching(root, selector, result, 0) }
         return result
     }
 
@@ -122,14 +143,37 @@ class AccessibilityServiceImpl : AccessibilityService() {
     }
 
     private fun matchesSelector(node: AccessibilityNodeInfo, selector: Selector): Boolean {
-        return when (selector.by.lowercase()) {
-            "text" -> node.text?.toString() == selector.value
-            "resourceid" -> node.viewIdResourceName == selector.value
-            "description" -> node.contentDescription?.toString() == selector.value
-            "class" -> node.className?.toString() == selector.value
-            "package" -> node.packageName?.toString() == selector.value
+        val by = selector.by.lowercase()
+        val value = selector.value
+        fun text() = node.text?.toString()
+        fun desc() = node.contentDescription?.toString()
+        fun rid() = node.viewIdResourceName
+        fun cls() = node.className?.toString()
+        return when (by) {
+            "text" -> text() == value
+            "resourceid" -> rid() == value
+            "description" -> desc() == value
+            "class" -> cls() == value
+            "package" -> node.packageName?.toString() == value
+            "text_contains" -> text()?.contains(value) == true
+            "resourceid_contains" -> rid()?.contains(value) == true
+            "description_contains" -> desc()?.contains(value) == true
+            "class_contains" -> cls()?.contains(value) == true
+            "regex" -> runCatching { Regex(value, RegexOption.IGNORE_CASE) }
+                .getOrNull()
+                ?.let { r -> listOf(text(), desc(), rid(), cls()).any { it != null && r.containsMatchIn(it) } }
+                ?: false
+            "clickable" -> boolValue(value)?.let { node.isClickable == it } ?: false
+            "editable" -> boolValue(value)?.let { node.isEditable == it } ?: false
+            "checked" -> boolValue(value)?.let { node.isChecked == it } ?: false
             else -> false
         }
+    }
+
+    private fun boolValue(value: String): Boolean? = when (value.trim().lowercase()) {
+        "true" -> true
+        "false" -> false
+        else -> null
     }
 
     /** Resolve selector: 0 -> node_not_found; >1 without index -> ambiguous_match. */
@@ -147,7 +191,7 @@ class AccessibilityServiceImpl : AccessibilityService() {
     }
 
     suspend fun tap(selector: Selector?, x: Float?, y: Float?): ActionResult {
-        val pkg = rootInActiveWindow?.packageName?.toString()
+        val pkg = rootCandidates().firstNotNullOfOrNull { it.packageName?.toString() }
         return when {
             x != null && y != null -> {
                 val path = Path().apply { moveTo(x, y) }
@@ -192,19 +236,40 @@ class AccessibilityServiceImpl : AccessibilityService() {
     }
 
     suspend fun swipe(fromX: Float, fromY: Float, toX: Float, toY: Float, durationMs: Long): ActionResult {
+        val duration = durationMs.coerceIn(50L, 5000L)
         val path = Path().apply { moveTo(fromX, fromY); lineTo(toX, toY) }
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs.coerceIn(50L, 5000L)))
+            .addStroke(GestureDescription.StrokeDescription(path, 0, duration))
             .build()
-        return if (dispatchGestureSafe(gesture)) ActionResult.Ok(emptyMap())
+        val pkg = rootCandidates().firstNotNullOfOrNull { it.packageName?.toString() }
+        return if (dispatchGestureSafe(gesture, fromX, fromY, toX, toY, duration, pkg)) ActionResult.Ok(emptyMap())
         else ActionResult.Fail("gesture_failed", "Failed to dispatch swipe gesture")
     }
 
-    private suspend fun dispatchGestureSafe(gesture: GestureDescription): Boolean {
+    private suspend fun dispatchGestureSafe(
+        gesture: GestureDescription,
+        fromX: Float? = null,
+        fromY: Float? = null,
+        toX: Float? = null,
+        toY: Float? = null,
+        durationMs: Long? = null,
+        packageName: String? = null
+    ): Boolean {
         val deferred = CompletableDeferred<Boolean>()
+        fun recordIfConfigured() {
+            if (fromX != null && fromY != null && toX != null && toY != null && durationMs != null) {
+                DemonstrationRecorder.recordGesture(fromX, fromY, toX, toY, durationMs, packageName)
+            }
+        }
         dispatchGesture(gesture, object : GestureResultCallback() {
-            override fun onCompleted(gestureDescription: GestureDescription?) { deferred.complete(true) }
-            override fun onCancelled(gestureDescription: GestureDescription?) { deferred.complete(false) }
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                recordIfConfigured()
+                deferred.complete(true)
+            }
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                recordIfConfigured()
+                deferred.complete(false)
+            }
         }, null)
         return deferred.await()
     }
@@ -245,15 +310,30 @@ class AccessibilityServiceImpl : AccessibilityService() {
     }
 
     fun getUiTree(maxDepth: Int, compact: Boolean): ActionResult {
-        val root = rootInActiveWindow
-            ?: return ActionResult.Fail("permission_lost", "No active window; accessibility may be restricted")
+        val roots = rootCandidates()
+        if (roots.isEmpty()) return ActionResult.Fail("permission_lost", "No accessibility window; accessibility may be restricted")
         // 硬上限：默认 400 节点，深度上限收紧到 12（原 50），避免递归爆炸。
         val budget = NodeBudget(400)
-        val tree = serializeNode(root, 0, maxDepth.coerceIn(1, 12), compact, budget)
+        val depthLimit = maxDepth.coerceIn(1, 12)
+        // 单窗口保持原 root 对象形状；多窗口用合成父节点承载各 root，避免改变既有消费方。
+        val tree = if (roots.size == 1) {
+            serializeNode(roots[0], 0, depthLimit, compact, budget)
+        } else {
+            JSONObject().apply {
+                put("class", "#multi_window")
+                val children = JSONArray()
+                roots.forEach { child -> children.put(serializeNode(child, 0, depthLimit, compact, budget)) }
+                put("children", children)
+            }
+        }
+        // 顶层补 packageName：compact UI 树不输出每个节点的 package，C2 硬闸仍需在
+        // observe/get_ui_tree 结果上按包名拦截（微信/支付宝/银行/短信/密码页）。
+        val packageName = roots.firstOrNull()?.packageName?.toString().orEmpty()
         return ActionResult.Ok(mapOf(
             "tree" to tree,
             "truncated" to budget.exhausted,
-            "nodeCount" to budget.count
+            "nodeCount" to budget.count,
+            "packageName" to packageName
         ))
     }
 

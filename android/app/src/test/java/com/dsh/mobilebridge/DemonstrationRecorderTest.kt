@@ -77,4 +77,30 @@ class DemonstrationRecorderTest {
         assertEquals("text", sel["by"])
         assertEquals("搜索", sel["value"])
     }
+
+    @Test
+    fun `DR6 gesture becomes swipe step and empty package is not C2 blocked`() {
+        DemonstrationRecorder.reset()
+        DemonstrationRecorder.start()
+        DemonstrationRecorder.recordGesture(10f, 20f, 30f, 40f, 300L, null)
+        val steps = DemonstrationRecorder.stop()
+        assertEquals(1, steps.size)
+        assertEquals("swipe", steps[0]["cap"])
+        @Suppress("UNCHECKED_CAST")
+        val args = steps[0]["args"] as Map<String, Any?>
+        assertEquals(10f, args["fromX"] as Float)
+        assertEquals(20f, args["fromY"] as Float)
+        assertEquals(30f, args["toX"] as Float)
+        assertEquals(40f, args["toY"] as Float)
+        assertEquals(300L, args["durationMs"] as Long)
+    }
+
+    @Test
+    fun `DR7 gesture outside recording or from sensitive package is ignored`() {
+        DemonstrationRecorder.reset()
+        DemonstrationRecorder.recordGesture(0f, 0f, 1f, 1f, 100L, null)
+        DemonstrationRecorder.start()
+        DemonstrationRecorder.recordGesture(0f, 0f, 1f, 1f, 100L, "com.tencent.mm")
+        assertEquals(0, DemonstrationRecorder.stop().size)
+    }
 }

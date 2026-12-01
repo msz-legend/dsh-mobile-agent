@@ -5,6 +5,7 @@ package com.dsh.mobilebridge
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -43,5 +44,12 @@ class PhoneNotifyTest {
     @Test
     fun oversizedSlotIsClampedToPositiveInt() {
         assertEquals(Int.MAX_VALUE, PhoneNotify.slotOf(PhoneNotify.KIND_SESSION, Int.MAX_VALUE))
+    }
+
+    @Test
+    fun sessionIdIsNormalizedForNotificationTap() {
+        assertEquals("session-abc", PhoneNotify.normalizeSessionId("  session-abc  "))
+        assertNull(PhoneNotify.normalizeSessionId("   "))
+        assertNull(PhoneNotify.normalizeSessionId(null))
     }
 }

@@ -29,6 +29,7 @@
             android:id="@+id/statusIndicator"
             android:layout_width="10dp"
             android:layout_height="10dp"
+            android:layout_gravity="center_vertical"
             android:background="@drawable/status_indicator" />
 
         <TextView
@@ -45,17 +46,34 @@
             android:ellipsize="none"
             android:breakStrategy="simple" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/topBarMoreButton"
+        <!-- 当前通道（原型 channel-chip）：只显示可可靠判断的通道标签，空间不足时整体隐藏，
+             状态文字优先。宽高与触控不参与：它不是按钮。 -->
+        <TextView
+            android:id="@+id/channelChip"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_channel_chip"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"
+            android:maxWidth="74dp"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:textSize="12sp"
+            android:textColor="@color/text_secondary"
+            android:visibility="gone"
+            tools:text="主通道" />
+
+        <!-- 重新连接并重载（原型 icon-button）：软恢复入口，重入时置灰并旋转 -->
+        <ImageButton
+            android:id="@+id/topBarRefresh"
             android:layout_width="36dp"
             android:layout_height="36dp"
-            android:layout_marginStart="4dp"
-            android:contentDescription="@string/topbar_more"
-            android:minWidth="0dp"
-            android:padding="0dp"
-            android:text="⋮"
-            android:textSize="16sp"
-            style="@style/SecondaryButton" />
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/topbar_refresh_desc"
+            android:src="@drawable/ic_topbar_refresh" />
 
     </LinearLayout>
 

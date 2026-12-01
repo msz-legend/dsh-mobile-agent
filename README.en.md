@@ -33,7 +33,7 @@ Install steps:
 > 🤖 **Agent drives your phone**: 16 atomic capabilities plus plan execution behind a mandatory human-approval gate.
 > 🧠 **Teach once, reuse forever**: record a demonstration → verify → reuse the learned App recipe.
 > 🔐 **Safe by design**: every action needs your confirmation; high-risk actions are never auto-approved.
-> 🆕 **v0.8.0**: phone-control mode is now per-session and live-synced across desktop/APP; adds Star-card cadence, Star/issue links in settings, and a two-dimensional status lamp plus ⋮ menu in the APP.
+> 🆕 **v0.8.0**: phone-control mode is now per-session and live-synced across desktop/APP; adds Star-card cadence, Star/issue links in settings, and a two-dimensional status lamp in the APP.
 
 If this project helps you, please drop a ⭐ [Star](https://github.com/msz-legend/dsh-mobile-agent) — it is what keeps this maintained.
 
@@ -62,7 +62,7 @@ DSH Desktop's Web UI only listens on `127.0.0.1`. This plugin puts an **edge gat
 
 ### 📱 Android APP top bar
 - **Two-dimensional status lamp**: the dot plus text express "connection × operability" together, e.g. "Connected · Phone controllable" / "Connected · Accessibility off" / "Reconnecting…", instead of a single vague "Connected".
-- **⋮ overflow menu**: groups "Device profile / App auto-learning / Open an issue" in the top right; when accessibility is off, a yellow banner offers a direct "Turn it on here" entry.
+- **Accessibility notice**: when accessibility is off, a yellow banner offers a direct "Turn it on here" entry; the top-right overflow menu has been removed, and Star / issue links live permanently in settings.
 
 ### 💬 Star & feedback entry points
 - **Welcome-card cadence**: shown once after first install; if Star was not tapped, one more reminder on day 3, then never again. Tapping Star or "Don't remind me" stops it immediately.

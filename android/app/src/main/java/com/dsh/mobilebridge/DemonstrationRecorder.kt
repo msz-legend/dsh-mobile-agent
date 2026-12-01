@@ -7,7 +7,7 @@ package com.dsh.mobilebridge
  * DemonstrationRecorder — 手机端录制式示范（D4 + C4 + C2）。
  *
  * 用户手动操作手机时，无障碍服务把观察到的事件喂给 onEvent()；录制期间只记录
- * "用户实际做了什么"（点击/输入），转成可复用 step（cap+args+selector），不执行任何动作。
+ * "用户实际做了什么"（点击/输入/滑动），转成可复用 step（cap+args+selector），不执行任何动作。
  * C2 敏感包名/页面文本不采集（保守），密码字段不采集。录制结果通过 record_stop 返回，
  * 交给 PC 端 phone_learn record 生成候选配方（须 VerifyLoop 验证才转 verified）。
  *
@@ -17,6 +17,8 @@ package com.dsh.mobilebridge
 // 与 android.view.accessibility.AccessibilityEvent 的类型常量对齐（避免单测依赖 android.jar stub）。
 const val TYPE_VIEW_CLICKED: Int = 1
 const val TYPE_TEXT_CHANGED: Int = 16
+/** 手势示范标记（非 AccessibilityEvent 类型），由 AccessibilityService 手势回调直接喂入。 */
+const val TYPE_GESTURE: Int = 32
 
 data class RecordedEvent(
     val eventType: Int,
@@ -71,6 +73,31 @@ object DemonstrationRecorder {
                 else -> null
             }
             if (step != null) steps.add(step)
+        }
+    }
+
+    /** 手势入口：录制中且非 C2 敏感包才记录 swipe step。坐标手势无文本，空包名允许。 */
+    fun recordGesture(
+        fromX: Float,
+        fromY: Float,
+        toX: Float,
+        toY: Float,
+        durationMs: Long,
+        packageName: String? = null
+    ) {
+        synchronized(this) {
+            if (!recording || steps.size >= MAX_EVENTS) return
+            if (isSensitive(RecordedEvent(TYPE_GESTURE, null, null, null, packageName))) return
+            steps.add(mapOf(
+                "cap" to "swipe",
+                "args" to mapOf(
+                    "fromX" to fromX,
+                    "fromY" to fromY,
+                    "toX" to toX,
+                    "toY" to toY,
+                    "durationMs" to durationMs
+                )
+            ))
         }
     }
 

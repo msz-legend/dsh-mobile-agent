@@ -247,9 +247,6 @@ window.__ModuleLoader__.load({
       sfClearAsk: ZH ? '确认停用 SakuraFrp 并回到临时隧道？' : 'Disable SakuraFrp and return to the quick tunnel?',
       back: ZH ? '返回设置列表' : 'Back to settings list',
       qcardBack: ZH ? '返回对话' : 'Back to chat',
-      linkLost: ZH
-        ? '连接已中断：隧道地址可能已更换。请刷新页面；仍失败就回电脑上查看「设置 → Mobile Agent」的新地址，绑定密码不变。'
-        : 'Connection lost: the tunnel address may have changed. Refresh; if it persists, check the new address under Settings → Mobile Agent. The binding password is unchanged.',
       channelTitle: ZH ? '外部推送通道（审批通知）' : 'External push channels (approval notifications)',
       channelHint: ZH
         ? '审批产生时，本机把消息推送到这里配置的通道 APP。不依赖浏览器，任何手机都能收。每个通道展开后有具体配置步骤。'
@@ -587,14 +584,6 @@ button[data-dmb-icon][data-dmb-tiny]{min-width:24px !important;min-height:24px !
   button[aria-label*="选择模型"] [class*="_chevron"],
   button[aria-label*="Select model"] [class*="_chevron"]{display:none !important}
 }
-/* 隧道断开提示条 */
-.dmb-banner{position:fixed;left:8px;right:8px;top:calc(8px + env(safe-area-inset-top));z-index:2147482500;
-  display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;
-  background:#7f1d1d;color:#fee2e2;font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif;
-  box-shadow:0 8px 24px rgba(0,0,0,.35)}
-.dmb-banner span{flex:1 1 auto;min-width:0}
-.dmb-banner-btn{flex:0 0 auto;min-height:32px;padding:0 12px;border-radius:8px;border:1px solid rgba(255,255,255,.4);
-  background:rgba(255,255,255,.14);color:inherit;font:600 13px/1 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif}
 /* DMB-022：报障 1 的根因。宿主 ConversationRoot 在 active 阶段给 composerSeat 加了
    will-change:transform（为了 backdrop blur 采样对话流），而 will-change:transform 会让
    该元素成为 position:fixed 后代的包含块。插件把提问卡片改成 fixed inset:0 后，卡片
@@ -629,6 +618,15 @@ html[data-dmb-narrow="1"]:not([data-dmb-question]) [data-content-phase="active"]
 html[data-dmb-narrow="1"]:not([data-dmb-question]) [data-phase="active"] [class*="_scrollBody"]:has(> [class*="_composerSeat"]):not(:has([data-conversation-composer-overlay])),
 html[data-dmb-narrow="1"]:not([data-dmb-question]) [data-content-phase="active"] [class*="_scrollBody"]:has(> [class*="_composerSeat"]):not(:has([data-conversation-composer-overlay])){
   height:calc(100% - var(--dmb-seat-h,0px)) !important;flex:none !important}
+/* DMB-024：DMB-023 的回归修复。「正在思考」条由宿主 dsh-claude 皮肤按
+   bottom:calc(var(--dsh-composer-height,0px) + var(--dsh-composer-fade-h,40px) + 16px + 1px)
+   钉在对话流里（实测 203px）；它的背景是不透明的 --dsh-claude-canvas。DMB-023 把
+   composer 座位摘出滚动容器、滚动容器压短 --dmb-seat-h 后，宿主这个偏移仍然按老
+   容器算，sticky 条被推上去 56px，正好压住推理卡片最后一行（实测重叠 32px）。
+   现在滚动容器的底边本身就是 composer 顶边，不需要再让这个条额外上浮：归零即可。
+   只命中 narrow + 装着 running-content 的容器，避开 CSS-module hash（V4vHZW_）。 */
+html[data-dmb-narrow="1"] :has(> [data-dsh-claude-part="running-content"]){
+  bottom:0 !important}
 /* 窄屏侧栏：宿主是桌面双栏布局，侧栏展开时占 ~280px，360dp 下主内容只剩几十像素。
    收起态（默认态）是 56px 细条，留在宿主 grid 流里即可，不能 fixed 也不能带
    全屏 scrim（否则右侧主会话窗口永远蒙灰）；只有展开态才改成浮层 + 全屏遮罩。
@@ -3617,7 +3615,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
      * 所有 API 调用都被 Cloudflare 边缘回 530（gateway/internal，回源不可达），表现为
      * 「消息发不出去」。这里做两件事：
      *   1. 对 /api/ 的 502/503/504/529/530 做有限重试（body 可重放的请求才重试）；
-     *   2. 连续失败后给一条明确提示，告诉用户刷新/重新打开新地址，而不是静默失败。
+     *   2. 重试耗尽后保持静默：按用户要求移除隧道断开提示条，不再弹任何 banner。
      */
     function installTransportResilience() {
       if (typeof window === 'undefined' || typeof window.fetch !== 'function') return
@@ -3626,37 +3624,6 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       window.__dmbTransportPatched = true
       const RETRY_STATUS = [502, 503, 504, 529, 530]
       const MAX_RETRY = 2
-      let bannerShownAt = 0
-
-      const showBanner = () => {
-        const now = Date.now()
-        if (now - bannerShownAt < 20000) return
-        bannerShownAt = now
-        try {
-          let banner = document.getElementById('dmb-transport-banner')
-          if (banner === null) {
-            banner = document.createElement('div')
-            banner.id = 'dmb-transport-banner'
-            banner.className = 'dmb-banner'
-            const text = document.createElement('span')
-            text.textContent = T.linkLost
-            const button = document.createElement('button')
-            button.type = 'button'
-            button.className = 'dmb-banner-btn'
-            button.textContent = T.reload
-            button.addEventListener('click', () => window.location.reload())
-            banner.appendChild(text)
-            banner.appendChild(button)
-            document.body.appendChild(banner)
-          }
-          banner.style.display = 'flex'
-          setTimeout(() => {
-            if (banner !== null) banner.style.display = 'none'
-          }, 12000)
-        } catch {
-          /* ignore */
-        }
-      }
 
       const replayable = (init) => {
         if (init === undefined || init === null) return true
@@ -3675,15 +3642,9 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
           try {
             const response = await original(input, init)
             if (RETRY_STATUS.indexOf(response.status) === -1) return response
-            if (attempt >= MAX_RETRY) {
-              showBanner()
-              return response
-            }
+            if (attempt >= MAX_RETRY) return response
           } catch (error) {
-            if (attempt >= MAX_RETRY) {
-              showBanner()
-              throw error
-            }
+            if (attempt >= MAX_RETRY) throw error
           }
           attempt += 1
           await new Promise((resolve) => setTimeout(resolve, 350 * attempt))

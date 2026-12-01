@@ -25,20 +25,29 @@ class CapabilityContractTest {
     fun `risk grading matches spec`() {
         val c = catalog()
         val high = setOf("tap", "input_text", "swipe", "make_call", "send_sms", "set_brightness", "set_volume")
-        val low = setOf("get_ui_tree", "get_state", "wait_ui", "screenshot", "back", "home", "recents", "launch_app")
+        val low = setOf("get_ui_tree", "get_state", "wait_ui", "screenshot", "observe", "back", "home", "recents", "launch_app")
         high.forEach { assertEquals(RiskLevel.HIGH, c.get(it)?.riskLevel, "$it must be HIGH") }
         low.forEach { assertEquals(RiskLevel.LOW, c.get(it)?.riskLevel, "$it must be LOW") }
     }
 
     @Test
-    fun `catalog registers all 15 action ids`() {
+    fun `catalog registers all 16 action ids`() {
         val c = catalog()
         val expected = setOf(
             "tap", "input_text", "swipe", "launch_app", "back", "home", "recents",
-            "wait_ui", "get_ui_tree", "screenshot", "get_state",
+            "wait_ui", "get_ui_tree", "screenshot", "observe", "get_state",
             "set_brightness", "set_volume", "make_call", "send_sms"
         )
         assertEquals(expected, c.ids().toSet())
+        assertTrue(CapabilityMapping.isKnown("observe"))
+        assertEquals("observe", CapabilityMapping.toCapabilityId("observe"))
+    }
+
+    @Test
+    fun `observe is service dependent and LOW`() {
+        val c = catalog()
+        assertEquals(RiskLevel.LOW, c.get("observe")?.riskLevel)
+        assertFalse(c.get("observe")!!.probe(ctxNoService).available)
     }
 
     @Test

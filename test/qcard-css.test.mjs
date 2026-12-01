@@ -34,4 +34,8 @@ assert.match(client, /button\[aria-label\*="选择模型"\] \[class\*="_triggerE
 assert.match(client, /button\[aria-label\*="选择模型"\] > \[class\*="_triggerIcon"\]/)
 assert.match(client, /button\[aria-label\*="选择模型"\] \[class\*="_chevron"\]/)
 assert.match(client, /\[class\*="_chevron"\]\{display:none !important\}/)
+// DMB-024：DMB-023 把 composer 座位钉到底部后，宿主「正在思考」sticky 条仍按老
+// 滚动容器算 bottom（实测 147px），白底压住推理卡片末行。归零 bottom 消除遮挡。
+assert.match(client, /DMB-024/)
+assert.match(client, /html\[data-dmb-narrow="1"\] :has\(> \[data-dsh-claude-part="running-content"\]\)\{\s*bottom:0 !important\}/)
 console.log('narrow UI overrides: PASS')

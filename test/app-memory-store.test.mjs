@@ -23,13 +23,18 @@ const makeFs = () => {
 }
 
 const recipe = (over = {}) => ({
-  id: 'r1', app: 'com.example.market', page: 'search', fingerprint: 'fp-1', intent: '搜索 App',
+  id: 'r1', version: 2, package: 'com.example.market', intent: '搜索 App',
+  pageSignature: { fingerprint: 'fp-1', resourceIds: ['search_input', 'btn_search'], ocrKeywords: ['搜索'] },
+  elements: [{ role: 'text', selectors: [{ by: 'text', value: '搜索', matchIndex: 0 }] }],
   status: 'verified', source: 'demonstration',
-  steps: [{ cap: 'launch_app', args: { package: 'com.example.market' } }, { cap: 'tap', args: { selector: { by: 'text', value: '搜索' } } }],
+  steps: [
+    { cap: 'launch_app', args: { package: 'com.example.market' } },
+    { cap: 'tap', args: { selector: { by: 'text', value: '搜索' } } },
+  ],
   ...over,
 })
 
-test('M1: save + listVerified only verified', async () => {
+test('M1: save + listVerified only verified v2', async () => {
   const fs = makeFs()
   const store = createAppMemoryStore({ dir: '/fake', fs })
   await store.save(recipe())
@@ -49,15 +54,16 @@ test('M2: sensitive fields rejected (no credentials stored)', async () => {
 
 test('M3: C2 page not stored (caller passes page fingerprint only; sensitive flags rejected)', async () => {
   assert.equal(containsSensitive({ pageText: '支付密码' }), true)
-  assert.equal(containsSensitive({ fingerprint: 'fp-1' }), false)
-  const r = normalizeRecipe(recipe({ page: '支付' }))
-  assert.ok(r) // 单纯页面名不含凭证不在此模块拦截；C2 由 perception/blocklist 在写入前拦截
+  assert.equal(containsSensitive({ pageSignature: { fingerprint: 'fp-1' } }), false)
+  const r = normalizeRecipe(recipe())
+  assert.ok(r)
+  assert.equal(r.status, 'verified')
 })
 
 test('M4: setStatus + remove + export', async () => {
   const fs = makeFs()
   const store = createAppMemoryStore({ dir: '/fake', fs })
-  await store.save(recipe({ status: 'uncertain' }))
+  await store.save(recipe({ status: 'candidate' }))
   assert.equal(await store.setStatus('r1', 'verified'), true)
   assert.equal((await store.listVerified()).length, 1)
   assert.equal(await store.setStatus('r1', 'bogus'), false)
@@ -77,4 +83,37 @@ test('M5: atomic write via tmp+rename, no partial file', async () => {
 
 test('M6: empty steps rejected', () => {
   assert.equal(normalizeRecipe(recipe({ steps: [] })), null)
+})
+
+test('M7: v1 / missing version rejected (direct v2 switch)', () => {
+  assert.equal(normalizeRecipe(recipe({ version: 1 })), null)
+  assert.equal(normalizeRecipe(recipe({ version: undefined })), null)
+  assert.equal(normalizeRecipe(recipe({ version: '2' })), null)
+})
+
+test('M8: app→package and fingerprint→pageSignature aliases normalize to v2 output', () => {
+  const r = normalizeRecipe(recipe({
+    package: undefined,
+    app: 'com.alias.market',
+    pageSignature: undefined,
+    fingerprint: 'fp-alias',
+  }))
+  assert.ok(r)
+  assert.equal(r.version, 2)
+  assert.equal(r.package, 'com.alias.market')
+  assert.equal(r.pageSignature.fingerprint, 'fp-alias')
+  assert.equal(Object.prototype.hasOwnProperty.call(r, 'app'), false)
+  assert.equal(Object.prototype.hasOwnProperty.call(r, 'fingerprint'), false)
+  assert.equal(Object.prototype.hasOwnProperty.call(r, 'targetBinding'), false)
+})
+
+test('M9: listVerified ignores on-disk v1 recipes', async () => {
+  const fs = makeFs()
+  const store = createAppMemoryStore({ dir: '/fake', fs })
+  fs.files.set(path.join('/fake', 'recipes.json'), JSON.stringify([
+    { ...recipe(), id: 'old', version: 1, status: 'verified' },
+    recipe(),
+  ]))
+  assert.deepEqual((await store.listVerified()).map((r) => r.id), ['r1'])
+  assert.equal((await store.listAll()).length, 2)
 })

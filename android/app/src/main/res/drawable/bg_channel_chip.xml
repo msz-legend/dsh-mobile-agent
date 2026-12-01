@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 顶栏「当前通道」胶囊（原型 .channel-chip）：浅底 + 细边，muted 文字 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/light_gray" />
+    <stroke android:width="1dp" android:color="@color/divider" />
+    <corners android:radius="99dp" />
+</shape>

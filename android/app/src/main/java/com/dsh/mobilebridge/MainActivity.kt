@@ -17,6 +17,8 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import android.view.View
+import android.view.animation.Animation
+import android.view.animation.RotateAnimation
 import android.view.accessibility.AccessibilityManager
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
@@ -30,6 +32,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.CheckBox
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -46,6 +49,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.dsh.mobilebridge.control.WebSocketManager
 import com.dsh.mobilebridge.control.ChannelStore
 import com.dsh.mobilebridge.control.Channel
+import com.dsh.mobilebridge.control.ChannelLabel
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.zxing.integration.android.IntentIntegrator
@@ -65,6 +69,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var consentOverlay: View
     private lateinit var statusIndicator: View
     private lateinit var statusText: TextView
+    private lateinit var channelChip: TextView
+    private lateinit var topBarRefresh: ImageButton
     private lateinit var accessibilityBanner: View
     private lateinit var accessibilityBannerSummary: TextView
     private lateinit var accessibilityBannerDetails: LinearLayout
@@ -105,6 +111,11 @@ class MainActivity : AppCompatActivity() {
     private var lastConnectionStatus: WebSocketManager.ConnectionStatus =
         WebSocketManager.ConnectionStatus.DISCONNECTED
 
+    // DMB-025：顶栏通道胶囊（独立信息）与软恢复按钮状态。
+    private var topBarRefreshRunning = false
+    private var topBarRefreshAnimation: Animation? = null
+    private val topBarRefreshRunnable = Runnable { finishTopBarRefresh() }
+
     // 扫码解析出的连接参数（仅内存，不持久化密码/连接码）
     private var scannedBase: String? = null
     private var scannedCode: String? = null
@@ -136,7 +147,6 @@ class MainActivity : AppCompatActivity() {
         private const val REQ_CAMERA = 2001
         private const val REQ_POST_NOTIFICATIONS = 2002
         private const val REQ_FILE_CHOOSER = 2003
-        private const val ISSUES_URL = "https://github.com/msz-legend/dsh-mobile-agent/issues/new"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -184,6 +194,9 @@ class MainActivity : AppCompatActivity() {
         consentOverlay = findViewById(R.id.consentOverlay)
         statusIndicator = findViewById(R.id.statusIndicator)
         statusText = findViewById(R.id.statusText)
+        channelChip = findViewById(R.id.channelChip)
+        topBarRefresh = findViewById(R.id.topBarRefresh)
+        topBarRefresh.setOnClickListener { runTopBarRefresh() }
         accessibilityBanner = findViewById(R.id.accessibilityBanner)
         accessibilityBannerSummary = findViewById(R.id.accessibilityBannerSummary)
         accessibilityBannerDetails = findViewById(R.id.accessibilityBannerDetails)
@@ -206,8 +219,7 @@ class MainActivity : AppCompatActivity() {
         val accessibilityBannerHeader = findViewById<View>(R.id.accessibilityBannerHeader)
         val accessibilityBannerClose = findViewById<MaterialButton>(R.id.accessibilityBannerClose)
 
-        // 顶栏「⋮」：设备画像 / 应用自动学习 / 提交 issue
-        findViewById<MaterialButton>(R.id.topBarMoreButton).setOnClickListener { showTopBarMenu() }
+        // 顶栏「⋮」扩展菜单已移除（用户要求）：不再展示入口，也不注册点击。
 
         consentCheckbox.setOnCheckedChangeListener { _, isChecked ->
             consentContinueButton.isEnabled = isChecked
@@ -237,70 +249,6 @@ class MainActivity : AppCompatActivity() {
         // WebView 加载失败后的显式重试：重新同步 cookie 再 loadUrl，而不是盲目 reload。
         findViewById<MaterialButton>(R.id.webLoadRetry).setOnClickListener { loadWebUi(force = true) }
         StartupInstrument.logMilestone("initViews done")
-    }
-
-    /**
-     * 顶栏「⋮」菜单：设备画像 / 应用自动学习 / 提交 issue。
-     *
-     * 「应用自动学习」在 Web 端设置抽屉里，APP 无法用 URL 深链直达（loadUrl 不带参数），
-     * 因此注入一小段 JS：打开设置 → 选中 Mobile Agent 分区 → 展开「应用自动学习」折叠组。
-     * 任一步找不到就静默停在设置首页，不弹错误（用户自己再点两下即可）。
-     */
-    private fun showTopBarMenu() {
-        val items = arrayOf(
-            getString(R.string.topbar_menu_profile),
-            getString(R.string.topbar_menu_app_learning),
-            getString(R.string.topbar_menu_issue),
-        )
-        MaterialAlertDialogBuilder(this)
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> startActivity(Intent(this, ProfileActivity::class.java))
-                    1 -> openAppLearningSection()
-                    2 -> {
-                        if (!openExternalUrl(ISSUES_URL)) {
-                            Toast.makeText(this, ISSUES_URL, Toast.LENGTH_LONG).show()
-                        }
-                    }
-                }
-            }
-            .show()
-    }
-
-    /** 注入 JS 打开「设置 → Mobile Agent → 应用自动学习」。 */
-    private fun openAppLearningSection() {
-        if (!::webView.isInitialized) return
-        val js = """
-            (function(){
-              try {
-                function find(list, fn){ for (var i=0;i<list.length;i++){ if (fn(list[i])) return list[i] } return null }
-                function all(sel){ return Array.prototype.slice.call(document.querySelectorAll(sel)) }
-                var opened = document.querySelector('[data-shortcut-modal="settings"]');
-                if (!opened) {
-                  var label = /设置|Settings|偏好|Preferences/i;
-                  var trigger = find(all('button[aria-haspopup="dialog"]'), function(b){
-                    return label.test(b.getAttribute('aria-label') || '');
-                  }) || find(all('button[aria-haspopup="dialog"]'), function(b){
-                    return (b.textContent || '').indexOf('Mobile Agent') >= 0;
-                  });
-                  if (trigger) trigger.click();
-                }
-                setTimeout(function(){
-                  var cells = all('[class*="_navCell"]');
-                  var target = find(cells, function(c){ return (c.textContent || '').indexOf('Mobile Agent') >= 0 });
-                  if (target) target.click();
-                  setTimeout(function(){
-                    var learn = find(all('summary'), function(s){
-                      var t = s.textContent || '';
-                      return t.indexOf('应用自动学习') >= 0 || t.indexOf('App learning') >= 0;
-                    });
-                    if (learn && learn.parentElement && !learn.parentElement.open) learn.click();
-                  }, 300);
-                }, 300);
-              } catch (e) {}
-            })();
-        """.trimIndent()
-        webView.evaluateJavascript(js, null)
     }
 
     /**
@@ -667,6 +615,7 @@ class MainActivity : AppCompatActivity() {
         statusText.text = getString(R.string.status_unbound)
         (statusIndicator.background as? android.graphics.drawable.GradientDrawable)
             ?.setColor(ContextCompat.getColor(this, R.color.error))
+        renderChannelChip()
         Toast.makeText(this, "本机已解绑，控制连接已停止", Toast.LENGTH_SHORT).show()
     }
 
@@ -857,6 +806,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             renderTopBarStatus(lastConnectionStatus)
         }
+        renderChannelChip()
 
         if (setupRows.size != 4) return
         bindRow(
@@ -1140,8 +1090,15 @@ class MainActivity : AppCompatActivity() {
         super.onActivityResult(requestCode, resultCode, data)
     }
 
-    /** 处理 dshmobile://pair/?base=...&code=... 深链（冷启动 onNewIntent 与扫码共用）。 */
+    /** 处理通知点击与 dshmobile://pair/?base=...&code=... 深链（冷启动 onNewIntent 与扫码共用）。 */
     private fun handleIncomingIntent(intent: Intent) {
+        // PC 事件通知 / show_notification 都带 sessionId：点通知直接跳到对应会话。
+        val jumpSessionId = intent.getStringExtra(PhoneNotify.EXTRA_SESSION_ID)?.trim().orEmpty()
+        if (jumpSessionId.isNotEmpty()) {
+            intent.removeExtra(PhoneNotify.EXTRA_SESSION_ID)
+            jumpToSession(jumpSessionId)
+            return
+        }
         val data = intent.data ?: return
         if (!applyPairingLink(data.toString())) {
             // 非配对深链忽略（不打扰用户）
@@ -1311,6 +1268,7 @@ class MainActivity : AppCompatActivity() {
         }
         authStore.publicBase = base
         authStore.lastFailoverBase = null
+        renderChannelChip()
         Toast.makeText(this, getString(R.string.channel_switch_ok, label.ifEmpty { base }), Toast.LENGTH_SHORT).show()
         connectNow()
         // 换通道后 Web UI 的 origin/cookie 也换了：必须强制重载，不能被「同 base 只 load 一次」拦掉。
@@ -1326,6 +1284,7 @@ class MainActivity : AppCompatActivity() {
         val base = ChannelStore.normalize(next.base) ?: return false
         authStore.publicBase = base
         authStore.lastFailoverBase = ChannelStore.normalize(next.base)
+        renderChannelChip()
         Log.i("MainActivity", "auto-failover -> ${next.label} ($base)")
         connectNow()
         return true
@@ -1349,7 +1308,11 @@ class MainActivity : AppCompatActivity() {
                     val body = resp.body?.string().orEmpty()
                     val arr = org.json.JSONObject(body).optJSONArray("channels") ?: return@use
                     val parsed = ChannelStore.parse(arr.toString())
-                    if (parsed.isNotEmpty()) authStore.channelsJson = ChannelStore.serialize(parsed)
+                    if (parsed.isNotEmpty()) {
+                        authStore.channelsJson = ChannelStore.serialize(parsed)
+                    }
+                    // 拉取成功后顶栏必须同步：切换/容灾可能已经改了 publicBase。
+                    runOnUiThread { renderChannelChip() }
                 }
             } catch (_: Exception) {
                 // best-effort：拉取失败不影响控制通道。
@@ -1387,6 +1350,7 @@ class MainActivity : AppCompatActivity() {
               body = frame.body,
               notificationId = frame.notificationId,
               ongoing = frame.ongoing,
+              sessionId = frame.sessionId,
             )
           } catch (e: Exception) {
             android.util.Log.w("MainActivity", "phone notify show failed: ${e.message}")
@@ -1517,6 +1481,70 @@ class MainActivity : AppCompatActivity() {
             ?.setColor(ContextCompat.getColor(this, color))
     }
 
+    /** DMB-025：顶栏「当前通道」胶囊。未绑定整体隐藏；其余状态显示可可靠判断的短标签。 */
+    private fun renderChannelChip() {
+        if (!::channelChip.isInitialized) return
+        if (localUnbound || !hasPairing()) {
+            channelChip.visibility = View.GONE
+            topBarRefresh.isEnabled = false
+            return
+        }
+        channelChip.visibility = View.VISIBLE
+        channelChip.text = ChannelLabel.forCurrent(
+            ChannelStore.parse(authStore.channelsJson),
+            authStore.publicBase,
+        )
+        topBarRefresh.isEnabled = !topBarRefreshRunning
+    }
+
+    /**
+     * DMB-025：顶栏刷新按钮 = 软恢复，不杀进程、不清缓存、不重新配对、不弹 banner。
+     * 顺序对应原型四步：校验通道 → 强制重连 WS → 重载 WebView → 重拉会话列表。
+     * 整个过程按钮置灰 + 图标旋转，避免用户连点叠加连接/WebView 任务。
+     */
+    private fun runTopBarRefresh() {
+        if (topBarRefreshRunning || localUnbound || !hasPairing()) return
+        topBarRefreshRunning = true
+        topBarRefresh.isEnabled = false
+        statusText.text = getString(R.string.topbar_refresh_running)
+        topBarRefreshAnimation = RotateAnimation(
+            0f, 360f,
+            Animation.RELATIVE_TO_SELF, 0.5f,
+            Animation.RELATIVE_TO_SELF, 0.5f,
+        ).apply {
+            duration = 900
+            repeatCount = Animation.INFINITE
+        }
+        topBarRefresh.startAnimation(topBarRefreshAnimation)
+
+        // 01 校验当前通道（异步拉取成功后 renderChannelChip 会再次更新胶囊）
+        refreshChannels()
+        // 02 强制重连 WebSocket（保留前台服务与配对状态）
+        wsManager?.forceReconnect("user-refresh")
+        // 03 重载 WebView 页面（force 绕过同 base 节流，页面卡死时真正 loadUrl）
+        loadWebUi(force = true)
+        // 04 重拉会话列表
+        refreshNativeSessions(force = true)
+
+        topBarRefresh.removeCallbacks(topBarRefreshRunnable)
+        topBarRefresh.postDelayed(topBarRefreshRunnable, 1800L)
+    }
+
+    private fun finishTopBarRefresh() {
+        topBarRefresh.removeCallbacks(topBarRefreshRunnable)
+        topBarRefreshAnimation?.let {
+            it.cancel()
+            topBarRefresh.clearAnimation()
+        }
+        topBarRefreshAnimation = null
+        topBarRefreshRunning = false
+        renderChannelChip()
+        if (!localUnbound && hasPairing()) {
+            renderTopBarStatus(lastConnectionStatus)
+            Toast.makeText(this, R.string.topbar_refresh_done, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun updateStatus(status: WebSocketManager.ConnectionStatus) {
         scope.launch(Dispatchers.Main) {
             // 解绑后残留的 WebSocket 状态回调也不能把「未绑定」改回连接/重连态。
@@ -1524,6 +1552,7 @@ class MainActivity : AppCompatActivity() {
                 statusText.text = getString(R.string.status_unbound)
                 (statusIndicator.background as? android.graphics.drawable.GradientDrawable)
                     ?.setColor(ContextCompat.getColor(this@MainActivity, R.color.error))
+                renderChannelChip()
                 return@launch
             }
             renderTopBarStatus(status)

@@ -27,6 +27,24 @@ class ScreenshotCapability : ServiceCapability("screenshot", RiskLevel.LOW) {
         svc.takeScreenshot(jint(p, "maxWidth", 1080), jstr(p, "format", "JPEG"), "").toCapResult()
 }
 
+/** LOW — composite read: UI tree + screenshot binary frame in one call. */
+class ObserveCapability : ServiceCapability("observe", RiskLevel.LOW) {
+    override suspend fun doExecute(p: JSONObject, svc: com.dsh.mobilebridge.AccessibilityServiceImpl): CapResult {
+        val tree = svc.getUiTree(jint(p, "maxDepth", 20), jbool(p, "compact", true))
+        if (tree is ActionResult.Fail) return tree.toCapResult()
+        val shot = svc.takeScreenshot(
+            jint(p, "maxWidth", 1080),
+            jstr(p, "format", "JPEG"),
+            jstr(p, "instructionId", "")
+        )
+        if (shot is ActionResult.Fail) return shot.toCapResult()
+        val data = LinkedHashMap<String, Any?>()
+        data.putAll((tree as ActionResult.Ok).data)
+        data.putAll((shot as ActionResult.Ok).data)
+        return CapResult.Ok(data)
+    }
+}
+
 /** LOW — read-only state; works without service (reports accessibilityOn=false). */
 class GetStateCapability : Capability {
     override val id = "get_state"

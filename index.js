@@ -40,6 +40,9 @@ import { createPlanRunner } from './lib/plan-runner.js'
 import { PHONE_RISK_BY_CAP } from './lib/phone-plan-schema.js'
 import { createVisionService } from './lib/vision-service.js'
 import { createDshVisionBridge } from './lib/dsh-vision-bridge.js'
+import { createScreenshotStore } from './lib/screenshot-store.js'
+import { createOcrService } from './lib/ocr-service.js'
+import { createSomService } from './lib/som-service.js'
 import { checkPageAllowed } from './lib/blocklist-guard.js'
 import {
   PHONE_CONTROL_SCHEMA,
@@ -264,6 +267,196 @@ function lossless(value) {
   return cleaned === undefined ? null : cleaned
 }
 
+function shortError(error) {
+  return {
+    code: typeof error?.code === 'string' && error.code ? error.code : 'observation-error',
+    message: String(error?.message ?? error ?? 'unknown error').slice(0, 600),
+  }
+}
+
+function collectObservationPageText(value, depth = 0) {
+  if (value === null || value === undefined || depth > 6) return []
+  if (typeof value === 'string') return [value]
+  if (Array.isArray(value)) {
+    return value.flatMap((item) => collectObservationPageText(item, depth + 1))
+  }
+  if (typeof value !== 'object') return []
+  const parts = []
+  for (const key of ['text', 'title', 'label', 'description', 'contentDescription', 'content_desc', 'hint']) {
+    if (typeof value[key] === 'string' && value[key].trim() !== '') parts.push(value[key])
+  }
+  for (const key of ['children', 'nodes', 'items', 'views', 'windows']) {
+    if (value[key] !== undefined) parts.push(...collectObservationPageText(value[key], depth + 1))
+  }
+  return parts
+}
+
+function observationC2Check({ data, instruction }) {
+  const payload = instruction?.payload ?? {}
+  const packageName =
+    data?.packageName ?? data?.package ??
+    data?.tree?.packageName ?? data?.tree?.package ??
+    payload.packageName ?? payload.package ?? ''
+  const pageText = collectObservationPageText(data?.tree).join('\n')
+  const check = checkPageAllowed({ packageName, pageText })
+  return { ...check, packageName, pageTextLength: pageText.length }
+}
+
+function summarizeObservationData(data) {
+  const summary = {
+    status: data?.status,
+    action: data?.action,
+    instructionId: data?.instructionId,
+    deviceId: data?.deviceId,
+    imageRef: data?.imageRef,
+    imagePath: data?.imagePath,
+    imageBytes: data?.imageBytes,
+    mimeType: data?.mimeType,
+    width: data?.width,
+    height: data?.height,
+    attachment: Boolean(data?.attachment),
+    imageError: data?.imageError,
+    c2Blocked: Boolean(data?.c2Blocked),
+    c2: data?.c2 ? { allowed: data.c2.allowed, reason: data.c2.reason } : undefined,
+    ocr: data?.ocr ? {
+      status: data.ocr.status,
+      language: data.ocr.language,
+      requestedLanguage: data.ocr.requestedLanguage,
+      usedFallback: data.ocr.usedFallback,
+      textLength: typeof data.ocr.text === 'string' ? data.ocr.text.length : 0,
+      boxCount: Array.isArray(data.ocr.boxes) ? data.ocr.boxes.length : 0,
+      code: data.ocr.code,
+      message: data.ocr.message,
+    } : undefined,
+    som: data?.som ? {
+      status: data.som.status,
+      imageRef: data.som.imageRef,
+      imagePath: data.som.imagePath,
+      markCount: Array.isArray(data.som.marks) ? data.som.marks.length : 0,
+      code: data.som.code,
+      message: data.som.message,
+    } : undefined,
+    tree: data?.tree ? { truncated: data.truncated, nodeCount: data.nodeCount } : undefined,
+    truncated: data?.truncated,
+    nodeCount: data?.nodeCount,
+  }
+  return lossless(summary)
+}
+
+function observationRender(_args, value) {
+  const text = value?.status === 'c2-blocked' || value?.data?.c2Blocked
+    ? `C2 已拦截：${value?.data?.c2?.reason ?? 'c2-blocked'}；截图未写入磁盘、未附加到模型上下文，也未执行 OCR/SoM。`
+    : value?.status === 'ok'
+      ? `手机操作完成：${summarizeObservationData(value?.data)}`
+      : `手机操作未完成：${value?.error?.message ?? '未知原因'}（需人工确认的操作若被拒绝不会执行）`
+  const blocks = [{ type: 'text', text }]
+  const attachment = value?.data?.attachment
+  if (attachment && typeof attachment === 'object' && !Array.isArray(attachment)) {
+    blocks.push({ type: 'image', attachment })
+  }
+  return blocks
+}
+
+async function resolveOcrLanguage(ocrService, requestedLanguage) {
+  const explicit = String(requestedLanguage ?? '').trim()
+  if (explicit) return explicit
+  try {
+    const available = await ocrService.availableLanguages()
+    const hasChineseSimplified = Array.isArray(available)
+      && available.some((language) => String(language).toLowerCase() === 'chi_sim')
+    return hasChineseSimplified ? 'chi_sim+eng' : 'eng'
+  } catch {
+    return 'eng'
+  }
+}
+
+async function processScreenshotCapture({ action, instruction, data, screenshotStore, ocrService, somService }) {
+  if (!data || typeof data !== 'object') return
+
+  // C2 硬闸：先于 screenshot-store / DSH attachments / OCR / SoM / recipe 读取。
+  // 命中时截图 buffer 立即丢弃，且不产生任何 imageRef/attachment。
+  if (action === 'observe') {
+    const c2 = observationC2Check({ data, instruction })
+    if (!c2.allowed) {
+      delete data.screenshot
+      delete data.screenshotFollows
+      data.status = 'c2-blocked'
+      data.c2Blocked = true
+      data.c2 = { allowed: false, reason: c2.reason ?? 'c2-blocked' }
+      data.blockedReason = `c2-blocked:${c2.reason ?? 'c2-blocked'}`
+      return
+    }
+    data.c2 = { allowed: true }
+  }
+
+  if (data.screenshot === undefined || data.screenshot === null) return
+
+  const rawScreenshot = data.screenshot
+  delete data.screenshot
+  delete data.screenshotFollows
+
+  if (!screenshotStore || typeof screenshotStore.save !== 'function') {
+    data.imageError = { code: 'screenshot-store-unavailable', message: 'Screenshot store is unavailable' }
+    return
+  }
+
+  let saved
+  try {
+    const format = data.format ?? instruction?.payload?.format ?? 'png'
+    saved = await screenshotStore.save({
+      instructionId: instruction?.instructionId,
+      imageData: rawScreenshot,
+      format,
+      width: data.width,
+      height: data.height,
+      name: `${instruction?.instructionId ?? 'screenshot'}.${String(format).toLowerCase() === 'jpeg' || String(format).toLowerCase() === 'jpg' ? 'jpg' : 'png'}`,
+    })
+    Object.assign(data, saved)
+  } catch (error) {
+    data.imageError = shortError(error)
+    return
+  }
+
+  if (action !== 'observe') return
+
+  const payload = instruction?.payload ?? {}
+  const wantsOcr = payload.withOcr !== false
+  const wantsSom = payload.withSom !== false
+
+  if (!wantsOcr) {
+    data.ocr = { status: 'skipped', reason: 'disabled', text: '', boxes: [] }
+  } else if (!ocrService || typeof ocrService.recognize !== 'function') {
+    data.ocr = { status: 'error', code: 'ocr-service-unavailable', message: 'OCR service is unavailable', text: '', boxes: [] }
+  } else {
+    try {
+      data.ocr = await ocrService.recognize({
+        imagePath: saved.imagePath,
+        language: await resolveOcrLanguage(ocrService, payload.ocrLanguage),
+        fallbackLanguage: 'eng',
+      })
+    } catch (error) {
+      data.ocr = { status: 'error', code: 'ocr-service-failed', ...shortError(error), text: '', boxes: [] }
+    }
+  }
+
+  if (!wantsSom) {
+    data.som = { status: 'skipped', reason: 'disabled', marks: [] }
+  } else if (!somService || typeof somService.annotate !== 'function') {
+    data.som = { status: 'error', code: 'som-service-unavailable', message: 'SoM service is unavailable', marks: [] }
+  } else {
+    try {
+      data.som = await somService.annotate({
+        screenshot: saved,
+        ocr: data.ocr,
+        uiTree: data.tree,
+        marksLimit: payload.marksLimit,
+      })
+    } catch (error) {
+      data.som = { status: 'error', code: 'som-service-failed', ...shortError(error), marks: [] }
+    }
+  }
+}
+
 /**
  * 取宿主的 tools 服务（工具注册表）。
  *
@@ -339,7 +532,10 @@ function registerPhoneProfileTool(ctx, phoneProfile, log) {
       },
       execute: async () => {
         const view = phoneProfile.get()
-        return { available: view.available, summary: phoneProfile.describe(), profile: view.profile }
+        const profile = view.profile && typeof view.profile === 'object' && !Array.isArray(view.profile)
+          ? view.profile
+          : {}
+        return { available: view.available, summary: phoneProfile.describe(), profile }
       },
     }
     const dispose = register.call(tools, definition)
@@ -632,7 +828,7 @@ function registerPhoneControlAgentTool(ctx, phoneControlTool, log) {
 
   const PHONE_ACTIONS = [
     'tap', 'input_text', 'swipe', 'launch_app', 'back', 'home', 'recents', 'wait_ui',
-    'get_ui_tree', 'screenshot', 'get_state', 'set_brightness', 'set_volume',
+    'get_ui_tree', 'screenshot', 'observe', 'get_state', 'set_brightness', 'set_volume',
     'make_call', 'send_sms', 'show_notification', 'run_plan',
   ]
   const outputSchema = {
@@ -644,18 +840,13 @@ function registerPhoneControlAgentTool(ctx, phoneControlTool, log) {
       error: { type: 'object', additionalProperties: true },
     },
   }
-  const render = (_args, value) => [{
-    type: 'text',
-    text: value?.status === 'ok'
-      ? `手机操作完成：${JSON.stringify(value?.data ?? {})}`
-      : `手机操作未完成：${value?.error?.message ?? '未知原因'}（需人工确认的操作若被拒绝不会执行）`,
-  }]
+  const render = observationRender
 
   try {
     const controlDefinition = {
       name: 'phone_control',
       description:
-        'Control the paired Android phone: tap, type text, swipe, launch an app, system back/home/recents, read the UI tree, screenshot, read state, set brightness/volume, open dialer or SMS composer, show a notification on the phone (action=show_notification with payload.title and payload.message). EVERY call requires an on-phone human approval — the user must tap "allow once" before anything executes. Do not claim an action succeeded unless status is ok.',
+        'Control the paired Android phone: tap, type text, swipe, launch an app, system back/home/recents, read the UI tree, screenshot, observe (UI tree + screenshot + local OCR + Set-of-Marks overlay), read state, set brightness/volume, open dialer or SMS composer, show a notification on the phone (action=show_notification with payload.title and payload.message). EVERY call requires an on-phone human approval — the user must tap "allow once" before anything executes. Do not claim an action succeeded unless status is ok.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -665,7 +856,7 @@ function registerPhoneControlAgentTool(ctx, phoneControlTool, log) {
             type: 'object',
             additionalProperties: true,
             description:
-              'Operation arguments. tap/input_text use selector {by,value,matchIndex?} or x/y; swipe uses fromX/fromY/toX/toY; launch_app uses package; show_notification uses title/message (notificationId/ongoing optional); run_plan uses plan {steps:[{cap,args}],on_failure?}.',
+              'Operation arguments. tap/input_text use selector {by,value,matchIndex?} or x/y; swipe uses fromX/fromY/toX/toY; launch_app uses package; show_notification uses title/message (notificationId/ongoing optional); observe accepts withOcr/withSom/ocrLanguage/maxDepth/compact and defaults to PNG; run_plan uses plan {steps:[{cap,args}],on_failure?}.',
           },
           deviceId: { type: 'string' },
           timeoutMs: { type: 'number' },
@@ -806,6 +997,7 @@ function registerLearnTool(ctx, appMemory, phoneProfile, log) {
           action: { type: 'string', enum: ['plan', 'finalize', 'record'] },
           package: { type: 'string' },
           fingerprint: { type: 'string' },
+          pageSignature: { type: 'object', additionalProperties: true },
           pageText: { type: 'string' },
           cap: { type: 'string' },
           args: { type: 'object', additionalProperties: true },
@@ -833,6 +1025,7 @@ function registerLearnTool(ctx, appMemory, phoneProfile, log) {
             recipes,
             package: a.package,
             fingerprint: a.fingerprint,
+            pageSignature: a.pageSignature,
             pageText: a.pageText,
             action: a.cap,
             args: a.args,
@@ -850,7 +1043,13 @@ function registerLearnTool(ctx, appMemory, phoneProfile, log) {
           return lossless({ ok: true, ...result, summary: result.promote ? '配方已升级为 verified' : `未升级：${result.reason}` })
         }
         if (a?.action === 'record') {
-          const built = buildFromDemonstration({ package: a.package, pageText: a.pageText, fingerprint: a.fingerprint, events: a.events ?? [] })
+          const built = buildFromDemonstration({
+            package: a.package,
+            pageText: a.pageText,
+            fingerprint: a.fingerprint,
+            pageSignature: a.pageSignature,
+            events: a.events ?? [],
+          })
           if (!built.ok) return { ok: false, error: built.error, summary: `未记录：${built.error}` }
           const recipe = { ...built.recipe, id: `recipe_${Date.now().toString(36)}`, intent: a.intent ?? '' }
           const saved = await appMemory.save(recipe)
@@ -965,7 +1164,15 @@ function registerVisionLocateTool(ctx, log) {
  * 宿主没有公开工具注册 API；插件通过 ctx.provide 与 HTTP 路由暴露同一个对象，
  * 因此无论调用方从哪里拿到工具，审批门都在 invoke 内部生效。
  */
-export function createPhoneControlTool({ bridge, controlPlane, planRunner, riskByCap }) {
+export function createPhoneControlTool({
+  bridge,
+  controlPlane,
+  planRunner,
+  riskByCap,
+  screenshotStore,
+  ocrService,
+  somService,
+}) {
   return {
     name: PHONE_CONTROL_SCHEMA.name,
     description: PHONE_CONTROL_SCHEMA.description,
@@ -1023,11 +1230,25 @@ export function createPhoneControlTool({ bridge, controlPlane, planRunner, riskB
         timeoutMs: typeof input.timeoutMs === 'number' && input.timeoutMs > 0 ? input.timeoutMs : 15_000,
         issuedAt: Date.now(),
       }
+      if (check.action === 'observe') {
+        const requestedFormat = String(instruction.payload.format ?? '').toLowerCase()
+        instruction.payload.format = requestedFormat === 'jpeg' || requestedFormat === 'jpg' ? 'jpeg' : 'png'
+      }
       try {
         const result = await controlPlane.execute(instruction.deviceId, instruction)
+        if (result?.data && typeof result.data === 'object') {
+          await processScreenshotCapture({
+            action: check.action,
+            instruction,
+            data: result.data,
+            screenshotStore,
+            ocrService,
+            somService,
+          })
+        }
         // data/error 至少有一个是 undefined，原样返回会被宿主的无损 JSON 校验拒绝。
         return lossless({
-          status: result.status,
+          status: result?.data?.c2Blocked ? 'c2-blocked' : result.status,
           data: result.data,
           error: result.error,
         })
@@ -1125,6 +1346,25 @@ export function apply(ctx, raw) {
   }
 
   const storeDir = config.storeDir === '' ? path.join(os.homedir(), '.dsh', 'dsh-mobile-bridge') : config.storeDir
+
+  // DSH attachments service is optional. Never import DSH internals at runtime:
+  // inject is guarded so plugin load succeeds on minimal/test hosts.
+  let attachments = null
+  try {
+    if (typeof ctx.inject === 'function') {
+      ctx.inject(['attachments'], (scoped) => {
+        attachments = scoped?.attachments ?? null
+      })
+    } else if (ctx.attachments && typeof ctx.attachments.saveImages === 'function') {
+      attachments = ctx.attachments
+    }
+  } catch {
+    attachments = null
+  }
+  const screenshotStore = createScreenshotStore({ storeDir, attachments, log })
+  const ocrService = createOcrService({ log })
+  const somService = createSomService({ storeDir, log })
+
   const store = createStore(storeDir)
   // 会话级手机模式状态源：必须在 registerPhoneModePrompt / registerPhoneToolGate /
   // createApprovalBridge 之前就位，否则它们拿到的判定全是「关闭」。
@@ -1216,7 +1456,15 @@ export function apply(ctx, raw) {
   })
 
   const planRunner = createPlanRunner({ bridge, controlPlane, riskByCap: PHONE_RISK_BY_CAP, log })
-  const phoneControlTool = createPhoneControlTool({ bridge, controlPlane, planRunner, riskByCap: PHONE_RISK_BY_CAP })
+  const phoneControlTool = createPhoneControlTool({
+    bridge,
+    controlPlane,
+    planRunner,
+    riskByCap: PHONE_RISK_BY_CAP,
+    screenshotStore,
+    ocrService,
+    somService,
+  })
   if (typeof ctx.provide === 'function') ctx.provide('dshMobileBridgePhoneControl', phoneControlTool)
 
   /**

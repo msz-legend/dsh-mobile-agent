@@ -9,6 +9,8 @@
  */
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { PHONE_RISK_BY_CAP } from '../lib/phone-plan-schema.js'
+import { PHONE_CONTROL_SCHEMA, HIGH_RISK_ACTIONS } from '../lib/phone-control.js'
 
 const read = (relative) => fs.readFileSync(new URL(relative, import.meta.url), 'utf8')
 
@@ -503,6 +505,8 @@ const client = read('../client.js')
   const kt = read('../android/app/src/main/java/com/dsh/mobilebridge/control/FrameCodec.kt')
   const wm = read('../android/app/src/main/java/com/dsh/mobilebridge/control/WebSocketManager.kt')
   const notify = read('../android/app/src/main/java/com/dsh/mobilebridge/PhoneNotify.kt')
+  const helper = read('../android/app/src/main/java/com/dsh/mobilebridge/NotificationHelper.kt')
+  const executor = read('../android/app/src/main/java/com/dsh/mobilebridge/InstructionExecutor.kt')
   const ma = read('../android/app/src/main/java/com/dsh/mobilebridge/MainActivity.kt')
   // PC：事件订阅 + 控制通道下发
   assert.match(index, /createPhoneNotifier\(/)
@@ -525,7 +529,17 @@ const client = read('../client.js')
   assert.match(notify, /CHANNEL_ID = "dmb_alert"/)
   assert.match(notify, /KIND_APPROVAL/)
   assert.match(notify, /KIND_CLARIFY/)
-  pass('C27 host events (turn end / clarify / approval) push phone notifications end-to-end')
+  // 点通知跳会话：两条通知路径都要把 sessionId 写进 PendingIntent，MainActivity 读取后复用 jumpToSession()。
+  assert.match(notify, /EXTRA_SESSION_ID =/)
+  assert.match(notify, /PendingIntent\.getActivity\(/)
+  assert.match(notify, /putExtra\(EXTRA_SESSION_ID, it\)/)
+  assert.match(notify, /NotificationHelper\.show\(context, parsed\.spec, open\)/)
+  assert.match(helper, /setContentIntent\(contentIntent\)/)
+  assert.match(executor, /executeShowNotification\(frame\.payload, frame\.sessionId\)/)
+  assert.match(executor, /PhoneNotify\.contentIntent\(ctx, spec\.id, sessionId\)/)
+  assert.match(ma, /getStringExtra\(PhoneNotify\.EXTRA_SESSION_ID\)/)
+  assert.match(ma, /jumpToSession\(jumpSessionId\)/)
+  pass('C27 host events (turn end / clarify / approval) push phone notifications end-to-end, and taps jump to the matching session')
 }
 
 // C28：手机首屏欢迎卡 —— 文案换成 DSH Mobile Agent 自己的说法，并压掉桌面插件的
@@ -624,7 +638,99 @@ const client = read('../client.js')
   assert.match(routes, /const appOnline = activeOnline\.filter\(\(entry\) => entry\.kind === 'app'\)\.length/)
   assert.match(routes, /devices: \{ total: active\.length, online: activeOnline\.length, app: appOnline, web: webOnline \}/)
   pass('C30 overview shows six unambiguous device/request metrics')
-// C30：设置页概览六项指标改为明确语义，移除有歧义的「手机端已加载」。
+}
+
+// C31：低风险 observe 组合动作 + 截图 imageRef/DSH 附件链路。
+// 截图原始 Buffer 必须在工具出口前删除，只保留可序列化的 imageRef 字段与 DSH image block。
+{
+  const index = read('../index.js')
+  const schema = PHONE_CONTROL_SCHEMA.inputSchema
+  assert.equal(Object.keys(PHONE_RISK_BY_CAP).length, 16)
+  assert.equal(PHONE_RISK_BY_CAP.observe, 'LOW')
+  assert.ok(schema.properties.action.enum.includes('observe'))
+  const payload = schema.properties.payload.properties
+  assert.ok(payload.withOcr && payload.withSom && payload.ocrLanguage)
+  assert.match(read('../lib/phone-plan-schema.js'), /16 个 id/)
+  assert.match(index, /createScreenshotStore/)
+  assert.match(index, /createOcrService/)
+  assert.match(index, /createSomService/)
+  assert.match(index, /ctx\.inject\(\['attachments'\]/)
+  assert.match(index, /saveImages/)
+  assert.match(index, /delete data\.screenshot/)
+  assert.match(read('../lib/screenshot-store.js'), /imageRef: `screenshot:\/\/\$\{/)
+  assert.match(index, /\{ type: 'image', attachment \}/)
+  assert.match(index, /'screenshot', 'observe'/)
+  assert.match(index, /pageSignature: a\.pageSignature/)
+  pass('C31 observe + imageRef/attachment screenshot path is wired end-to-end')
+}
+
+// C32：observe 必须先过现有 C2 checkPageAllowed，命中时截图 buffer/附件/OCR/SoM 一律不发生。
+{
+  const index = read('../index.js')
+  const c2CommentAt = index.indexOf('C2 硬闸：先于 screenshot-store')
+  const screenshotSaveAt = index.indexOf('await screenshotStore.save(')
+  assert.match(index, /function observationC2Check/)
+  assert.match(index, /checkPageAllowed\(\{ packageName, pageText \}\)/)
+  assert.match(index, /collectObservationPageText\(data\?\.tree\)/)
+  assert.ok(c2CommentAt >= 0)
+  assert.ok(screenshotSaveAt > c2CommentAt)
+  assert.match(index, /data\.status = 'c2-blocked'/)
+  assert.match(index, /status: result\?\.data\?\.c2Blocked \? 'c2-blocked' : result\.status/)
+  assert.match(index, /C2 已拦截/)
+  assert.equal(HIGH_RISK_ACTIONS.has('observe'), false)
+  assert.match(read('../test/phone-observation.test.mjs'), /observe blocks C2 package or visible page text before any image persistence/)
+  pass('C32 observe enforces C2 before screenshot persistence, attachments, OCR and SoM; C3 unchanged')
+}
+
+// C33：两个实测降级补齐：画像未上报时 phone_profile 输出必须是对象；compact UI 树也要给 C2 顶层包名。
+{
+  const index = read('../index.js')
+  const service = read('../android/app/src/main/java/com/dsh/mobilebridge/AccessibilityServiceImpl.kt')
+  assert.match(index, /const profile = view\.profile && typeof view\.profile === 'object' && !Array\.isArray\(view\.profile\)/)
+  assert.match(index, /: \{\}/)
+  assert.match(index, /return \{ available: view\.available, summary: phoneProfile\.describe\(\), profile \}/)
+  assert.match(service, /val packageName = roots\.firstOrNull\(\)\?\.packageName\?\.toString\(\)\.orEmpty\(\)/)
+  assert.match(service, /"packageName" to packageName/)
+  pass('C33 phone_profile object fallback + compact UI tree exposes packageName for C2')
+}
+
+// C34：顶栏 ⋮ 扩展菜单 + 隧道断开 banner 彻底移除（用户要求不再展示、不再弹出）；
+// 仅保留对 /api/ 的有限重试，失败静默。
+{
+  const kt = read('../android/app/src/main/java/com/dsh/mobilebridge/MainActivity.kt')
+  const xml = read('../android/app/src/main/res/layout/activity_main.xml')
+  const strings = read('../android/app/src/main/res/values/strings.xml')
+  assert.doesNotMatch(kt, /topBarMoreButton|showTopBarMenu|openAppLearningSection|ISSUES_URL/)
+  assert.doesNotMatch(xml, /topBarMoreButton/)
+  assert.doesNotMatch(strings, /name="topbar_more"|name="topbar_menu_profile"|name="topbar_menu_app_learning"|name="topbar_menu_issue"/)
+  assert.doesNotMatch(client, /dmb-banner|dmb-transport-banner|showBanner|T\.linkLost|linkLost: ZH/)
+  assert.match(client, /重试耗尽后保持静默：按用户要求移除隧道断开提示条，不再弹任何 banner/)
+  assert.match(client, /if \(attempt >= MAX_RETRY\) return response/)
+  assert.match(client, /if \(attempt >= MAX_RETRY\) throw error/)
+  pass('C34 top-bar ⋮ menu and tunnel-disconnect banner removed; fetch retry stays silent')
+}
+
+// C35：顶栏「当前通道」胶囊 + 软恢复刷新（按交互原型实现；不杀进程/不重新配对/不上 banner）。
+{
+  const kt = read('../android/app/src/main/java/com/dsh/mobilebridge/MainActivity.kt')
+  const xml = read('../android/app/src/main/res/layout/activity_main.xml')
+  const strings = read('../android/app/src/main/res/values/strings.xml')
+  const channelLabel = read('../android/app/src/main/java/com/dsh/mobilebridge/control/ChannelLabel.kt')
+  assert.match(xml, /@\+id\/channelChip/)
+  assert.match(xml, /@\+id\/topBarRefresh/)
+  assert.match(strings, /name="topbar_refresh_desc"/)
+  assert.match(strings, /name="topbar_refresh_done"/)
+  assert.match(channelLabel, /"primary" -> "主通道"/)
+  assert.match(channelLabel, /"tailscale" -> "Tailscale"/)
+  assert.match(channelLabel, /"lan" -> "局域网"/)
+  assert.match(kt, /private fun renderChannelChip\(\)/)
+  assert.match(kt, /private fun runTopBarRefresh\(\)/)
+  assert.match(kt, /refreshChannels\(\)/)
+  assert.match(kt, /wsManager\?\.forceReconnect\("user-refresh"\)/)
+  assert.match(kt, /loadWebUi\(force = true\)/)
+  assert.match(kt, /refreshNativeSessions\(force = true\)/)
+  assert.doesNotMatch(kt, /killProcess|Runtime\.getRuntime\(\)\.exit|recreate\(\)/)
+  pass('C35 top-bar channel chip + soft-refresh recovery wired without process kill or re-pair')
 }
 
 console.log(`\n${passed} checks passed`)

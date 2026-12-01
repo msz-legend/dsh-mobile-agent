@@ -8,10 +8,12 @@ import android.content.Context
 import android.os.Build
 import android.util.Log
 import com.dsh.mobilebridge.capabilities.CapabilityCatalog
+import com.dsh.mobilebridge.capabilities.CapResult
 import com.dsh.mobilebridge.capabilities.ExecContext
 import com.dsh.mobilebridge.capabilities.PlanJsonAdapter
 import com.dsh.mobilebridge.capabilities.PlanResult
 import com.dsh.mobilebridge.capabilities.PlanRouter
+import com.dsh.mobilebridge.capabilities.actions.ObserveCapability
 import com.dsh.mobilebridge.control.ActionResult
 import com.dsh.mobilebridge.control.InstructionFrame
 import com.dsh.mobilebridge.control.Selector
@@ -58,23 +60,28 @@ object ActionBlacklist {
     }
 }
 
+/** Actions whose image travels as a 0x01 binary frame, not as result JSON. */
+private val SCREENSHOT_ACTIONS = setOf("screenshot", "observe")
+
 /**
  * Prepare a JSONObject for the result's data field.
  * Handles nested structures (e.g. UI tree, input_text.focusedNode) and strips
- * the base64 image payload from screenshot results (sent as binary frame instead).
+ * the base64 image payload from screenshot/observe results (sent as binary frame instead).
  */
 fun prepareResultData(action: String, result: ActionResult): JSONObject? {
     if (result !is ActionResult.Ok) return null
     val data = JSONObject()
     // 截图：PC 端 control-plane 依赖此标记延迟 resolve，等待随后的 0x01 二进制帧合并图像。
     // 若缺失，PC 会在 result 分支立即 resolve，二进制帧到达时 pending 已删除 → 图像丢失。
-    if (action == "screenshot") data.put("screenshotFollows", true)
+    if (action in SCREENSHOT_ACTIONS) data.put("screenshotFollows", true)
     result.data.forEach { (key, value) ->
-        if (action == "screenshot" && key == "imageBase64") return@forEach
+        if (action in SCREENSHOT_ACTIONS && key == "imageBase64") return@forEach
         when (value) {
             null -> data.put(key, JSONObject.NULL)
             is Map<*, *> -> data.put(key, JSONObject(value))
             is List<*> -> data.put(key, JSONArray(value))
+            is JSONObject -> data.put(key, value)
+            is JSONArray -> data.put(key, value)
             is Number -> data.put(key, value)
             is Boolean -> data.put(key, value)
             is String -> data.put(key, value)
@@ -105,8 +112,8 @@ class AccessibilityInstructionExecutor(
             if (ActionBlacklist.isBlocked(frame.action, frame.payload)) {
                 return@withContext ActionResult.Fail("action_blocked", "高危 action 被安全策略拦截: ${frame.action}")
             }
-            // 任务 10 迁移适配层（CapabilityMapping 恒等映射，15 action ↔ 15 capability id）：
-            // run_plan 已在 executePlan 内走 Registry/PlanRouter；15 个单动作仍走下面的薄 handler，
+            // 任务 10 迁移适配层（CapabilityMapping 恒等映射，16 action ↔ 16 capability id）：
+            // run_plan 已在 executePlan 内走 Registry/PlanRouter；16 个单动作仍走下面的薄 handler，
             // 二者行为一致并共享黑名单/执行语义。旧 handler 保留兼容，待真机 E2E 全绿后按计划退休
             // （见 docs/qa/CAPABILITY-ARCH-E2E-REPORT.md）。
             when (frame.action) {
@@ -120,12 +127,13 @@ class AccessibilityInstructionExecutor(
                 "wait_ui" -> executeWaitUi(svc, frame.payload)
                 "get_ui_tree" -> executeGetUiTree(svc, frame.payload)
                 "screenshot" -> executeScreenshot(svc, frame.payload, frame.instructionId)
+                "observe" -> executeObserve(svc, frame.payload, frame.instructionId)
                 "get_state" -> executeGetState(svc)
                 "set_brightness" -> executeSetBrightness(frame.payload)
                 "set_volume" -> executeSetVolume(frame.payload)
                 "make_call" -> executeMakeCall(frame.payload)
                 "send_sms" -> executeSendSms(frame.payload)
-                "show_notification" -> executeShowNotification(frame.payload)
+                "show_notification" -> executeShowNotification(frame.payload, frame.sessionId)
                 "run_plan" -> executePlan(svc, frame.payload)
                 "record_start" -> {
                     DemonstrationRecorder.start()
@@ -264,6 +272,29 @@ class AccessibilityInstructionExecutor(
         return s.takeScreenshot(payload.optInt("maxWidth", 1080), payload.optString("format", "JPEG"), instructionId)
     }
 
+    /**
+     * observe = get_ui_tree + screenshot in one capability call. The Capability
+     * interface has no instructionId, so inject the real frame id into a copied
+     * payload; the binary frame is keyed by the same id (see prepareResultData).
+     */
+    private suspend fun executeObserve(
+        svc: AccessibilityServiceImpl?,
+        payload: JSONObject,
+        instructionId: String
+    ): ActionResult {
+        checkService(svc)?.let { return it }
+        val args = JSONObject()
+        payload.keys().forEach { key -> args.put(key, payload.get(key)) }
+        args.put("instructionId", instructionId)
+        return when (val res = ObserveCapability().execute(
+            args,
+            ExecContext(service = svc, deviceSdk = Build.VERSION.SDK_INT)
+        )) {
+            is CapResult.Ok -> ActionResult.Ok(res.data)
+            is CapResult.Fail -> ActionResult.Fail(res.code, res.message)
+        }
+    }
+
     private suspend fun executeGetState(svc: AccessibilityServiceImpl?): ActionResult {
         val accessibilityOn = svc != null && svc.isServiceConnected()
         val canScreenshot = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && accessibilityOn
@@ -360,7 +391,7 @@ class AccessibilityInstructionExecutor(
      * 手机端提醒：在通知栏弹一条独立通知（区别于保活常驻通知）。
      * 独立于无障碍服务，仅需应用 Context；校验失败/系统拒绝均返回 Fail 给上层。
      */
-    private fun executeShowNotification(payload: JSONObject): ActionResult {
+    private fun executeShowNotification(payload: JSONObject, sessionId: String?): ActionResult {
         val ctx = PowerManagerHolder.context ?: return ActionResult.Fail("permission_lost", "应用上下文不可用")
         // stub 下 optString 可能返回 null，用 opt 拿原始对象交给纯函数归一化。
         // PC schema 字段名是 notificationId，同时兼容 id 简写。
@@ -377,7 +408,8 @@ class AccessibilityInstructionExecutor(
             is NotificationHelper.ParseResult.Ok -> parsed.spec
         }
         return try {
-            if (!NotificationHelper.show(ctx, spec)) {
+            val open = PhoneNotify.contentIntent(ctx, spec.id, sessionId)
+            if (!NotificationHelper.show(ctx, spec, open)) {
                 ActionResult.Fail("notification_failed", "系统通知不可用，请检查通知权限是否被关闭")
             } else {
                 ActionResult.Ok(mapOf("shown" to true, "id" to spec.id, "title" to spec.title))

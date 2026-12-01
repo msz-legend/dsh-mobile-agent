@@ -81,11 +81,17 @@
     <string name="status_unbound">未绑定 · 扫码连接</string>
     <string name="status_operable">已连接 · 可操作手机</string>
     <string name="status_connected_no_a11y">已连接 · 无障碍未开启</string>
-    <string name="topbar_more">更多</string>
-    <string name="topbar_menu_profile">设备画像</string>
-    <string name="topbar_menu_app_learning">应用自动学习</string>
-    <string name="topbar_menu_issue">提交 issue</string>
     <string name="accessibility_banner_cta_a11y">无障碍未开启 · 点这里去开启</string>
+
+    <!-- Top bar: 当前通道胶囊 + 软恢复刷新按钮（原型 DMB-025） -->
+    <string name="channel_chip_primary">主通道</string>
+    <string name="channel_chip_tailscale">Tailscale</string>
+    <string name="channel_chip_lan">局域网</string>
+    <string name="channel_chip_unknown">未知通道</string>
+    <string name="channel_chip_unbound">未绑定</string>
+    <string name="topbar_refresh_desc">重新连接并重载页面</string>
+    <string name="topbar_refresh_running">正在恢复连接与页面…</string>
+    <string name="topbar_refresh_done">已重新连接并重载页面</string>
     
     <!-- QR Scanner -->
     <string name="qr_scan_title">扫描配对二维码</string>

@@ -5,6 +5,7 @@ package com.dsh.mobilebridge
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.os.Build
 import androidx.core.app.NotificationCompat
@@ -50,8 +51,9 @@ object NotificationHelper {
         return ParseResult.Ok(AlertSpec(t, m, nid, ong))
     }
 
-    /** 真机弹通知。返回是否成功交给 NotificationManager；失败由调用方转成 ActionResult.Fail。 */
-    fun show(context: Context, spec: AlertSpec): Boolean {
+    /** 真机弹通知。返回是否成功交给 NotificationManager；失败由调用方转成 ActionResult.Fail。
+     *  contentIntent 可选：宿主事件通知/工具提醒传它来实现「点通知跳到对应会话」。 */
+    fun show(context: Context, spec: AlertSpec, contentIntent: PendingIntent? = null): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = context.getSystemService(NotificationManager::class.java)
                 ?: return false
@@ -68,6 +70,7 @@ object NotificationHelper {
             .setContentText(spec.message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(spec.message))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(contentIntent)
             .setAutoCancel(!spec.ongoing)
             .setOngoing(spec.ongoing)
             .build()

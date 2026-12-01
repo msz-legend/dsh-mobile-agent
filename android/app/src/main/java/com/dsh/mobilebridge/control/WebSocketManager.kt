@@ -309,11 +309,11 @@ class WebSocketManager(
             is ActionResult.Fail -> ResultFrame(frame.instructionId, "error", error = ErrorInfo(actionResult.code, actionResult.message))
         }
 
-        // Screenshot: send result frame (resolves PC pending) first, then binary image frame.
+        // Screenshot/observe: send result frame (resolves PC pending) first, then binary image frame.
         val dataJson = if (resultFrame.status == "ok") prepareResultData(frame.action, actionResult) else null
         pending.store(frame.instructionId, resultFrame, dataJson)
 
-        if (resultFrame.status == "ok" && frame.action == "screenshot") {
+        if (resultFrame.status == "ok" && frame.action in setOf("screenshot", "observe")) {
             val imageBase64 = (actionResult as ActionResult.Ok).data["imageBase64"] as? String
             if (imageBase64 != null) {
                 if (dataJson != null) send(ws, FrameCodec.encodeResultWithData(resultFrame, dataJson))
