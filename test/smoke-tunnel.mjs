@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 /**
  * cloudflared quick tunnel 手动真机冒烟（不依赖 DSH Desktop，不计入 npm test）。
  *

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 /**
  * 体验优化专项回归（v0.7 优化项）：
  *  #1 always 规则可视管理 —— GET /rules.json + POST /rules/clear（loopback）。

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 /**
  * DSH Mobile Agent — 浏览器半身。
  *
@@ -1098,7 +1101,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
 
     /**
      * 审批通知统一走「外部推送通道」（设置面板 → 外部推送通道）。
-     * 桌面端在审批产生时 POST 到已配置通道（ntfy/Bark/企业微信自建应用/飞书/钉钉/企业微信/Telegram/通用 webhook），
+     * 桌面端在审批产生时 POST 到已配置通道（ntfy/Bark/企业微信自建应用/飞书/钉钉/企业微信消息推送/通用 webhook），
      * 手机端只做审批交互，不再发浏览器内通知（Android WebView 系与 iOS 第三方浏览器根本不支持，
      * 统一通道反而更省心）。
      */
@@ -2654,17 +2657,16 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
 
     /** 通道字段中文标签（presets 下发的 fields 是英文键名，输入框提示需要本地化）。 */
     const FIELD_LABELS = {
-      topic: ZH ? '主题（订阅名）' : 'Topic',
+      topic: ZH ? '主题（订阅名，建议随机长串）' : 'Topic (random, unguessable)',
       server: ZH ? '服务器（可选，默认 ntfy.sh）' : 'Server (optional, default ntfy.sh)',
+      token: ZH ? 'Bearer Token（可选；ntfy 访问令牌 / Webhook 鉴权）' : 'Bearer Token (optional; ntfy access token / webhook auth)',
       corpId: ZH ? '企业 ID (corpId)' : 'Corp ID',
       agentId: ZH ? '应用 AgentId' : 'Agent ID',
       secret: ZH ? 'Secret（密钥，只显示一次）' : 'Secret',
-      toUser: ZH ? '接收人（留空=@all）' : 'Recipient (empty = @all)',
-      botId: ZH ? '机器人 BotID' : 'Bot ID',
-      chatType: ZH ? '会话类型（1=单聊 / 2=群聊）' : 'Chat type (1=single / 2=group)',
+      toUser: ZH ? '接收人（留空=@all，受可见范围限制）' : 'Recipient (empty = @all, limited by visible scope)',
+      signSecret: ZH ? '签名密钥（飞书/钉钉安全设置的 secret）' : 'Sign secret (Feishu/DingTalk security setting)',
+      keyword: ZH ? '安全关键词（若启用关键词校验，须与管理后台一致）' : 'Security keyword (must match bot settings)',
       url: ZH ? 'Webhook / 推送地址' : 'Webhook / push URL',
-      token: ZH ? 'Bot Token' : 'Bot Token',
-      chatId: ZH ? 'chat_id' : 'chat_id',
     }
 
     /**

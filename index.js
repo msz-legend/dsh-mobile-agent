@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 /**
  * DSH Mobile Agent — Host 半身。
  *
@@ -1050,7 +1053,7 @@ export function apply(ctx, raw) {
 
   // 审批桥接：Host 侧唯一需要真正参与宿主逻辑的模块。
   // 通知调度器：审批卡出现 / 任务结束态时 POST 到用户配置的外部推送通道（ntfy/Bark/企业微信自建应用/飞书/
-  // 钉钉/企业微信/Telegram/通用 webhook），不依赖浏览器 —— 任何手机装个 APP 就能收。
+  // 钉钉/企业微信消息推送/通用 webhook），不依赖浏览器 —— 任何手机装个 APP 就能收。
   const notify = createNotifyDispatcher({
     storeDir: storeDirHint,
     log,

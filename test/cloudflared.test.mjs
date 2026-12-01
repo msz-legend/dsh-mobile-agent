@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 /**
  * cloudflared 模块级行为测试：
  *   1. parseTunnelUrl 对真实日志形态的解析（stdout / stderr / 混合噪声 / 无 URL）；

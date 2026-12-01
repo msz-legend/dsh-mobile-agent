@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 /**
  * 绑定密码管理器测试（Task 1）。
  * 用临时目录跑，不触碰真实 storeDir；覆盖生成/幂等/校验/重生成/自定义/权限/描述。

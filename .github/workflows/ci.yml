@@ -16,6 +16,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
+      - name: License metadata
+        run: |
+          test "$(node -p "require('./package.json').license")" = "Apache-2.0"
+          test "$(node -p "require('./package-lock.json').packages[''].license")" = "Apache-2.0"
+          test -f NOTICE
+          grep -q "Apache License" LICENSE
+          grep -q "Apache-2.0" README.md
+          grep -q "Apache-2.0" README.en.md
+          grep -q "Apache-2.0" README.ja.md
+          if grep -E "MIT 协议|license-MIT|SPDX-License-Identifier: MIT" README.md README.en.md README.ja.md docs/community/*.md; then
+            echo "Stale MIT license copy found"
+            exit 1
+          fi
+          missing=$(find index.js client.js lib test scripts android -type f \( -name '*.js' -o -name '*.mjs' -o -name '*.kt' -o -name '*.gradle.kts' \) -exec grep -L "SPDX-License-Identifier: Apache-2.0" {} +)
+          test -z "$missing" || { echo "Missing SPDX headers:"; echo "$missing"; exit 1; }
       - name: Syntax check
         run: |
           for file in index.js client.js lib/*.js; do

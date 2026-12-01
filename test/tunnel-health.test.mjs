@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 /**
  * 隧道健康探测单元测试（不依赖真实隧道）：
  * probeUrl 对 200/401 视为通，对 530/5xx 与连不上视为不健康。

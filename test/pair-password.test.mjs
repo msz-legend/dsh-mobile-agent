@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 /**
  * 绑定页 HTTP 集成测试：密码是唯一闸门，密码正确即直接发设备令牌。
  *

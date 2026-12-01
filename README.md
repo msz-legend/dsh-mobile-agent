@@ -6,7 +6,7 @@
 
 **让 AI Agent 真正接管你的安卓手机——教一次，它就会自己操作。**
 
-<img alt="MIT License" src="https://img.shields.io/badge/license-MIT-green" />
+<img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue" />
 <img alt="Node 22+" src="https://img.shields.io/badge/node-v22-blue" />
 <img alt="DSH 0.1.0+" src="https://img.shields.io/badge/dsh-v0.1.0-blue" />
 <img alt="Android" src="https://img.shields.io/badge/Android-10-blue" />
@@ -24,7 +24,7 @@
 安装步骤：
 1. 用手机下载上面的 APK 并点击安装；系统提示「未知来源」时选择**允许**（首次安装需在设置里开启「安装未知应用」权限）。
 2. 打开 APP，勾选知情同意，并**手动开启无障碍服务**（系统不允许程序代开）。
-3. 在电脑 DSH → 设置 → 手机分身 获取绑定密码或扫码，完成配对即可使用。
+3. 在电脑 DSH → 设置 → DSH Mobile Agent 获取绑定密码或扫码，完成配对即可使用。
 
 > 全部历史版本与校验信息见 [Releases](https://github.com/msz-legend/dsh-mobile-agent/releases)。APK 使用本项目自签名密钥，非 Google Play 上架版本。
 
@@ -60,7 +60,7 @@ DSH Desktop 的 Web 界面只监听 `127.0.0.1`，手机无法直接访问。本
 - **双公网通道**：Cloudflare 命名隧道 + Tailscale 同时配置，设置面板手动切换，失败自动容灾。
 - **移动网络**：Wi-Fi ↔ 4G/5G 切换由 `NetworkMonitor` 触发 WS + SSE 立即重连，心跳 20s，纯流量可用。
 - **多端**：手机浏览器 / PWA 输绑定密码即用；Android APP 扫码配对；APP 1 台 + Web 3 台配额。
-- **审批外推**：ntfy / Bark / 企业微信 / 飞书 / 钉钉 / Telegram / 通用 Webhook，审批卡与任务结束态锁屏可见。
+- **审批外推**：ntfy / Bark / 企业微信自建应用 / 企业微信消息推送 / 飞书群机器人 / 钉钉群机器人 / 通用 Webhook，审批卡与任务结束态锁屏可见。
 
 ---
 
@@ -97,7 +97,7 @@ plugin_manager action=install_bundle target=<本目录绝对路径>
 
 ### 4. 绑定手机
 
-1. 桌面 **设置 → 手机分身** 查看绑定密码（可复制 / 重新生成）。
+1. 桌面 **设置 → DSH Mobile Agent** 查看绑定密码（可复制 / 重新生成）。
 2. 手机浏览器打开访问地址，输入绑定密码即完成绑定，长期免登录。
 3. Android APP：设置页点「扫码连接」，扫 PC 生成的 `dshmobile://pair/` 二维码一键配对；首次需勾选知情同意并手动开启无障碍服务（系统不允许程序代开）。
 
@@ -133,14 +133,23 @@ plugin_manager action=install_bundle target=<本目录绝对路径>
 | 场景 | `tunnelMode` | `publicBase` 示例 | 说明 |
 | --- | --- | --- | --- |
 | 同 WiFi / 本机 | `quick`（可关闭隧道） | `''` | 留空自动探测 LAN/loopback |
-| 临时公网 | `quick` | `''` | 启动后从桌面「设置 → 手机分身」读取随机 `*.trycloudflare.com` 地址 |
+| 临时公网 | `quick` | `''` | 启动后从桌面「设置 → DSH Mobile Agent」读取随机 `*.trycloudflare.com` 地址 |
 | 固定域名 | `token` | `https://dsh.example.com` | 自己的 Cloudflare 命名隧道 Public Hostname；`tunnelToken` 只存本机 |
 | Tailscale 私网 | — | `https://<machine>.<tailnet>.ts.net` | 自己的 tailnet 固定地址 |
 | SakuraFrp | `sakura` | `''` 或自己的域名 | 留空自动识别节点地址 |
 
 - 不要把别人的域名写成默认值或样例：指向别人的实例会导致手机连不上（没有对方的绑定密码）；若对方分享了密码，则等于把 owner 级控制权交出去。
-- 实际地址以桌面 **设置 → 手机分身** 显示为准；`dsh.example.com` 只是占位示例，不代表任何真实服务。
+- 实际地址以桌面 **设置 → DSH Mobile Agent** 显示为准；`dsh.example.com` 只是占位示例，不代表任何真实服务。
 - `tunnelToken`、绑定密码、设备令牌只存本机 `0600` 文件，不要提交到仓库。
+
+### 审批通知通道怎么选
+
+在桌面 **设置 → DSH Mobile Agent → 外部推送通道** 里配置；每条通道展开后都有官方后台的逐项回填步骤。
+
+- 首选：ntfy（随机主题名，公共服务器无隐私保证）、Bark（仅 iOS）、企业微信自建应用（微信服务通知，需可信 IP + 可见范围）。
+- 群通知：飞书群机器人 / 钉钉群机器人 / 企业微信群机器人（新版叫「消息推送」）。飞书/钉钉若开启「签名校验」或「自定义关键词」，把 secret / 关键词填进对应字段；插件会按官方文档生成签名并把关键词拼到消息里。
+- 高级逃生舱：通用 Webhook，自己提供 HTTPS 接收端与 Bearer 鉴权，不是开箱即用服务。
+- 已移除：Telegram（大陆网络不可达，社区普遍需代理/VPS）和企业微信智能机器人长连接（BotID/Secret + chatid 获取 + 常驻 WebSocket，配置与运维门槛过高）。
 
 ---
 
@@ -179,7 +188,7 @@ test/                       Node 单元测试
 
 ## 📄 License
 
-本项目采用 **MIT 协议**（含附加署名条款，详见 [LICENSE](./LICENSE)）：任何引用本项目代码的行为，必须严格在引用方的 README 中注明引用了本库代码并给出项目地址；否则项目作者有权要求对方删除仓库。
+本项目采用 **Apache License 2.0**（详见 [LICENSE](./LICENSE) 与 [NOTICE](./NOTICE)）。可自由使用、修改和分发，包括商用；分发时需保留许可证与 NOTICE，修改文件需标注变更。专利授权与商标限制以 LICENSE 原文为准。
 
 ---
 

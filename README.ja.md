@@ -6,7 +6,7 @@
 
 **AI Agent にあなたの Android スマホを操作させよう — 一度教えれば、あとは自分で。**
 
-<img alt="MIT License" src="https://img.shields.io/badge/license-MIT-green" />
+<img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue" />
 <img alt="Node 22+" src="https://img.shields.io/badge/node-v22-blue" />
 <img alt="DSH 0.1.0+" src="https://img.shields.io/badge/dsh-v0.1.0-blue" />
 <img alt="Android" src="https://img.shields.io/badge/Android-10-blue" />
@@ -24,7 +24,7 @@
 インストール手順：
 1. APK をスマホにダウンロードしてタップしてインストールします。「提供元不明」の警告が出たら**許可**を選択してください（初回は設定で「不明なアプリのインストール」を有効にする必要があります）。
 2. APP を開き、注意事項に同意し、**ユーザー補助サービスを手動で有効に**します（システム上、アプリから自動で有効化できません）。
-3. PC の DSH → 設定 → スマホブリッジ でペアリング用パスワードを取得するか QR をスキャンして接続完了です。
+3. PC の DSH → 設定 → DSH Mobile Agent でペアリング用パスワードを取得するか QR をスキャンして接続完了です。
 
 > 過去バージョンとチェックサムは [Releases](https://github.com/msz-legend/dsh-mobile-agent/releases) にあります。APK は本プロジェクト独自の鍵で署名されており、Google Play 掲載版ではありません。
 
@@ -60,7 +60,7 @@ DSH Desktop の Web UI は `127.0.0.1` のみをリッスンします。本プ�
 - **デュアル公衆チャネル**：Cloudflare ネームトンネル + Tailscale を同時設定、設定画面で手動切替、障害時自動フェイルオーバー。
 - **モバイルネットワーク**：Wi-Fi ↔ 4G/5G 切替を `NetworkMonitor` が検知し WS + SSE を即再接続。ハートビート 20 秒、モバイルデータのみでも利用可。
 - **マルチクライアント**：スマホブラウザ / PWA はバインドパスワードで即利用、Android APP は QR ペアリング。APP 1 台 + Web 3 台の枠。
-- **承認プッシュ**：ntfy / Bark / 企業 WeChat / Feishu / DingTalk / Telegram / 汎用 Webhook — 承認カードとタスク終了通知がロック画面に表示。
+- **承認プッシュ**：ntfy / Bark / 企業 WeChat 自作アプリ / 企業 WeChat メッセージプッシュ / Feishu ボット / DingTalk ボット / 汎用 Webhook — 承認カードとタスク終了通知がロック画面に表示。
 
 ---
 
@@ -97,7 +97,7 @@ Desktop を再起動するとエッジゲートウェイが自動起動します
 
 ### 4. スマホをペアリング
 
-1. デスクトップの **設定 → スマホブリッジ** でバインドパスワードを表示（コピー / 再生成可）。
+1. デスクトップの **設定 → DSH Mobile Agent** でバインドパスワードを表示（コピー / 再生成可）。
 2. スマホブラウザでアクセス URL を開き、パスワードを入力してペアリング完了、長期ログイン不要。
 3. Android APP：設定の「スキャンして接続」から PC が生成した `dshmobile://pair/` QR をスキャン。初回は同意チェックとアクセシビリティサービスの手動有効化が必要（OS がプログラムからの有効化を禁止）。
 
@@ -133,14 +133,23 @@ Desktop を再起動するとエッジゲートウェイが自動起動します
 | 用途 | `tunnelMode` | `publicBase` の例 | 説明 |
 | --- | --- | --- | --- |
 | 同一 Wi-Fi / ローカル | `quick`（トンネル任意） | `''` | 空なら LAN/loopback を自動検出 |
-| 一時的な公開 | `quick` | `''` | 起動後にデスクトップの「設定 → スマホブリッジ」でランダムな `*.trycloudflare.com` URL を確認 |
+| 一時的な公開 | `quick` | `''` | 起動後にデスクトップの「設定 → DSH Mobile Agent」でランダムな `*.trycloudflare.com` URL を確認 |
 | 固定ドメイン | `token` | `https://dsh.example.com` | 自分の Cloudflare ネームトンネル Public Hostname。`tunnelToken` はローカルのみ |
 | Tailscale 私設ネットワーク | — | `https://<machine>.<tailnet>.ts.net` | 自分の tailnet の固定アドレス |
 | SakuraFrp | `sakura` | `''` または自分のドメイン | 空ならノードアドレスを自動検出 |
 
 - 他人的ドメインを既定値やサンプルにしないでください。他人のインスタンスを指すと、バインドパスワードがなくペアリングできないか、共有された場合は相手のマシンの owner 権限を握ることになります（自分の利用者にとっても同じです）。
-- 実際のアドレスはデスクトップの **設定 → スマホブリッジ** に表示されるもの。`dsh.example.com` はプレースホルダーで、実在のサービスではありません。
+- 実際のアドレスはデスクトップの **設定 → DSH Mobile Agent** に表示されるもの。`dsh.example.com` はプレースホルダーで、実在のサービスではありません。
 - `tunnelToken`、バインドパスワード、デバイストークンはローカルの `0600` ファイルだけに保存し、リポジトリへコミットしないでください。
+
+### 承認通知チャンネルの選び方
+
+デスクトップの **設定 → DSH Mobile Agent → 外部プッシュチャンネル** で設定します。各チャンネルを展開すると公式管理画面での入力手順が表示されます。
+
+- 第一候補：ntfy（ランダムなトピック名を使用；公共サーバーはプライバシー保証なし）、Bark（iOS のみ）、企業 WeChat 自作アプリ（WeChat サービス通知、信頼済み IP と可視範囲が必要）。
+- グループbot：Feishu / DingTalk / 企業 WeChat メッセージプッシュ（旧グループロボットの新名称）。署名検証またはキーワードを有効にした場合、secret / キーワードを対応フィールドへ入力してください。プラグインが公式どおりに HMAC 署名を生成し、キーワードを各メッセージ先頭に付与します。
+- 上級者向け：汎用 Webhook。HTTPS 受信エンドポイントと Bearer 認証は自分で用意する、すぐ使えるサービスではありません。
+- 削除済み：Telegram（中国大陸では Bot API が到達不能、コミュニティではプロキシ/VPS 回避策が一般的）と企業 WeChat スマートボット長接続（BotID/Secret + chatid の取得 + 常駐 WebSocket 状態で設定・運用コストが高い）。
 
 ---
 
@@ -179,7 +188,7 @@ test/                       Node 単体テスト
 
 ## 📄 ライセンス
 
-本プロジェクトは **MIT ライセンス** を採用しています（追加の署名条項あり、[LICENSE](./LICENSE) を参照）：本プロジェクトのコードを引用する場合、引用側の README に本ライブラリのコードを引用した旨とプロジェクト URL を明記しなければなりません。明記しない場合、作者はリポジトリの削除を要求する権利を有します。
+本プロジェクトは **Apache License 2.0** の下でライセンスされています（[LICENSE](./LICENSE) と [NOTICE](./NOTICE) を参照）。商用を含む使用・変更・再配布が可能です。再配布時はライセンスと NOTICE を保持し、変更したファイルには変更通知を付けてください。特許権の付与や商標制限は LICENSE 本文に従います。
 
 ---
 

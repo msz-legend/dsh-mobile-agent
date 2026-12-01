@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 // 审批门测试：phone_control 跳过 always、decide('always') 被拒、超时 fail-closed、
 // riskOf 固定 high、summarize 展示 action/selector、always.add 拒绝落库。
 import assert from 'node:assert/strict'

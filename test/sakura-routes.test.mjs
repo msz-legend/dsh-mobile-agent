@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 /**
  * SakuraFrp 设置路由 HTTP 集成测试（测试方案 R1-R8）。
  *

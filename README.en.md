@@ -6,7 +6,7 @@
 
 **Let your AI Agent actually drive your Android phone — teach it once, it does it itself.**
 
-<img alt="MIT License" src="https://img.shields.io/badge/license-MIT-green" />
+<img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue" />
 <img alt="Node 22+" src="https://img.shields.io/badge/node-v22-blue" />
 <img alt="DSH 0.1.0+" src="https://img.shields.io/badge/dsh-v0.1.0-blue" />
 <img alt="Android" src="https://img.shields.io/badge/Android-10-blue" />
@@ -24,7 +24,7 @@
 Install steps:
 1. Download the APK on your phone and tap to install. When prompted about "unknown sources", choose **Allow** (first-time install requires enabling "install unknown apps" in settings).
 2. Open the APP, accept the notice, and **manually enable the Accessibility service** (the system does not allow apps to enable it programmatically).
-3. In DSH Desktop → Settings → Phone Bridge, get the pairing password or scan the QR code to finish pairing.
+3. In DSH Desktop → Settings → DSH Mobile Agent, get the pairing password or scan the QR code to finish pairing.
 
 > All versions and checksums are in [Releases](https://github.com/msz-legend/dsh-mobile-agent/releases). The APK is signed with this project's own key and is not a Google Play listing.
 
@@ -60,7 +60,7 @@ DSH Desktop's Web UI only listens on `127.0.0.1`. This plugin puts an **edge gat
 - **Dual public channels**: Cloudflare named tunnel + Tailscale configured side by side, manual switch with automatic failover.
 - **Mobile network**: Wi-Fi ↔ 4G/5G handover triggers immediate WS + SSE reconnect via `NetworkMonitor`; 20s heartbeat; cellular-only works.
 - **Multi-client**: phone browser / PWA with a binding password; Android APP via QR pairing; 1 APP + 3 Web device quota.
-- **Approval push**: ntfy / Bark / WeCom / Feishu / DingTalk / Telegram / generic Webhook — approval cards and task-end notices visible on the lock screen.
+- **Approval push**: ntfy / Bark / WeCom self-built app / WeCom message push / Feishu bot / DingTalk bot / generic Webhook — approval cards and task-end notices visible on the lock screen.
 
 ---
 
@@ -97,7 +97,7 @@ Restart Desktop; the edge gateway starts automatically (default `tunnelEnabled: 
 
 ### 4. Pair your phone
 
-1. Desktop **Settings → Phone Bridge** shows the binding password (copy / regenerate).
+1. Desktop **Settings → DSH Mobile Agent** shows the binding password (copy / regenerate).
 2. Open the access URL on the phone browser and enter the password — paired for the long term.
 3. Android APP: tap "Scan to connect" in settings, scan the PC's `dshmobile://pair/` QR; first run needs consent + manually enabling the accessibility service (the OS forbids programmatic enabling).
 
@@ -133,14 +133,23 @@ Restart Desktop; the edge gateway starts automatically (default `tunnelEnabled: 
 | Scenario | `tunnelMode` | Example `publicBase` | Notes |
 | --- | --- | --- | --- |
 | Same Wi-Fi / local | `quick` (tunnel optional) | `''` | Empty = auto-detect LAN/loopback |
-| Temporary public access | `quick` | `''` | Read the random `*.trycloudflare.com` URL from Desktop → Phone Bridge after start |
+| Temporary public access | `quick` | `''` | Read the random `*.trycloudflare.com` URL from Desktop → DSH Mobile Agent after start |
 | Fixed domain | `token` | `https://dsh.example.com` | Your own Cloudflare named-tunnel Public Hostname; `tunnelToken` stays local only |
 | Tailscale private network | — | `https://<machine>.<tailnet>.ts.net` | Your own tailnet fixed address |
 | SakuraFrp | `sakura` | `''` or your own domain | Empty = auto-detect the node address |
 
 - Never use someone else's domain as a default or sample: pointing at their instance either fails to pair (you lack their binding password) or, if they share it, hands you owner-level control over their machine — and the reverse applies to your users.
-- The real address is whatever Desktop **Settings → Phone Bridge** shows; `dsh.example.com` is a placeholder, not a live service.
+- The real address is whatever Desktop **Settings → DSH Mobile Agent** shows; `dsh.example.com` is a placeholder, not a live service.
 - `tunnelToken`, the binding password, and device tokens live only in local `0600` files — keep them out of the repository.
+
+### Choosing an approval-notification channel
+
+Configure under Desktop **Settings → DSH Mobile Agent → External push channels**; each channel expands to step-by-step backfill instructions from the vendor console.
+
+- First choices: ntfy (use a random topic; public server offers no privacy), Bark (iOS only), WeCom self-built app (WeChat service notifications; needs trusted IP + visible scope).
+- Group bots: Feishu / DingTalk / WeCom message push (the new name for WeCom group robots). If you enable signature or keyword security, fill the secret/keyword in the matching field — the plugin generates the official HMAC signature and prefixes the keyword to every message.
+- Advanced escape hatch: generic Webhook — you provide the HTTPS receiver and Bearer auth; it is not a turnkey push service.
+- Removed: Telegram (Bot API blocked in mainland China; community workarounds require a proxy/VPS) and WeCom AI bot long connection (BotID/Secret + chatid backfill + persistent WebSocket state, too high a configuration/ops barrier).
 
 ---
 
@@ -179,7 +188,7 @@ test/                       Node unit tests
 
 ## 📄 License
 
-This project uses the **MIT License** (with an additional attribution clause, see [LICENSE](./LICENSE)): any use of this project's code MUST state in the user's README that the code is sourced from this library, together with the project URL; otherwise the author reserves the right to request deletion of the repository.
+This project is licensed under the **Apache License 2.0** (see [LICENSE](./LICENSE) and [NOTICE](./NOTICE)). You may use, modify and distribute it, including commercially. Redistributions must retain the license and NOTICE, and modified files must carry change notices. Patent grants and trademark limits follow the LICENSE text.
 
 ---
 

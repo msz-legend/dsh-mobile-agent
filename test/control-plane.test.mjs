@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 // 控制平面单测：帧编解码、幂等去重、超时、离线 fail-closed、重连回放。
 // 不依赖真实 WS Server：用最小 mock WebSocket 直接 register 到 control-plane。
 import assert from 'node:assert/strict'

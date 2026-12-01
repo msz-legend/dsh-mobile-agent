@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 /**
  * 静态契约 C1 / C2 / C5：改名、新组件挂载、locale 键集、旧确认卡片彻底移除。
  *
@@ -17,9 +20,10 @@ const pass = (name) => {
 
 const client = read('../client.js')
 
-// C1：插件在 DSH 插件列表/设置里显示「Mobile Agent」；配置分组可折叠；说明走问号 tooltip。
+// C1：插件在 DSH 插件列表/设置里显示 Mobile Agent；配置分组可折叠；说明走问号 tooltip；绑定密码卡片已挂载；旧配对确认 UI 消失。
 {
   assert.match(client, /settingsTitle: 'Mobile Agent'/)
+  assert.doesNotMatch(client, /手机分身|Phone Mirror/)
   assert.match(client, /bindTitle: ZH \? '绑定密码'/)
   assert.match(client, /h\(BindingCard, null\)/)
   assert.match(client, /className: 'dmb-group', open:/)
@@ -30,7 +34,7 @@ const client = read('../client.js')
   assert.doesNotMatch(client, /pairCode/)
   assert.doesNotMatch(client, /pairHint/)
   assert.doesNotMatch(client, /手机桥接|Mobile Bridge|配对码|扫码配对/)
-  pass('C1 rename to Mobile Agent, collapsible groups + HelpTip, BindingCard mounted')
+  pass('C1 rename to Mobile Agent, collapsible groups + HelpTip, BindingCard mounted, old pairing UI removed')
 }
 
 // C2：SakuraFrp 卡片与 Tailscale 国外用户备注并存。
@@ -54,8 +58,8 @@ const client = read('../client.js')
   const en = JSON.parse(read('../locale/en.json'))
   assert.equal(zh.meta.title, 'Mobile Agent')
   assert.equal(en.meta.title, 'Mobile Agent')
-  assert.doesNotMatch(JSON.stringify(zh), /手机分身/)
-  assert.doesNotMatch(JSON.stringify(en), /Phone Mirror/)
+  assert.doesNotMatch(read('../locale/zh.json'), /手机分身/)
+  assert.doesNotMatch(read('../locale/en.json'), /Phone Mirror/)
   for (const locale of [zh, en]) {
     assert.equal('wait' in locale.pair, false)
     assert.equal('code' in locale.pair, false)
@@ -73,10 +77,12 @@ const client = read('../client.js')
 {
   const pwa = read('../lib/pwa.js')
   const icon = read('../icon.svg')
+  assert.ok(Buffer.byteLength(icon, 'utf8') <= 256 * 1024, 'icon.svg must fit the DSH 256 KiB inline icon limit')
+  assert.doesNotMatch(icon, /c2pa|jumbf/i, 'icon.svg must not carry C2PA provenance payloads')
   assert.match(pwa, /name: 'Mobile Agent'/)
-  assert.doesNotMatch(pwa, /Mobile Bridge|手机分身/)
+  assert.doesNotMatch(pwa, /手机分身|Phone Mirror|Mobile Bridge/)
   assert.match(icon, /aria-label="Mobile Agent"/)
-  assert.doesNotMatch(icon, /手机分身/)
+  assert.doesNotMatch(icon, /手机分身|Phone Mirror/)
   pass('C6 PWA manifest + icon renamed to Mobile Agent')
 }
 
@@ -590,6 +596,25 @@ const client = read('../client.js')
   assert.match(manifest, /<queries>/)
   assert.match(manifest, /android:scheme="https"/)
   pass('C29 Star opens the system browser through the DmbNative bridge (queries declared)')
+}
+
+// C30：设置页概览六项指标改为明确语义，移除有歧义的「手机端已加载」。
+{
+  const routes = read('../lib/routes.js')
+  assert.doesNotMatch(client, /手机端已加载|Client half loaded|T\.clientLoaded/)
+  assert.match(client, /online: ZH \? '在线设备数'/)
+  assert.match(client, /pending: ZH \? '待审批请求数'/)
+  assert.match(client, /rules: ZH \? 'always 规则数'/)
+  assert.match(client, /appOnline: ZH \? 'APP 连接设备数'/)
+  assert.match(client, /webOnline: ZH \? 'Web 浏览器连接设备数'/)
+  assert.match(client, /h\(Cell, \{ label: T\.appOnline, value: countText\(channelCounts\.app\) \}\)/)
+  assert.match(client, /h\(Cell, \{ label: T\.webOnline, value: countText\(channelCounts\.web\) \}\)/)
+  assert.match(client, /const deviceStats = useDevices\(data\?\.loopback === true\)/)
+  assert.match(client, /const countText = \(value\) => \(value === undefined \? '—' : String\(value\)\)/)
+  assert.match(routes, /const appOnline = activeOnline\.filter\(\(entry\) => entry\.kind === 'app'\)\.length/)
+  assert.match(routes, /devices: \{ total: active\.length, online: activeOnline\.length, app: appOnline, web: webOnline \}/)
+  pass('C30 overview shows six unambiguous device/request metrics')
+// C30：设置页概览六项指标改为明确语义，移除有歧义的「手机端已加载」。
 }
 
 console.log(`\n${passed} checks passed`)

@@ -57,7 +57,7 @@ cd android
 
 **方式 A：扫码 / 深链一键配对（推荐）**
 
-1. PC 端 DSH Web UI → 设置 → 手机分身 → 点「扫码连接」：宿主签发一次性 6 位连接码（内存态，5 分钟有效、单次消费），生成 `dshmobile://pair/?base=…&code=…` 深链二维码。
+1. PC 端 DSH Web UI → 设置 → DSH Mobile Agent → 点「扫码连接」：宿主签发一次性 6 位连接码（内存态，5 分钟有效、单次消费），生成 `dshmobile://pair/?base=…&code=…` 深链二维码。
 2. 手机端从主页面弹窗点「扫码配对」扫描二维码（或顶部「手动配对」页的扫码按钮）；或直接以 `dshmobile://pair/…` 深链冷/热启动 App。
 3. App 自动解析深链回填服务地址 + 连接码，落回主页面后直接发起配对（无需手输密码、无需先进入无障碍引导页）；无障碍未开启时由顶部 Banner 提醒。
 4. 配对成功后清除连接码输入框；连接码 replay 会被拒绝（单用户），过期返回 `pairing_code_expired`。
@@ -72,7 +72,7 @@ cd android
 - `publicBase` 与令牌存入 `EncryptedSharedPreferences`；App 以 WebView 加载 `publicBase`（复用 DSH Web UI），并以 `Cookie: dmb=<token>` 建立 `ws(s)://<publicBase>/plugins/dsh-mobile-bridge/control` 控制通道。
 - **关键**：配对令牌会同步写入 WebView 的 `CookieManager`（`dmb` cookie）。否则 DSH Web UI 的审批 SSE（`/events`, `withCredentials`）拿不到设备 cookie → 宿主判定无在线设备 → 审批 fail-closed，模拟点击指令无法下发。此缺陷已修复并真机验证。
 - 地址需为 `http(s)` 且带 host；开发阶段明文 HTTP 通过 `network_security_config.xml` 放行，生产建议 HTTPS。
-- 设备在线状态由 SSE `/events` 的设备连接判定；`overview` 的 `devices.online` / `devices.app` / `devices.web` 分别给出在线总数、APP 连接数与 Web 浏览器连接数，可据此确认双通道就绪。
+- 设备在线状态由 SSE `/events` 的设备连接判定；`overview` 中 `devices.online`、`devices.app`、`devices.web` 分别表示在线总数、APP 在线数、Web 浏览器在线数，后两项用于确认双通道就绪。浏览器半身加载回执 `clientHalf` 仍保留在 `/status` 供调试，但不再出现在设置页概览。
 
 ## 开启无障碍服务
 

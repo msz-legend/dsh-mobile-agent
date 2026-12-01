@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 /**
  * 手机创建工作区：桌面目录选择路由 + 客户端目录流契约回归。
  *

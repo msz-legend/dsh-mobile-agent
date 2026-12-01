@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createPhoneProfileStore, PROFILE_FIELDS } from '../lib/phone-profile.js'

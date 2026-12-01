@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 /**
  * 设备管理端点测试：真实 http server 包裹 registerRoutes 的 handler，
  * 验证 loopback 边界、撤销/清理的真实失效，以及前端契约。

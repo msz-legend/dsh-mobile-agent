@@ -1,10 +1,14 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 /**
  * push.js 外部通道调度测试。
  *
- * 通知统一走外部通道（ntfy/Bark/Server酱/飞书/钉钉/企业微信/Telegram/通用 webhook），
- * 本文件校验：通道预设完整性、参数校验、调度器的订阅/去重/派发/并发。
+ * 通知统一走外部通道（ntfy/Bark/企业微信自建应用/企业微信消息推送/飞书/钉钉/通用 webhook），
+ * 本文件校验：通道预设完整性、参数校验、调度器的订阅/去重/派发/并发、官方安全设置回填。
  */
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
 
 import { CHANNELS, sendChannelNotification, createNotifyDispatcher } from '../lib/push.js'
 
@@ -12,14 +16,17 @@ const run = async () => {
   // 1. 预设清单：所有宣传支持的通道都在。
   {
     const names = Object.keys(CHANNELS)
-    for (const name of ['ntfy', 'bark', 'wecomapp', 'feishu', 'dingtalk', 'wecom', 'wecomaibot', 'telegram', 'webhook']) {
-      assert.ok(names.includes(name), `missing channel preset: ${name}`)
-    }
-    // 每个通道都带配置步骤（用户要照着配）；build 可为 null（wecomapp 走官方 API、wecomaibot 走 WebSocket 特殊分支）。
+    assert.deepEqual(names, ['ntfy', 'bark', 'wecomapp', 'feishu', 'dingtalk', 'wecom', 'webhook'], 'channel set matches supported list')
+    // 每个通道都带配置步骤（用户要照着配）；build 可为 null（wecomapp 走官方两跳 API）。
     for (const [name, preset] of Object.entries(CHANNELS)) {
       assert.ok(Array.isArray(preset.steps) && preset.steps.length > 0, `${name} must carry setup steps`)
       assert.ok(Array.isArray(preset.fields) && preset.fields.length > 0, `${name} must declare fields`)
-      if (name !== 'wecomapp' && name !== 'wecomaibot') assert.equal(typeof preset.build, 'function', `${name} must have build()`)
+      if (name !== 'wecomapp') assert.equal(typeof preset.build, 'function', `${name} must have build()`)
+    }
+    // 已移除的高门槛/不可达通道不得再出现在选项里。
+    for (const removed of ['telegram', 'wecomaibot']) {
+      assert.equal(CHANNELS[removed], undefined, `${removed} must be removed`)
+      assert.equal((await sendChannelNotification(removed, {}, { title: 't', body: 'b', url: 'u' })).error, 'unknown-channel')
     }
     console.log('ok  channel presets complete with setup steps')
   }
@@ -146,6 +153,29 @@ const run = async () => {
     assert.equal(captured[0].body, '工具 bash')
     fs.rmSync(dir, { recursive: true, force: true })
     console.log('ok  ntfy request shape')
+  }
+
+  // 5. 官方安全设置回填：飞书/钉钉签名 + 关键词；ntfy 访问令牌。
+  {
+    const payload = { title: '工具审批', body: 'bash', url: 'https://example.test' }
+    const secret = 'SEC_test_secret'
+    const feishu = CHANNELS.feishu.build(payload, { url: 'https://open.feishu.cn/hook', keyword: 'DSH', signSecret: secret })
+    const feishuBody = JSON.parse(feishu.body)
+    assert.ok(feishuBody.content.text.startsWith('DSH\n'), 'feishu keyword prefixed')
+    const expectedSign = crypto.createHmac('sha256', secret).update(`${feishuBody.timestamp}\n${secret}`).digest('base64')
+    assert.equal(feishuBody.sign, expectedSign, 'feishu HMAC-SHA256 signature matches official algorithm')
+
+    const dingtalk = CHANNELS.dingtalk.build(payload, { url: 'https://oapi.dingtalk.com/robot/send?access_token=abc', keyword: 'DSH', signSecret: secret })
+    const dingtalkUrl = new URL(dingtalk.url)
+    assert.ok(dingtalkUrl.searchParams.get('timestamp') !== '', 'dingtalk timestamp present')
+    const expectedDingSign = crypto.createHmac('sha256', secret).update(`${dingtalkUrl.searchParams.get('timestamp')}\n${secret}`).digest('base64')
+    assert.equal(dingtalkUrl.searchParams.get('sign'), expectedDingSign, 'dingtalk sign matches official algorithm')
+    assert.ok(JSON.parse(dingtalk.body).text.content.startsWith('DSH\n'), 'dingtalk keyword prefixed')
+
+    const ntfy = CHANNELS.ntfy.build(payload, { topic: 'demo', token: 'tk_test' })
+    assert.equal(ntfy.headers.Authorization, 'Bearer tk_test', 'ntfy access token sent as Bearer')
+
+    console.log('ok  official security settings (sign/keyword/token)')
   }
 
   console.log('push tests passed')

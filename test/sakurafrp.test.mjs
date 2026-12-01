@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 /**
  * SakuraFrp 隧道后端测试（Task 3）。
  * 覆盖日志地址解析、入参校验、no-op、假 frpc 进程生命周期、健康探测重启。

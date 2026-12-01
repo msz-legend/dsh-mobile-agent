@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 DSH Mobile Agent contributors
+
 /**
  * 设备分种类配额测试：APP（原生 Android，UA: dsh-mobile-bridge-android）最多 1 台且新配对自动替换旧 APP；
  * Web（浏览器 / PWA / 无 kind 的历史记录）最多 3 台；全局 maxDevices 仍是硬上限。
