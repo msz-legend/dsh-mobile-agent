@@ -17,9 +17,9 @@
 
 ---
 
-## 📥 下载安卓 APP（v0.8.0 正式签名版）
+## 📥 下载安卓 APP（v0.8.1 正式签名版）
 
-**[⬇️ 点击下载 APK 安装包](https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.8.0/dsh-mobile-agent-v0.8.0.apk)**（Android 10+，14 MB）
+**[⬇️ 点击下载 APK 安装包](https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.8.1/dsh-mobile-agent-v0.8.1.apk)**（Android 10+，14 MB）
 
 安装步骤：
 1. 用手机下载上面的 APK 并点击安装；系统提示「未知来源」时选择**允许**（首次安装需在设置里开启「安装未知应用」权限）。
@@ -33,7 +33,7 @@
 > 🤖 **Agent 操作手机**：16 项原子能力 + 规划执行 + 强制人工审批，让 DSH 的 AI 安全地点亮你的手机屏幕。
 > 🧠 **教一次就会**：录制式示范 → 校验 → 复用，Agent 自己沉淀每个 App 的操作配方。
 > 🔐 **安全可控**：每一条操作都要经过你的确认，高危动作永不允许自动放行。
-> 🆕 **v0.8.0**：「AI 控制手机」改为会话级并跨桌面/APP 实时同步；新增 Star 卡节奏、配置页直达 Star / issue、APP 顶栏两维状态灯与 ⋮ 菜单。
+> 🆕 **v0.8.1**：新增 `observe` 截图 / 本地 OCR / SoM 感知、配方 v2 页面签名召回、通知点击直达对应会话；APP 顶栏改为通道 chip + 软刷新，并修复多根 UI 树识别。
 
 如果这个项目对你有帮助，欢迎点一个 ⭐ **[Star](https://github.com/msz-legend/dsh-mobile-agent)**——这是作者持续维护的最大动力。
 
