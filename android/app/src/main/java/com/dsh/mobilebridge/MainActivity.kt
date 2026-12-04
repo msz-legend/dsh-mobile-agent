@@ -62,11 +62,11 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.zxing.integration.android.IntentIntegrator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
@@ -2013,16 +2013,22 @@ class MainActivity : AppCompatActivity() {
             status == WebSocketManager.ConnectionStatus.CONNECTED && isAccessibilityServiceEnabled() -> {
                 R.string.status_operable to R.color.success
             }
+
             status == WebSocketManager.ConnectionStatus.CONNECTED -> {
                 R.string.status_connected_no_a11y to R.color.warning
             }
+
             status == WebSocketManager.ConnectionStatus.DISCONNECTED -> {
                 R.string.status_disconnected to R.color.error
             }
+
             status == WebSocketManager.ConnectionStatus.CONNECTING -> {
                 R.string.status_connecting to R.color.warning
             }
-            else -> R.string.status_reconnecting to R.color.warning
+
+            else -> {
+                R.string.status_reconnecting to R.color.warning
+            }
         }
 
     private fun renderTopBarStatus(status: WebSocketManager.ConnectionStatus) {
