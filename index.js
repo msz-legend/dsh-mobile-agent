@@ -34,10 +34,20 @@ import { createApprovalBridge } from './lib/approval-bridge.js'
 import { createControlPlane } from './lib/control-plane.js'
 import { createPhoneProfileStore } from './lib/phone-profile.js'
 import { createAppMemoryStore } from './lib/app-memory-store.js'
+import { createPersonalAgent } from './lib/personal-agent.js'
 import { planStep as orchestratorPlanStep, finalizeLearning } from './lib/learning-orchestrator.js'
 import { buildFromDemonstration } from './lib/demonstration-recorder.js'
 import { createPlanRunner } from './lib/plan-runner.js'
+import { createFlowRunner } from './lib/flow-runner.js'
+import { createSkillStore } from './lib/skill-store.js'
+import { createSkillRunner } from './lib/skill-runner.js'
+import { registerSkillTool } from './lib/register-skill-tool.js'
 import { PHONE_RISK_BY_CAP } from './lib/phone-plan-schema.js'
+import {
+  ATOMIC_PHONE_TOOL_NAMES,
+  ATOMIC_PHONE_TOOL_SPECS,
+  buildAtomicDefinition,
+} from './lib/atomic-phone-tools.js'
 import { createVisionService } from './lib/vision-service.js'
 import { createDshVisionBridge } from './lib/dsh-vision-bridge.js'
 import { createScreenshotStore } from './lib/screenshot-store.js'
@@ -72,6 +82,7 @@ const DEFAULTS = {
   edgeHost: '127.0.0.1',
   edgePort: 8787,
   publicBase: '',
+  backupPublicBase: '',
   storeDir: '',
   approvalTimeoutMs: 60_000,
   approvalTimeoutRemoteMs: 30_000,
@@ -129,15 +140,18 @@ export function isPhoneModeOn(sessionId) {
 }
 
 /** 手机工具清单。手机模式是**追加式**的：开启时这些工具与电脑端工具同时可用；
- *  关闭时只把这些工具藏起来（电脑端工具始终可用）。只列真正注册为 agent tool 的名字；
- *  phone_tap / phone_input 等是 phone_control 的 action，不是独立工具，
- *  写在这里是为了让系统提示与 gate 使用同一份清单，避免两处漂移。 */
+ *  关闭时只把这些工具藏起来（电脑端工具始终可用）。原子工具是独立注册的一等工具；
+ *  phone_control / run_plan 保留为兼容别名（一次审批的多步流程请用 phone_flow）。 */
 export const PHONE_MODE_TOOL_NAMES = Object.freeze([
-  'phone_control',
-  'run_plan',
+  ...ATOMIC_PHONE_TOOL_NAMES,
+  'phone_flow',
   'phone_profile',
   'phone_learn',
+  'app_memory',
+  'skill_run',
   'vision_locate',
+  'phone_control',
+  'run_plan',
 ])
 
 const PHONE_MODE_TOOL_SET = new Set(PHONE_MODE_TOOL_NAMES)
@@ -173,6 +187,7 @@ function normalize(raw) {
   if (typeof input.edgeHost === 'string' && input.edgeHost.trim() !== '') config.edgeHost = input.edgeHost.trim()
   config.edgePort = asPositiveInt(input.edgePort, DEFAULTS.edgePort)
   if (typeof input.publicBase === 'string') config.publicBase = input.publicBase.trim()
+  if (typeof input.backupPublicBase === 'string') config.backupPublicBase = input.backupPublicBase.trim()
   if (typeof input.storeDir === 'string' && input.storeDir.trim() !== '') config.storeDir = input.storeDir.trim()
   config.approvalTimeoutMs = asPositiveInt(input.approvalTimeoutMs, DEFAULTS.approvalTimeoutMs)
   config.approvalTimeoutRemoteMs = asPositiveInt(input.approvalTimeoutRemoteMs, DEFAULTS.approvalTimeoutRemoteMs)
@@ -203,7 +218,7 @@ function normalize(raw) {
  * 读取本地隧道机密（Cloudflare 命名隧道 token 与固定域名、SakuraFrp 访问密钥）。
  *
  * 为什么放本地文件而不是配置：机密绝不能写进仓库/cordis.patch.yml 被提交。
- * 文件：<storeDir>/tunnel.json  =>  { "token": "...", "publicBase": "https://dsh.example.com", "sakura": { "token": "...", "tunnelId": "...", "domain": "" } }
+ * 文件：<storeDir>/tunnel.json  =>  { "token": "...", "publicBase": "https://dsh.example.com", "backupPublicBase": "https://backup.example.com", "sakura": { "token": "...", "tunnelId": "...", "domain": "" } }
  * 仅在配置里对应项为空时才采用；读取失败静默（保持 quick/LAN 等既有行为）。
  */
 function readLocalTunnelConfig(dir) {
@@ -308,7 +323,8 @@ function summarizeObservationData(data) {
     action: data?.action,
     instructionId: data?.instructionId,
     deviceId: data?.deviceId,
-    imageRef: data?.imageRef,
+    imageRef: data?.imageRef ?? data?.screenshotRef,
+    screenshotRef: data?.screenshotRef ?? data?.imageRef,
     imagePath: data?.imagePath,
     imageBytes: data?.imageBytes,
     mimeType: data?.mimeType,
@@ -420,8 +436,8 @@ async function processScreenshotCapture({ action, instruction, data, screenshotS
   if (action !== 'observe') return
 
   const payload = instruction?.payload ?? {}
-  const wantsOcr = payload.withOcr !== false
-  const wantsSom = payload.withSom !== false
+  const wantsOcr = payload.withOcr === true
+  const wantsSom = payload.withSom === true
 
   if (!wantsOcr) {
     data.ocr = { status: 'skipped', reason: 'disabled', text: '', boxes: [] }
@@ -796,7 +812,7 @@ export function registerPhoneModePrompt(ctx) {
           //  dsh-agent/src/dispatch.ts:174-175 assembleContextFor），
           // 所以这里按 context.agent.id 出不同文案，而不是全局一个状态。
           text: (context) => (isPhoneModeOn(context?.agent?.id ?? context?.agent?.session?.id)
-            ? `PHONE MODE IS ON FOR THIS SESSION (ADDITIVE, SESSION-SCOPED ONLY): the user enabled "AI control phone" for this session. These phone-control tools are now additionally available — ${PHONE_MODE_TOOL_NAMES.join(', ')} — alongside your normal computer-side tools, which remain fully usable (pwsh, file read/write/edit, glob, grep, web tools, skills, etc.). Choose per task: when the user asks about their phone (a countdown, a call, an app, phone brightness/volume, reading the phone screen), use the phone tools; when the work is on the computer (code, files, builds, research), use the computer tools. Do not refuse a computer-side tool just because phone mode is on, and do not route a phone request to a computer tool. Call phone_profile first, read the UI tree before tapping, and describe what you are about to do. While phone mode is ON, non-banned phone actions (reads, taps, input, swipes, navigation, screenshots, volume, etc.) execute immediately without an approval card; C3 high-risk actions (delete, payment, shutdown, screen lock, factory reset) are hard-blocked and must never be attempted. Never claim a C3 action executed.`
+            ? `PHONE MODE IS ON FOR THIS SESSION (ADDITIVE, SESSION-SCOPED ONLY): the user enabled "AI control phone" for this session. These phone-control tools are now additionally available — ${PHONE_MODE_TOOL_NAMES.join(', ')} — alongside your normal computer-side tools, which remain fully usable (pwsh, file read/write/edit, glob, grep, web tools, skills, etc.). Choose per task: when the user asks about their phone (a countdown, a call, an app, phone brightness/volume, reading the phone screen), use the phone tools; when the work is on the computer (code, files, builds, research), use the computer tools. Do not refuse a computer-side tool just because phone mode is on, and do not route a phone request to a computer tool. Call phone_profile first, read the UI tree before tapping, and describe what you are about to do. For a matching verified skill use skill_run; for a known multi-step non-C3 workflow prefer phone_flow over repeated individual calls, while retaining approval and verification. Prefer UI tree alone when sufficient; request OCR or Set-of-Marks explicitly only when needed. While phone mode is ON, non-banned phone actions (reads, taps, input, swipes, navigation, screenshots, volume, etc.) execute immediately without an approval card; C3 high-risk actions (delete, payment, shutdown, screen lock, factory reset) are hard-blocked and must never be attempted. Never claim a C3 action executed.`
             : 'Phone mode is currently OFF for this session, so phone-control tools are hidden. The user can switch "AI control phone" on in the composer for this session; after that the phone tools become additionally available while computer-side tools keep working as usual. Do not claim to control the phone while phone mode is off.'),
         })
       } catch (error) { /* systemPrompt.section unavailable — degrade silently */ }
@@ -904,6 +920,122 @@ function registerPhoneControlAgentTool(ctx, phoneControlTool, log) {
     }
   } catch (error) {
     log?.(`[phone-control] agent tool registration skipped: ${error?.message ?? error}`)
+    return null
+  }
+}
+
+/**
+ * 注册 15 个非 C3 原子手机工具。
+ *
+ * 每个 schema 只暴露一个动作，避免模型在 18 个 action 的 phone_control 大枚举里
+ * 反复读说明；执行仍统一委托 phoneControlTool.invoke，因此审批/C2/C3/失去连接
+ * fail-closed 完全复用，不为“拆细”开旁路。
+ */
+function registerAtomicPhoneTools(ctx, phoneControlTool, log) {
+  const tools = resolveTools(ctx)
+  if (tools === null) return null
+  const register = tools.register
+  if (typeof register !== 'function' || typeof phoneControlTool?.invoke !== 'function') return null
+
+  const outputSchema = {
+    type: 'object',
+    additionalProperties: true,
+    properties: {
+      status: { type: 'string' },
+      data: { type: 'object', additionalProperties: true },
+      error: { type: 'object', additionalProperties: true },
+    },
+  }
+  const render = observationRender
+
+  try {
+    const disposers = ATOMIC_PHONE_TOOL_SPECS.map((spec) => {
+      const definition = buildAtomicDefinition(spec, {
+        outputSchema,
+        render,
+        invoke: (args, exec) => phoneControlTool.invoke(args, {
+          sessionId: exec?.agent?.id ?? exec?.agent?.session?.id,
+        }),
+      })
+      return register.call(tools, definition)
+    })
+    return () => {
+      for (const dispose of disposers) { try { dispose?.() } catch { /* noop */ } }
+    }
+  } catch (error) {
+    log?.(`[phone-atomic-tools] registration skipped: ${error?.message ?? error}`)
+    return null
+  }
+}
+
+/**
+ * 注册 phone_flow：一次审批执行多步非 C3 手机流程。
+ */
+function registerPhoneFlowTool(ctx, flowRunner, log) {
+  const tools = resolveTools(ctx)
+  if (tools === null) return null
+  const register = tools.register
+  if (typeof register !== 'function' || typeof flowRunner?.run !== 'function') return null
+
+  const outputSchema = {
+    type: 'object',
+    additionalProperties: true,
+    properties: {
+      status: { type: 'string' },
+      data: { type: 'object', additionalProperties: true },
+      error: { type: 'object', additionalProperties: true },
+      summary: { type: 'string' },
+    },
+  }
+
+  try {
+    const definition = {
+      name: 'phone_flow',
+      description:
+        'Run a multi-step phone workflow with one approval and one dispatch. Use this instead of run_plan when several non-C3 steps belong to one intent. Steps are declarative {cap,args}; make_call and send_sms are hard-blocked by long-term C3 policy. In phone mode the single approval may be auto-approved by the session-scoped bridge; outside phone mode the user still gets one approval card. Returns per-step results from the device.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          plan: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              intent: { type: 'string' },
+              steps: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  additionalProperties: false,
+                  properties: {
+                    cap: { type: 'string' },
+                    args: { type: 'object', additionalProperties: true },
+                  },
+                  required: ['cap'],
+                },
+              },
+              on_failure: { type: 'string', enum: ['stop_and_report', 'continue'] },
+              max_steps: { type: 'number' },
+            },
+            required: ['steps'],
+          },
+          deviceId: { type: 'string' },
+          callId: { type: 'string' },
+        },
+        required: ['plan'],
+      },
+      output: { schema: outputSchema, render: observationRender },
+      execute: async (args, exec) => flowRunner.run({
+        plan: args?.plan,
+        callId: typeof args?.callId === 'string' && args.callId ? args.callId : exec?.toolCallId ?? 'phone-flow',
+        deviceId: args?.deviceId,
+        sessionId: exec?.agent?.id ?? exec?.agent?.session?.id ?? '',
+      }),
+    }
+    const dispose = register.call(tools, definition)
+    return () => { try { dispose?.() } catch { /* noop */ } }
+  } catch (error) {
+    log?.(`[phone-flow] agent tool registration skipped: ${error?.message ?? error}`)
     return null
   }
 }
@@ -1072,7 +1204,7 @@ function registerLearnTool(ctx, appMemory, phoneProfile, log) {
  * 截图经 DSH attachments 落盘为不可变附件（用户已确认接受落盘换零外部依赖）。
  * 与画像同款降级注册。
  */
-function registerVisionLocateTool(ctx, log) {
+function registerVisionLocateTool(ctx, log, screenshotStore) {
   const tools = resolveTools(ctx)
   if (tools === null) return null
   const register = tools.register
@@ -1088,12 +1220,13 @@ function registerVisionLocateTool(ctx, log) {
     const def = {
       name: 'vision_locate',
       description:
-        'Fallback visual grounding when the UI tree is insufficient (self-drawn/Canvas/no semantic nodes). Give a phone screenshot (base64 from phone_control screenshot), a target element description, pixel width/height and package name. Image recognition uses the vision-capable model referenced by the current DSH session (no external gateway): if the selected model has no image modality it reports model-not-vision and asks to switch models. Returns screen coordinates {x,y} plus bbox. Sensitive pages (WeChat/contacts/SMS/payment/password) are refused (C2). It NEVER taps by itself — use phone_control tap with the returned point, which still requires on-phone approval. The screenshot is admitted through DSH attachments and stored as an immutable attachment.',
+        'Fallback visual grounding when the UI tree is insufficient (self-drawn/Canvas/no semantic nodes). Prefer screenshotRef returned by phone_screenshot / phone_observe: it reuses the process-local screenshot attachment, avoids passing base64 through the conversation, and lets this tool infer width/height/mimeType. You may still pass imageBase64 + width + height for compatibility. Give a target element description; packageName/pageText are used for C2 blocking. Image recognition uses the vision-capable model referenced by the current DSH session (no external gateway): if the selected model has no image modality it reports model-not-vision and asks to switch models. Returns screen coordinates {x,y} plus bbox. Sensitive pages (WeChat/contacts/SMS/payment/password) are refused (C2). It NEVER taps by itself — use phone_tap with the returned point. The screenshot is admitted through DSH attachments and stored as an immutable attachment.',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
-          imageBase64: { type: 'string' },
+          screenshotRef: { type: 'string', description: 'Preferred. screenshot:// ref returned by phone_screenshot or phone_observe in this process.' },
+          imageBase64: { type: 'string', description: 'Compatibility fallback when no screenshotRef is available.' },
           target: { type: 'string' },
           width: { type: 'number' },
           height: { type: 'number' },
@@ -1102,7 +1235,7 @@ function registerVisionLocateTool(ctx, log) {
           captureContext: { type: 'object', additionalProperties: true },
           currentContext: { type: 'object', additionalProperties: true },
         },
-        required: ['imageBase64', 'target', 'width', 'height'],
+        required: ['target'],
       },
       output: {
         schema: {
@@ -1124,14 +1257,39 @@ function registerVisionLocateTool(ctx, log) {
         if (pageCheck.allowed === false) {
           return { ok: false, reason: 'c2-page-blocked', summary: `已拦截：${pageCheck.reason ?? 'c2-page-blocked'}` }
         }
+        let image = a?.imageBase64
+        let mimeType
+        if (typeof a?.screenshotRef === 'string' && a.screenshotRef.trim() !== '') {
+          const stored = typeof screenshotStore?.load === 'function'
+            ? screenshotStore.load(a.screenshotRef.trim())
+            : null
+          if (!stored) {
+            return {
+              ok: false,
+              reason: 'screenshot-ref-invalid',
+              summary: 'screenshotRef 无效或已过期；请重新调用 phone_screenshot / phone_observe 获取引用，或改用 imageBase64。',
+            }
+          }
+          image = stored.bytes
+          mimeType = stored.mimeType
+          a.width = Number.isFinite(Number(a?.width)) && Number(a?.width) > 0 ? Number(a.width) : stored.width
+          a.height = Number.isFinite(Number(a?.height)) && Number(a?.height) > 0 ? Number(a.height) : stored.height
+          a.captureContext = { pixelWidth: stored.width, pixelHeight: stored.height, ...(a?.captureContext ?? {}) }
+        }
+        const widthValue = Number(a?.width)
+        const heightValue = Number(a?.height)
+        if (!image || !Number.isFinite(widthValue) || widthValue <= 0 || !Number.isFinite(heightValue) || heightValue <= 0) {
+          return { ok: false, reason: 'invalid-input', summary: '需要 screenshotRef，或同时提供 imageBase64、width、height。' }
+        }
         // 当前会话选中的模型（跟随用户引用模型）；signal 用于协作式取消。
         let selection = null
         try { selection = exec?.agent?.model?.current?.() ?? null } catch { /* 无 agent 上下文 */ }
         const r = await vision.locateInScreenshot({
-          image: a?.imageBase64,
+          image,
           target: a?.target,
-          width: a?.width,
-          height: a?.height,
+          width: widthValue,
+          height: heightValue,
+          mimeType,
           captureContext: a?.captureContext,
           currentContext: a?.currentContext,
           selection,
@@ -1145,7 +1303,7 @@ function registerVisionLocateTool(ctx, log) {
         }
         return lossless({
           ok: true, point: r.point, bbox: r.bbox, reason: r.reason,
-          summary: `定位到 (${r.point.x},${r.point.y})，请用 phone_control tap 点击（仍需人工批准）`,
+          summary: `定位到 (${r.point.x},${r.point.y})，请用 phone_tap 点击`,
         })
       },
     }
@@ -1195,7 +1353,10 @@ export function createPhoneControlTool({
       // run_plan：声明式计划走分级审批编排（plan-runner 内部按 riskLevel 弹卡），
       // 不在此处再做单次审批——否则会对同一意图弹两次卡。plan-runner 仍复用
       // bridge.requestDeviceApproval，审批门不被绕过。
-      if (check.action === 'run_plan' && planRunner) {
+      if (check.action === 'run_plan') {
+        if (!planRunner || typeof planRunner.run !== 'function') {
+          return { status: 'error', error: { code: 'plan-runner-unavailable', message: 'run_plan requires the validated plan runner' } }
+        }
         return lossless(await planRunner.run({
           plan: input.payload?.plan,
           callId: input.callId,
@@ -1283,6 +1444,13 @@ export function apply(ctx, raw) {
     localTunnel.publicBase.trim() !== ''
   ) {
     merged.publicBase = localTunnel.publicBase.trim()
+  }
+  if (
+    (typeof merged.backupPublicBase !== 'string' || merged.backupPublicBase.trim() === '') &&
+    typeof localTunnel.backupPublicBase === 'string' &&
+    localTunnel.backupPublicBase.trim() !== ''
+  ) {
+    merged.backupPublicBase = localTunnel.backupPublicBase.trim()
   }
   // 本地 tunnel.json 里的 SakuraFrp 机密（{ token, tunnelId, domain }）：仅配置为空时补。
   const localSakura = localTunnel.sakura !== null && typeof localTunnel.sakura === 'object' ? localTunnel.sakura : {}
@@ -1445,6 +1613,30 @@ export function apply(ctx, raw) {
   const appMemory = createAppMemoryStore({ log })
   if (typeof ctx.provide === 'function') ctx.provide('dshMobileBridgeAppMemory', appMemory)
 
+  /**
+   * Personal Agent（MVP）：默认空规则 + shadow 模式。规则只存本机 PC。
+   * 事件入口挂在 controlPlane 的 type:'event' 分支；执行复用 planRunner 的审批门。
+   */
+  const personalAgent = createPersonalAgent({
+    log,
+    notify: (payload) => {
+      hub.broadcast(payload)
+    },
+    executePlan: async (plan) => {
+      // 手机模式是会话级的；Personal Agent 必须借用当前已开启手机模式的会话 id，
+      // 否则 planRunner 的审批卡会走手机端人工确认，而不是本会话的自动放行。
+      const sessionId = process.env.DSH_SESSION_ID || phoneModeStore.enabledSessions().find((id) => id !== '') || ''
+      return planRunner.run({
+        plan: { steps: plan.instructions },
+        callId: `personal-agent-${plan.ruleId ?? 'rule'}`,
+        deviceId: null,
+        sessionId,
+      })
+    },
+  })
+
+  if (typeof ctx.provide === 'function') ctx.provide('dshMobileBridgePersonalAgent', personalAgent)
+
   const controlPlane = createControlPlane({
     config,
     log,
@@ -1453,6 +1645,7 @@ export function apply(ctx, raw) {
     onProfile: (profile) => {
       phoneProfile.ingest(profile)
     },
+    personalAgent,
   })
 
   const planRunner = createPlanRunner({ bridge, controlPlane, riskByCap: PHONE_RISK_BY_CAP, log })
@@ -1465,7 +1658,19 @@ export function apply(ctx, raw) {
     ocrService,
     somService,
   })
-  if (typeof ctx.provide === 'function') ctx.provide('dshMobileBridgePhoneControl', phoneControlTool)
+  const flowRunner = createFlowRunner({
+    bridge,
+    controlPlane,
+    riskByCap: PHONE_RISK_BY_CAP,
+    log,
+  })
+  const skillStore = createSkillStore({ log })
+  const skillRunner = createSkillRunner({ skillStore, flowRunner, log })
+  if (typeof ctx.provide === 'function') {
+    ctx.provide('dshMobileBridgePhoneControl', phoneControlTool)
+    ctx.provide('dshMobileBridgeSkillStore', skillStore)
+    ctx.provide('dshMobileBridgeSkillRunner', skillRunner)
+  }
 
   /**
    * 手机通知直连（会话完成 / 需要澄清 / 工具审批）→ 控制通道 `notify` 帧 → App 系统通知。
@@ -1490,9 +1695,21 @@ export function apply(ctx, raw) {
   const disposePhoneControlTool = registerPhoneControlAgentTool(ctx, phoneControlTool, log)
   if (disposePhoneControlTool) ctx.effect(() => () => disposePhoneControlTool())
 
+  // 原子工具：单一职责 schema，内部仍走 phoneControlTool 的审批/安全门。
+  const disposeAtomicPhoneTools = registerAtomicPhoneTools(ctx, phoneControlTool, log)
+  if (disposeAtomicPhoneTools) ctx.effect(() => () => disposeAtomicPhoneTools())
+
+  // 一次审批的多步流程入口（非 C3；make_call/send_sms 硬拒绝）。
+  const disposePhoneFlowTool = registerPhoneFlowTool(ctx, flowRunner, log)
+  if (disposePhoneFlowTool) ctx.effect(() => () => disposePhoneFlowTool())
+
   // AppMemory 配方沉淀注册为 agent 只读/管理工具（本机 PC，不含凭证，不绕过审批）。
   const disposeAppMemoryTool = registerAppMemoryTool(ctx, appMemory, log)
   if (disposeAppMemoryTool) ctx.effect(() => () => disposeAppMemoryTool())
+
+  // Skill 确定性重放入口：list 供模型按 Description 判断，run 不经模型直接下发 plan。
+  const disposeSkillTool = registerSkillTool(ctx, { skillStore, skillRunner, appMemory, log })
+  if (disposeSkillTool) ctx.effect(() => () => disposeSkillTool())
 
   // 陌生 App 自主学习决策入口（plan/record/finalize，C2/C3 硬拦截，不直接驱动手机）。
   const disposeLearnTool = registerLearnTool(ctx, appMemory, phoneProfile, log)
@@ -1500,7 +1717,7 @@ export function apply(ctx, raw) {
 
   // 视觉兜底定位（D6）：UI 树不足时经当前 DSH 会话引用的视觉模型识图→屏幕坐标，
   // C2 敏感页禁止上传，不直接驱动手机。
-  const disposeVisionTool = registerVisionLocateTool(ctx, log)
+  const disposeVisionTool = registerVisionLocateTool(ctx, log, screenshotStore)
   if (disposeVisionTool) ctx.effect(() => () => disposeVisionTool())
 
   // 实时工具门：开关手机模式时，立刻把电脑工具从 agent 的 schema 列表里移除，
@@ -1645,6 +1862,9 @@ export function apply(ctx, raw) {
         phoneProfile,
         phoneControlTool,
         appMemory,
+        personalAgent,
+        skillStore,
+        skillRunner,
         // Tailscale 一键接入：把固定地址立即应用到运行中的 config，并清缓存让二维码即时更新。
         setPublicBase: (url) => {
           config.publicBase = typeof url === 'string' ? url : ''
@@ -1764,38 +1984,3 @@ export function apply(ctx, raw) {
 
   return undefined
 }
-  backupPublicBase: '',
-  if (typeof input.backupPublicBase === 'string') config.backupPublicBase = input.backupPublicBase.trim()
-  if (
-    (typeof merged.backupPublicBase !== 'string' || merged.backupPublicBase.trim() === '') &&
-    typeof localTunnel.backupPublicBase === 'string' &&
-    localTunnel.backupPublicBase.trim() !== ''
-  ) {
-    merged.backupPublicBase = localTunnel.backupPublicBase.trim()
-  }
-import { createPersonalAgent } from './lib/personal-agent.js'
-  /**
-   * Personal Agent（MVP）：默认空规则 + shadow 模式。规则只存本机 PC。
-   * 事件入口挂在 controlPlane 的 type:'event' 分支；执行复用 planRunner 的审批门。
-   */
-  const personalAgent = createPersonalAgent({
-    log,
-    notify: (payload) => {
-      hub.broadcast(payload)
-    },
-    executePlan: async (plan) => {
-      // 手机模式是会话级的；Personal Agent 必须借用当前已开启手机模式的会话 id，
-      // 否则 planRunner 的审批卡会走手机端人工确认，而不是本会话的自动放行。
-      const sessionId = process.env.DSH_SESSION_ID || phoneModeStore.enabledSessions().find((id) => id !== '') || ''
-      return planRunner.run({
-        plan: { steps: plan.instructions },
-        callId: `personal-agent-${plan.ruleId ?? 'rule'}`,
-        deviceId: null,
-        sessionId,
-      })
-    },
-  })
-
-  if (typeof ctx.provide === 'function') ctx.provide('dshMobileBridgePersonalAgent', personalAgent)
-
-    personalAgent,

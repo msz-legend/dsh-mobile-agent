@@ -76,6 +76,9 @@ try {
     assert.doesNotMatch(text, /ONLY these phone-control tools exist right now/)
     assert.match(text, /execute immediately without an approval card/)
     assert.match(text, /C3 high-risk actions/)
+    assert.match(text, /matching verified skill use skill_run/)
+    assert.match(text, /prefer phone_flow/)
+    assert.match(text, /OCR or Set-of-Marks explicitly only when needed/)
     // 用户拍板「不继承」：不能再宣称覆盖子代理/派生会话。
     assert.doesNotMatch(text, /CARRIED THROUGH THE WHOLE CHAIN/)
     assert.doesNotMatch(text, /every subagent\/fork\/delegation you spawn/)
