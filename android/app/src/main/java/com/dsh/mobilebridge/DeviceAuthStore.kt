@@ -5,26 +5,10 @@ package com.dsh.mobilebridge
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 
 /** Stores device token + connection channels in EncryptedSharedPreferences (§6). */
 class DeviceAuthStore(context: Context) {
-    private val prefs: SharedPreferences
-
-    init {
-        val masterKey = MasterKey.Builder(context)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-
-        prefs = EncryptedSharedPreferences.create(
-            context,
-            "dsh_mobile_bridge_auth",
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
-    }
+    private val prefs: SharedPreferences = SecurePrefsProvider.authPrefs(context)
 
     var deviceToken: String?
         get() = prefs.getString(KEY_TOKEN, null)

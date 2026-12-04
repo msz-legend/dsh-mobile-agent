@@ -20,6 +20,12 @@ import java.util.concurrent.Executors
  */
 class DshApplication : Application() {
 
+    companion object {
+        // A/B 开关：冷启动优化期用两次 Release 构建对比「预热 vs 不预热」，
+        // 选出的值就是最终发布值；不是用户可配置项。
+        private const val WEBVIEW_WARMUP_ENABLED = true
+    }
+
     override fun onCreate() {
         super.onCreate()
         StartupInstrument.mark("app.onCreate.start")
@@ -28,9 +34,14 @@ class DshApplication : Application() {
     }
 
     private fun warmUpWebView() {
+        if (!WEBVIEW_WARMUP_ENABLED) {
+            StartupInstrument.markOnce("webview.warmup.disabled")
+            return
+        }
         val executor = Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "dsh-webview-warmup").apply { isDaemon = true }
         }
+        StartupInstrument.mark("webview.warmup.start")
         try {
             val config = WebViewStartUpConfig.Builder(executor)
                 // UI 线程相关的启动任务留到真正 attach WebView 时做，避免拖慢首帧。
@@ -50,7 +61,6 @@ class DshApplication : Application() {
                     }
                 }
             )
-            StartupInstrument.mark("webview.warmup.start")
         } catch (e: Throwable) {
             // 不支持的 provider 会抛 UnsupportedOperationException；预热失败不影响主流程。
             StartupInstrument.mark("webview.warmup.unsupported")
