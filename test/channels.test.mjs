@@ -27,6 +27,26 @@ test('buildChannels: 组装所有通道并按 base 去重', () => {
   assert.equal(channels[4].kind, 'lan')
 })
 
+test('buildChannels: 备用公网通道排在 LAN 前并与主通道去重', () => {
+  const channels = buildChannels({
+    publicBase: 'https://primary.example/',
+    backupPublicBase: 'https://backup.example/',
+    lanAddress: '192.168.1.9',
+  })
+  assert.deepEqual(
+    channels.map((c) => c.base),
+    ['https://primary.example', 'https://backup.example', 'http://192.168.1.9:8787'],
+  )
+  assert.equal(channels[1].id, 'public-backup')
+  assert.equal(channels[1].kind, 'public-backup')
+
+  const deduped = buildChannels({
+    publicBase: 'https://same.example/',
+    backupPublicBase: 'https://same.example/backup',
+  })
+  assert.equal(deduped.length, 1)
+})
+
 test('buildChannels: 无 Tailscale/无 LAN 时只保留主通道', () => {
   const channels = buildChannels({ publicBase: 'http://127.0.0.1:8787' })
   assert.equal(channels.length, 1)
