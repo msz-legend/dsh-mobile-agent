@@ -57,6 +57,9 @@ docs/screenshots/promo-v06/
 /android/*.iml
 # 打包产物由 GitHub Releases 托管，不入库
 /*.apk
+/dist/
+/_shots/
+/原型/
 
 # 发布清理：开发过程文档 / QA 归档 / 端到端探针（非运行所需，保留本地、不入库）
 /.superpowers/
