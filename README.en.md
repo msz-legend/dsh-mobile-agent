@@ -17,9 +17,9 @@
 
 ---
 
-## 📥 Download the Android APP (v0.8.1, officially signed)
+## 📥 Download the Android APP (v0.8.3, officially signed)
 
-**[⬇️ Download APK](https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.8.1/dsh-mobile-agent-v0.8.1.apk)** (Android 10+, 14 MB)
+**[⬇️ Download APK](https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.8.3/dsh-mobile-agent-v0.8.3.apk)** (Android 10+, 14 MB)
 
 Install steps:
 1. Download the APK on your phone and tap to install. When prompted about "unknown sources", choose **Allow** (first-time install requires enabling "install unknown apps" in settings).
@@ -33,7 +33,7 @@ Install steps:
 > 🤖 **Agent drives your phone**: 16 atomic capabilities plus plan execution behind a mandatory human-approval gate.
 > 🧠 **Teach once, reuse forever**: record a demonstration → verify → reuse the learned App recipe.
 > 🔐 **Safe by design**: every action needs your confirmation; high-risk actions are never auto-approved.
-> 🆕 **v0.8.1**: adds `observe` (screenshot + local OCR + SoM), recipe-v2 page-signature recall, and notification taps that open the matching session; the APP top bar now shows a channel chip with soft refresh, plus multi-root UI-tree fixes.
+> 🆕 **v0.8.3**: second-level reconnect on network switches (0.7s LAN fail-back measured on device), cloudflared auto-degrades to http2 when QUIC is throttled, PC pushes `channels_changed` proactively, approval/task notifications now go straight to the APP system notification (external push channels removed), and a redesigned waiting experience (breathing logo + progress bar + session-card fallback page).
 
 If this project helps you, please drop a ⭐ [Star](https://github.com/msz-legend/dsh-mobile-agent) — it is what keeps this maintained.
 

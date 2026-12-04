@@ -17,9 +17,9 @@
 
 ---
 
-## 📥 下载安卓 APP（v0.8.1 正式签名版）
+## 📥 下载安卓 APP（v0.8.3 正式签名版）
 
-**[⬇️ 点击下载 APK 安装包](https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.8.1/dsh-mobile-agent-v0.8.1.apk)**（Android 10+，14 MB）
+**[⬇️ 点击下载 APK 安装包](https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.8.3/dsh-mobile-agent-v0.8.3.apk)**（Android 10+，14 MB）
 
 安装步骤：
 1. 用手机下载上面的 APK 并点击安装；系统提示「未知来源」时选择**允许**（首次安装需在设置里开启「安装未知应用」权限）。
@@ -33,7 +33,7 @@
 > 🤖 **Agent 操作手机**：16 项原子能力 + 规划执行 + 强制人工审批，让 DSH 的 AI 安全地点亮你的手机屏幕。
 > 🧠 **教一次就会**：录制式示范 → 校验 → 复用，Agent 自己沉淀每个 App 的操作配方。
 > 🔐 **安全可控**：每一条操作都要经过你的确认，高危动作永不允许自动放行。
-> 🆕 **v0.8.2**：换网秒级重连——Wi-Fi ↔ 蜂窝切换/回切不再等 30s+，同网段自动直连；cloudflared QUIC 被掐断时自动降级 http2；PC 网络变化主动推 `channels_changed`；审批/任务通知改为 APP 系统通知直达（移除 ntfy/Bark/企微/飞书/钉钉/Webhook 外部推送）。
+> 🆕 **v0.8.3**：换网秒级重连——Wi-Fi ↔ 蜂窝切换/回切不再等 30s+，同网段自动直连；cloudflared QUIC 被掐断时自动降级 http2；PC 网络变化主动推 `channels_changed`；审批/任务通知改为 APP 系统通知直达（移除 ntfy/Bark/企微/飞书/钉钉/Webhook 外部推送）；断连等待态重做（呼吸 Logo + 进度条 + 会话卡片兜底页）。
 
 如果这个项目对你有帮助，欢迎点一个 ⭐ **[Star](https://github.com/msz-legend/dsh-mobile-agent)**——这是作者持续维护的最大动力。
 

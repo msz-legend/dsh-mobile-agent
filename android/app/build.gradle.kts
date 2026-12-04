@@ -10,10 +10,11 @@ plugins {
 
 // Release signing: read from local.properties (gitignored), never commit the keystore.
 // Expected keys: release.keystore.file / release.keystore.password / release.key.alias / release.key.password
-val localProps = Properties().apply {
-    val f = rootProject.file("local.properties")
-    if (f.exists()) f.inputStream().use { load(it) }
-}
+val localProps =
+    Properties().apply {
+        val f = rootProject.file("local.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
 
 android {
     namespace = "com.dsh.mobilebridge"
@@ -23,8 +24,8 @@ android {
         applicationId = "com.dsh.mobilebridge"
         minSdk = 29
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.8.2"
+        versionCode = 11
+        versionName = "0.8.3"
     }
 
     signingConfigs {
@@ -44,7 +45,7 @@ android {
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
+                "proguard-rules.pro",
             )
             if (!localProps.getProperty("release.keystore.file").isNullOrBlank()) {
                 signingConfig = signingConfigs.getByName("release")
@@ -85,16 +86,16 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.8.2")
     implementation("androidx.fragment:fragment-ktx:1.6.2")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
-    
+
     // OkHttp WebSocket client
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     // WebView 预热 / Profile 预取（冷启动优化）
     implementation("androidx.webkit:webkit:1.13.0")
-    
+
     // Security - EncryptedSharedPreferences
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
-    
+
     // QR 扫码配对（一次性连接码）
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 
