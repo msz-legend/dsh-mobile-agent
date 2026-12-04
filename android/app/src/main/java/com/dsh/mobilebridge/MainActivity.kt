@@ -6,6 +6,9 @@ package com.dsh.mobilebridge
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.animation.Animator
+import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
@@ -18,6 +21,7 @@ import android.provider.Settings
 import android.util.Log
 import android.view.View
 import android.view.accessibility.AccessibilityManager
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.Animation
 import android.view.animation.RotateAnimation
 import android.view.inputmethod.InputMethodManager
@@ -38,7 +42,6 @@ import android.widget.CheckBox
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -55,11 +58,15 @@ import com.dsh.mobilebridge.control.RouteSelector
 import com.dsh.mobilebridge.control.WebSocketManager
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.zxing.integration.android.IntentIntegrator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
@@ -82,7 +89,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webLoadOverlay: View
     private lateinit var webLoadLoading: View
     private lateinit var webLoadMessage: TextView
-    private lateinit var webLoadProgress: ProgressBar
+    private lateinit var webLoadProgress: LinearProgressIndicator
+    private lateinit var webLoadSubMessage: TextView
+    private lateinit var webLoadLogo: View
+    private lateinit var webLoadHalo: View
 
     // DMB-026：连接失败兜底页（原型「连接失败兜底页交互原型」）。
     // 加载态只留 spinner，失败态换成可读的解释 + 明确动作，绝不把原始英文报错页给用户。
@@ -113,6 +123,15 @@ class MainActivity : AppCompatActivity() {
     private var fallbackRecovering = false
     private var fallbackFailAtMs = 0L
     private val fallbackRecoverRunnable = Runnable { finishFallbackRecovery() }
+
+    // 等待反馈：Logo 呼吸动画 + 重连退避进度；离开已连接态的时刻用于「已等待 X 秒」。
+    private var pulseAnimators: List<ObjectAnimator> = emptyList()
+    private var waitTicker: Job? = null
+    private var lastDisconnectedAtElapsed = 0L
+
+    // 兜底页缓存：骨架屏动画 + 延迟入场替换，切页/重绘时统一取消。
+    private val cacheAnimators = mutableListOf<Animator>()
+    private var cacheRowSwapRunnable: Runnable? = null
 
     /** 本次进程内最近一次「Web 页面真的出图」的时刻，用于兜底页事实行的「最近成功」。 */
     private var lastWebOkAtMs = 0L
@@ -177,6 +196,10 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "MainActivity"
+
+        /** 骨架屏停留时长：足够让用户感知「正在恢复」，又不拖慢可点击时间。 */
+        private const val CACHE_SKELETON_MS = 320L
+
         private const val KEY_CONSENT_GIVEN = SecurePrefsProvider.KEY_CONSENT_GIVEN
         private const val KEY_A11Y_PROMPT_DISMISSED = "a11y_prompt_dismissed"
         private const val KEY_AUTOSTART_CONFIRMED = "autostart_confirmed"
@@ -253,6 +276,9 @@ class MainActivity : AppCompatActivity() {
         webLoadLoading = findViewById(R.id.webLoadLoading)
         webLoadMessage = findViewById(R.id.webLoadMessage)
         webLoadProgress = findViewById(R.id.webLoadProgress)
+        webLoadSubMessage = findViewById(R.id.webLoadSubMessage)
+        webLoadLogo = findViewById(R.id.webLoadLogo)
+        webLoadHalo = findViewById(R.id.webLoadHalo)
         // DMB-026：连接失败兜底页（加载态/失败态共用一个覆盖层，只切 visibility）。
         fallbackPage = findViewById(R.id.fallbackPage)
         fallbackCard = findViewById(R.id.fallbackCard)
@@ -798,6 +824,8 @@ class MainActivity : AppCompatActivity() {
         fallbackPage.visibility = View.GONE
         webLoadProgress.visibility = View.VISIBLE
         webLoadMessage.text = getString(R.string.web_loading)
+        startLogoPulse()
+        startWaitTicker()
         webLoadTimeoutRunnable =
             Runnable {
                 if (!webLoadFailed && webView.originalUrl?.isNotEmpty() == true && webLoadOverlay.visibility == View.VISIBLE) {
@@ -874,7 +902,7 @@ class MainActivity : AppCompatActivity() {
 
     /** 离线会话缓存：有缓存时展示最近 6 条，点卡片直接落到对应会话。 */
     private fun renderFallbackCache(show: Boolean) {
-        fallbackCacheList.removeAllViews()
+        clearCacheRows()
         fallbackCacheBlock.visibility = if (show) View.VISIBLE else View.GONE
         if (!show) return
         val now = System.currentTimeMillis()
@@ -883,23 +911,94 @@ class MainActivity : AppCompatActivity() {
             fallbackCacheBlock.visibility = View.GONE
             return
         }
-        val pad = (12 * resources.displayMetrics.density).toInt()
-        items.forEach { item ->
-            val row =
-                TextView(this).apply {
-                    background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_native_session_card)
-                    text =
-                        buildString {
-                            append(SessionCache.displayTitle(item))
-                            val relative = SessionCache.displayRelative(item.updatedAt, now)
-                            if (relative.isNotEmpty()) append("\n").append(relative)
-                        }
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
-                    textSize = 13f
-                    setPadding(pad, pad, pad, pad)
-                    setOnClickListener { jumpToSession(item.sessionId) }
+        // 先给骨架屏呼吸占位，短暂延迟后换真实卡片逐张入场，
+        // 避免「冷抽一屏静态列表」的观感，也给用户「正在恢复」的预期。
+        renderCacheSkeleton(items.size.coerceAtMost(3))
+        val swap =
+            Runnable {
+                if (fallbackPage.visibility == View.VISIBLE && fallbackCacheBlock.visibility == View.VISIBLE) {
+                    renderCacheItems(items, now)
                 }
+            }
+        cacheRowSwapRunnable = swap
+        fallbackCacheList.postDelayed(swap, CACHE_SKELETON_MS)
+    }
+
+    private fun clearCacheRows() {
+        cacheRowSwapRunnable?.let { fallbackCacheList.removeCallbacks(it) }
+        cacheRowSwapRunnable = null
+        cacheAnimators.forEach { it.cancel() }
+        cacheAnimators.clear()
+        fallbackCacheList.removeAllViews()
+    }
+
+    /** 骨架屏：每张卡两条呼吸占位条，宽度按标题/元信息比例。 */
+    private fun renderCacheSkeleton(count: Int) {
+        val density = resources.displayMetrics.density
+        val pad = (14 * density).toInt()
+        val contentWidth = (resources.displayMetrics.widthPixels * 0.62f).toInt()
+        repeat(count) {
+            val card =
+                LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_native_session_card)
+                    setPadding(pad, pad, pad, pad)
+                }
+            card.addView(
+                View(this).apply {
+                    background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_skeleton_bar)
+                    layoutParams = LinearLayout.LayoutParams(contentWidth, (13 * density).toInt())
+                },
+            )
+            card.addView(
+                View(this).apply {
+                    background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_skeleton_bar)
+                    layoutParams =
+                        LinearLayout.LayoutParams((contentWidth * 0.55f).toInt(), (10 * density).toInt()).apply {
+                            topMargin = (9 * density).toInt()
+                        }
+                },
+            )
+            val pulse =
+                ObjectAnimator.ofFloat(card, View.ALPHA, 0.45f, 1f).apply {
+                    duration = 900L
+                    repeatCount = ObjectAnimator.INFINITE
+                    repeatMode = ObjectAnimator.REVERSE
+                    interpolator = AccelerateDecelerateInterpolator()
+                    start()
+                }
+            cacheAnimators += pulse
+            fallbackCacheList.addView(card)
+        }
+    }
+
+    /** 真实缓存卡：复用原生首屏的 view_native_session，逐张上滑淡入（stagger 70ms）。 */
+    private fun renderCacheItems(
+        items: List<SessionCache.SessionSummary>,
+        now: Long,
+    ) {
+        cacheRowSwapRunnable = null
+        cacheAnimators.forEach { it.cancel() }
+        cacheAnimators.clear()
+        fallbackCacheList.removeAllViews()
+        val lift = 24f * resources.displayMetrics.density
+        items.forEachIndexed { index, item ->
+            val row = layoutInflater.inflate(R.layout.view_native_session, fallbackCacheList, false)
+            row.findViewById<TextView>(R.id.nativeSessionTitle).text = SessionCache.displayTitle(item)
+            row.findViewById<TextView>(R.id.nativeSessionMeta).text =
+                SessionCache.displayRelative(item.updatedAt, now)
+            row.setOnClickListener { jumpToSession(item.sessionId) }
+            row.alpha = 0f
+            row.translationY = lift
             fallbackCacheList.addView(row)
+            row
+                .animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(220L)
+                .setStartDelay(index * 70L)
+                .setInterpolator(AccelerateDecelerateInterpolator())
+                .start()
         }
     }
 
@@ -1008,6 +1107,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun hideWebLoading() {
         cancelWebLoadTimers()
+        stopLogoPulse()
+        stopWaitTicker()
         webLoadOverlay.visibility = View.GONE
         fallbackPage.visibility = View.GONE
         webLoadLoading.visibility = View.VISIBLE
@@ -1018,6 +1119,124 @@ class MainActivity : AppCompatActivity() {
     private fun cancelWebLoadTimers() {
         webLoadTimeoutRunnable?.let { webView.removeCallbacks(it) }
         webLoadTimeoutRunnable = null
+    }
+
+    /** 离开已连接态的时刻；加载遮罩的「已等待 X 秒」与进度条都依赖它。 */
+    private fun trackDisconnectForWaitFeedback(status: WebSocketManager.ConnectionStatus) {
+        if (status == WebSocketManager.ConnectionStatus.CONNECTED) {
+            lastDisconnectedAtElapsed = 0L
+        } else if (lastDisconnectedAtElapsed == 0L) {
+            lastDisconnectedAtElapsed = android.os.SystemClock.elapsedRealtime()
+        }
+    }
+
+    private fun waitElapsedMs(): Long =
+        if (lastDisconnectedAtElapsed == 0L) {
+            0L
+        } else {
+            android.os.SystemClock.elapsedRealtime() - lastDisconnectedAtElapsed
+        }
+
+    /** 呼吸 Logo：缩放 + 光晕 alpha 交替，节奏 1.2s；等待态与失败态共用视觉语言。 */
+    private fun startLogoPulse() {
+        if (pulseAnimators.isNotEmpty()) return
+        val scale =
+            ObjectAnimator
+                .ofPropertyValuesHolder(
+                    webLoadLogo,
+                    PropertyValuesHolder.ofFloat(View.SCALE_X, 0.94f, 1.06f),
+                    PropertyValuesHolder.ofFloat(View.SCALE_Y, 0.94f, 1.06f),
+                ).apply {
+                    duration = 1200L
+                    repeatCount = ObjectAnimator.INFINITE
+                    repeatMode = ObjectAnimator.REVERSE
+                    interpolator = AccelerateDecelerateInterpolator()
+                }
+        val halo =
+            ObjectAnimator.ofFloat(webLoadHalo, View.ALPHA, 0.35f, 0.9f).apply {
+                duration = 1200L
+                repeatCount = ObjectAnimator.INFINITE
+                repeatMode = ObjectAnimator.REVERSE
+                interpolator = AccelerateDecelerateInterpolator()
+            }
+        pulseAnimators = listOf(scale, halo)
+        pulseAnimators.forEach { it.start() }
+    }
+
+    private fun stopLogoPulse() {
+        pulseAnimators.forEach { it.cancel() }
+        pulseAnimators = emptyList()
+        webLoadLogo.scaleX = 1f
+        webLoadLogo.scaleY = 1f
+        webLoadHalo.alpha = 1f
+    }
+
+    /** 500ms 一跳的等待反馈循环：文案跟连接状态，进度条跟重连退避周期。 */
+    private fun startWaitTicker() {
+        stopWaitTicker()
+        waitTicker =
+            scope.launch {
+                while (isActive) {
+                    renderWaitFeedback()
+                    delay(500L)
+                }
+            }
+    }
+
+    private fun stopWaitTicker() {
+        waitTicker?.cancel()
+        waitTicker = null
+    }
+
+    /**
+     * 等待态实时反馈：
+     * - 文案：已连接（在拉页面）→「正在加载控制台」；首连 →「正在连接」；其余 →「正在重新连接」。
+     * - 进度：重连时有固定退避窗口 → 确定进度条在当前窗口内循环填充；
+     *   首连/已连/切通道换 manager 的空窗 → 不定态。
+     */
+    private fun renderWaitFeedback() {
+        if (webLoadLoading.visibility != View.VISIBLE) return
+        webLoadMessage.setText(
+            when (lastConnectionStatus) {
+                WebSocketManager.ConnectionStatus.CONNECTED -> R.string.web_loading
+                WebSocketManager.ConnectionStatus.CONNECTING -> R.string.status_connecting
+                else -> R.string.status_reconnecting
+            },
+        )
+        val elapsedMs = waitElapsedMs()
+        val snapshot =
+            if (lastConnectionStatus == WebSocketManager.ConnectionStatus.CONNECTED) {
+                null
+            } else {
+                ConnectionController.reconnectSnapshot()
+            }
+        if (snapshot == null) {
+            setIndeterminateSafe(true)
+            val elapsedSec = (elapsedMs / 1000L).toInt()
+            if (elapsedSec >= 3) {
+                webLoadSubMessage.visibility = View.VISIBLE
+                webLoadSubMessage.text = getString(R.string.web_wait_elapsed, elapsedSec)
+            } else {
+                webLoadSubMessage.visibility = View.GONE
+            }
+            return
+        }
+        val (attempt, nextDelayMs) = snapshot
+        setIndeterminateSafe(false)
+        webLoadSubMessage.visibility = View.VISIBLE
+        webLoadSubMessage.text =
+            getString(R.string.web_reconnect_sub, attempt + 1, (elapsedMs / 1000L).toInt())
+        val window = (nextDelayMs ?: 30_000L).coerceAtLeast(1_000L)
+        val fraction = ((elapsedMs % window).toFloat() / window).coerceIn(0f, 1f)
+        webLoadProgress.setProgressCompat((fraction * 100f).toInt(), true)
+    }
+
+    /** Material 进度条可见时不允许切 indeterminate，先隐身再切是官方推荐解法。 */
+    private fun setIndeterminateSafe(desired: Boolean) {
+        if (webLoadProgress.isIndeterminate == desired) return
+        webLoadProgress.visibility = View.INVISIBLE
+        webLoadProgress.isIndeterminate = desired
+        webLoadProgress.visibility = View.VISIBLE
     }
 
     private fun checkFirstLaunch() {
@@ -1791,14 +2010,18 @@ class MainActivity : AppCompatActivity() {
      */
     private fun topBarStatusOf(status: WebSocketManager.ConnectionStatus): Pair<Int, Int> =
         when {
-            status == WebSocketManager.ConnectionStatus.CONNECTED && isAccessibilityServiceEnabled() ->
+            status == WebSocketManager.ConnectionStatus.CONNECTED && isAccessibilityServiceEnabled() -> {
                 R.string.status_operable to R.color.success
-            status == WebSocketManager.ConnectionStatus.CONNECTED ->
+            }
+            status == WebSocketManager.ConnectionStatus.CONNECTED -> {
                 R.string.status_connected_no_a11y to R.color.warning
-            status == WebSocketManager.ConnectionStatus.DISCONNECTED ->
+            }
+            status == WebSocketManager.ConnectionStatus.DISCONNECTED -> {
                 R.string.status_disconnected to R.color.error
-            status == WebSocketManager.ConnectionStatus.CONNECTING ->
+            }
+            status == WebSocketManager.ConnectionStatus.CONNECTING -> {
                 R.string.status_connecting to R.color.warning
+            }
             else -> R.string.status_reconnecting to R.color.warning
         }
 
@@ -1905,6 +2128,7 @@ class MainActivity : AppCompatActivity() {
                 renderChannelChip()
                 return@launch
             }
+            trackDisconnectForWaitFeedback(status)
             renderTopBarStatus(status)
         }
     }

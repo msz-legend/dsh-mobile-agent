@@ -135,6 +135,8 @@
     
     <!-- WebView loading/error fallback -->
     <string name="web_loading">正在加载控制台…</string>
+    <string name="web_reconnect_sub">第 %1$d 次尝试 · 已等待 %2$d 秒</string>
+    <string name="web_wait_elapsed">已等待 %1$d 秒</string>
     <string name="web_load_failed">页面加载失败：%1$s</string>
     <string name="web_load_failed_generic">页面加载失败，请检查网络或服务器地址</string>
     <string name="web_load_http_error">页面加载失败（HTTP %1$d）</string>

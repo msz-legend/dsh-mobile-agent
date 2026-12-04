@@ -238,8 +238,8 @@
 
 
     <!-- WebView 加载/错误兜底：覆盖 WebView 区域，避免冷启动或加载失败时白屏。
-         加载态是居中 spinner；失败态换成「兜底页」（原型 DMB-026）：
-         人话解释 + 事实行 + 主动作/切换通道 + 诊断折叠 + 离线会话缓存，
+         加载态是呼吸 Logo + 退避进度条 + 实时等待文案；失败态换成「兜底页」（原型 DMB-026）：
+         人话解释 + 事实行 + 主动作/切换通道 + 诊断折叠 + 离线会话缓存（骨架屏 → 逐张入场），
          绝不把 WebView/Cloudflare 的原始英文报错页丢给用户。 -->
     <FrameLayout
         android:id="@+id/webLoadOverlay"
@@ -254,7 +254,8 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent">
 
-        <!-- 加载态 -->
+        <!-- 加载态：呼吸 Logo + 重连进度条，取代冷转圈。
+             重连中按退避周期循环填充（determinate），首次连接/已恢复为不定态。 -->
         <LinearLayout
             android:id="@+id/webLoadLoading"
             android:layout_width="match_parent"
@@ -263,10 +264,35 @@
             android:orientation="vertical"
             android:padding="32dp">
 
-            <ProgressBar
-                android:id="@+id/webLoadProgress"
+            <FrameLayout
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content" />
+                android:layout_height="wrap_content">
+
+                <View
+                    android:id="@+id/webLoadHalo"
+                    android:layout_width="88dp"
+                    android:layout_height="88dp"
+                    android:background="@drawable/bg_pulse_halo" />
+
+                <ImageView
+                    android:id="@+id/webLoadLogo"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@string/web_loading"
+                    android:src="@drawable/ic_launcher_foreground" />
+            </FrameLayout>
+
+            <com.google.android.material.progressindicator.LinearProgressIndicator
+                android:id="@+id/webLoadProgress"
+                android:layout_width="180dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:indeterminate="true"
+                app:indicatorColor="@color/primary"
+                app:trackColor="#401976D2"
+                app:trackCornerRadius="3dp"
+                app:trackThickness="6dp" />
 
             <TextView
                 android:id="@+id/webLoadMessage"
@@ -277,6 +303,16 @@
                 android:text="@string/web_loading"
                 android:textColor="@color/text_secondary"
                 android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/webLoadSubMessage"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:gravity="center"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp"
+                android:visibility="gone" />
 
         </LinearLayout>
 

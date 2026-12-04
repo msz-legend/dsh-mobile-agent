@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 骨架屏占位条：中性浅灰圆角矩形，alpha 呼吸由动画驱动。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#E4E7EC" />
+    <corners android:radius="6dp" />
+</shape>

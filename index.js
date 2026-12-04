@@ -16,9 +16,6 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createRequire } from 'node:module'
-
-const nodeRequire = createRequire(import.meta.url)
 
 import { createStore } from './lib/store.js'
 import { createPhoneModeStore } from './lib/phone-mode-store.js'
@@ -65,11 +62,8 @@ import { createCloudflared } from './lib/cloudflared.js'
 import { createSakuraFrp } from './lib/sakurafrp.js'
 import { createHostLogin } from './lib/host-login.js'
 import { registerRoutes, DEVICE_COOKIE } from './lib/routes.js'
-import { createNotifyDispatcher } from './lib/push.js'
-import { createTaskNotifier } from './lib/task-notify.js'
 import { createPhoneNotifier } from './lib/phone-notify.js'
-import { createTunnelAlert } from './lib/tunnel-alert.js'
-import { resolvePublicBase } from './lib/tunnel.js'
+import { lanAddresses, resolvePublicBase } from './lib/tunnel.js'
 import { installIndexInjection } from './lib/index-inject.js'
 
 export const name = 'dsh-mobile-bridge'
@@ -102,7 +96,6 @@ const DEFAULTS = {
   sakuraTunnelId: '',
   sakuraBin: 'frpc',
   sakuraDomain: '',
-  taskNotifyEnabled: true,
 }
 
 const asPositiveInt = (value, fallback) => {
@@ -209,7 +202,6 @@ function normalize(raw) {
   config.sakuraTunnelId = typeof input.sakuraTunnelId === 'string' ? input.sakuraTunnelId.trim() : ''
   config.sakuraBin = typeof input.sakuraBin === 'string' && input.sakuraBin.trim() !== '' ? input.sakuraBin.trim() : DEFAULTS.sakuraBin
   config.sakuraDomain = typeof input.sakuraDomain === 'string' ? input.sakuraDomain.trim() : ''
-  config.taskNotifyEnabled = input.taskNotifyEnabled !== false
   config.dshPort = 0
   return config
 }
@@ -815,7 +807,7 @@ export function registerPhoneModePrompt(ctx) {
             ? `PHONE MODE IS ON FOR THIS SESSION (ADDITIVE, SESSION-SCOPED ONLY): the user enabled "AI control phone" for this session. These phone-control tools are now additionally available — ${PHONE_MODE_TOOL_NAMES.join(', ')} — alongside your normal computer-side tools, which remain fully usable (pwsh, file read/write/edit, glob, grep, web tools, skills, etc.). Choose per task: when the user asks about their phone (a countdown, a call, an app, phone brightness/volume, reading the phone screen), use the phone tools; when the work is on the computer (code, files, builds, research), use the computer tools. Do not refuse a computer-side tool just because phone mode is on, and do not route a phone request to a computer tool. Call phone_profile first, read the UI tree before tapping, and describe what you are about to do. For a matching verified skill use skill_run; for a known multi-step non-C3 workflow prefer phone_flow over repeated individual calls, while retaining approval and verification. Prefer UI tree alone when sufficient; request OCR or Set-of-Marks explicitly only when needed. While phone mode is ON, non-banned phone actions (reads, taps, input, swipes, navigation, screenshots, volume, etc.) execute immediately without an approval card; C3 high-risk actions (delete, payment, shutdown, screen lock, factory reset) are hard-blocked and must never be attempted. Never claim a C3 action executed.`
             : 'Phone mode is currently OFF for this session, so phone-control tools are hidden. The user can switch "AI control phone" on in the composer for this session; after that the phone tools become additionally available while computer-side tools keep working as usual. Do not claim to control the phone while phone mode is off.'),
         })
-      } catch (error) { /* systemPrompt.section unavailable — degrade silently */ }
+      } catch { /* systemPrompt.section unavailable — degrade silently */ }
     })
   } catch {
     return null
@@ -1326,7 +1318,6 @@ export function createPhoneControlTool({
   bridge,
   controlPlane,
   planRunner,
-  riskByCap,
   screenshotStore,
   ocrService,
   somService,
@@ -1553,15 +1544,6 @@ export function apply(ctx, raw) {
   /** 浏览器半身的加载回执，用于自证客户端确实注册成功。 */
   const clientHello = { count: 0, lastAt: 0, href: undefined, note: undefined }
 
-  // 审批桥接：Host 侧唯一需要真正参与宿主逻辑的模块。
-  // 通知调度器：审批卡出现 / 任务结束态时 POST 到用户配置的外部推送通道（ntfy/Bark/企业微信自建应用/飞书/
-  // 钉钉/企业微信消息推送/通用 webhook），不依赖浏览器 —— 任何手机装个 APP 就能收。
-  const notify = createNotifyDispatcher({
-    storeDir: storeDirHint,
-    log,
-    // publicBase 是异步解析的（隧道晚启动），dispatch 时实时取已缓存值。
-    publicBase: () => publicBaseCache ?? config.publicBase ?? '',
-  })
   // 会话名称：宿主 dsh-session-title 服务（ctx.sessionTitle.get(session)）同步读最新折叠标题，
   // 与 GUI 侧边栏显示的会话名同源；服务未挂载或读失败时静默退 undefined（推送退回短 id 文案）。
   const sessionTitleOf = (sessionOrId) => {
@@ -1578,8 +1560,9 @@ export function apply(ctx, raw) {
     }
   }
 
+  // 审批桥接：Host 侧唯一需要真正参与宿主逻辑的模块。
   const bridge = createApprovalBridge({
-    config, hub, always, args, origins, log, notify, getTitle: sessionTitleOf,
+    config, hub, always, args, origins, log, getTitle: sessionTitleOf,
     // 审批卡出现时同时推给已配对 App（点通知直接处理），由后面的 phoneNotifier 提供。
     notifyPhone: (payload) => phoneNotifier.notifyApproval(payload),
     // 手机模式开启时把审批倒计时缩短到 5 秒（仅作用于已推送审批卡的 timer 路径，
@@ -1674,7 +1657,6 @@ export function apply(ctx, raw) {
 
   /**
    * 手机通知直连（会话完成 / 需要澄清 / 工具审批）→ 控制通道 `notify` 帧 → App 系统通知。
-   * 之前只有 notify（第三方外部通道）+ 主动下发的 show_notification 指令，配对 App 收不到宿主事件。
    */
   const phoneNotifier = createPhoneNotifier({
     log,
@@ -1730,26 +1712,43 @@ export function apply(ctx, raw) {
     if (phoneToolGate === gate) phoneToolGate = null
   })
 
-  // 任务结束态通知：订阅宿主 session/event 的 turn/end（唯一带精确终态原因的事件），
-  // 把 completed/aborted/blocked/error/max-tokens/interrupted/forked 推给外部推送通道。
-  // 默认开启；taskNotifyEnabled: false 可关掉（通知量大时有用）。
-  const taskNotifier = createTaskNotifier({
-    notify,
-    log,
-    // session/title 事件缓存未命中（如进程重启后旧会话）时，从宿主标题服务兜底取名称。
-    getTitle: (session) => sessionTitleOf(session),
-  })
-  const disposeTaskNotify = config.taskNotifyEnabled
-    ? ctx.on('session/event', taskNotifier.handle, { global: true })
-    : undefined
-  if (disposeTaskNotify) log('task notifier attached (session/event turn/end)')
-
   // 心跳：保持 SSE 连接与中间代理不空闲超时。
   const heartbeat = setInterval(() => hub.heartbeat(), 20_000)
   if (typeof heartbeat.unref === 'function') heartbeat.unref()
 
   let publicBaseCache
   let tunnelImpl
+  // PC 侧 LAN 地址签名：变化时主动推 channels_changed，手机不用等旧连接死掉才发现。
+  const LAN_WATCH_INTERVAL_MS = 30_000
+  let lastLanSignature
+  let lanWatcher = undefined
+  const broadcastChannelsChanged = () => {
+    try {
+      controlPlane?.channelsChanged?.()
+    } catch (error) {
+      log('channels_changed broadcast failed:', error?.message ?? error)
+    }
+  }
+  const startLanWatcher = () => {
+    if (lanWatcher !== undefined) return
+    lanWatcher = setInterval(() => {
+      try {
+        const signature = lanAddresses()
+          .map((entry) => entry.address)
+          .sort()
+          .join(',')
+        if (lastLanSignature !== undefined && signature !== lastLanSignature) {
+          log(`lan bindings changed: ${lastLanSignature || '(none)'} -> ${signature || '(none)'}`)
+          publicBaseCache = undefined
+          broadcastChannelsChanged()
+        }
+        lastLanSignature = signature
+      } catch {
+        /* ignore */
+      }
+    }, LAN_WATCH_INTERVAL_MS)
+    if (typeof lanWatcher.unref === 'function') lanWatcher.unref()
+  }
   const getPublicBase = async () => {
     if (typeof publicBaseCache === 'string') return publicBaseCache
     publicBaseCache = await resolvePublicBase(config, config.edgePort, edge?.bindings?.() ?? [], log, tunnelImpl?.url?.())
@@ -1770,6 +1769,7 @@ export function apply(ctx, raw) {
           publicBaseCache = undefined
           log(`publicBase switched to tunnel: ${url}`)
           void getPublicBase()
+          broadcastChannelsChanged()
         },
       })
     }
@@ -1783,6 +1783,7 @@ export function apply(ctx, raw) {
         publicBaseCache = undefined
         log(`publicBase switched to tunnel: ${url}`)
         void getPublicBase()
+        broadcastChannelsChanged()
       },
     })
   }
@@ -1815,12 +1816,8 @@ export function apply(ctx, raw) {
       /* ignore */
     }
     publicBaseCache = undefined
+    broadcastChannelsChanged()
   }
-
-  // #10 隧道持续失败推送告警：轮询 tunnel 稳定代理的 status()，
-  // 进程掉线/新错误时把告警推到已配置的外部通道（同因 10 分钟节流）。
-  const tunnelAlert = createTunnelAlert({ tunnel, notify, log })
-  tunnelAlert.start()
 
   let edge
   let routes
@@ -1869,6 +1866,7 @@ export function apply(ctx, raw) {
         setPublicBase: (url) => {
           config.publicBase = typeof url === 'string' ? url : ''
           publicBaseCache = undefined
+          broadcastChannelsChanged()
         },
         rebuildTunnel,
         getEdgeStatus: () => ({
@@ -1889,7 +1887,6 @@ export function apply(ctx, raw) {
           }
           return capability.pick(signal)
         },
-        notify,
       })
 
       edge = createEdge({ config, log, pairing, hub, origins, hostLogin, controlPlane })
@@ -1902,6 +1899,7 @@ export function apply(ctx, raw) {
         }
         log(`edge bindings: ${result.bindings.join(', ')}`)
         void getPublicBase()
+        startLanWatcher()
         if (config.tunnelEnabled) {
           void tunnel.start()
         }
@@ -1933,6 +1931,12 @@ export function apply(ctx, raw) {
             /* ignore */
           }
           try {
+            if (lanWatcher !== undefined) clearInterval(lanWatcher)
+          } catch {
+            /* ignore */
+          }
+          lanWatcher = undefined
+          try {
             tunnel?.stop?.()
           } catch {
             /* ignore */
@@ -1949,22 +1953,7 @@ export function apply(ctx, raw) {
     () => () => {
       clearInterval(heartbeat)
       try {
-        tunnelAlert.stop()
-      } catch {
-        /* ignore */
-      }
-      try {
         disposeApproval?.()
-      } catch {
-        /* ignore */
-      }
-      try {
-        disposeTaskNotify?.()
-      } catch {
-        /* ignore */
-      }
-      try {
-        taskNotifier.dispose()
       } catch {
         /* ignore */
       }
@@ -1979,7 +1968,7 @@ export function apply(ctx, raw) {
         /* ignore */
       }
     },
-    'DSH Mobile Agent: approval bridge + task notifier + timers',
+    'DSH Mobile Agent: approval bridge + phone notifier + timers',
   )
 
   return undefined

@@ -4,6 +4,10 @@
 
     <!-- Network permissions -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- NetworkMonitor.registerDefaultNetworkCallback / ConnectivityManager 查询必需。
+         缺失时 NetworkMonitor.start() 抛 SecurityException，网络变化回调全部失效，
+         切网只能靠 OS 强杀 socket 兕底，WiFi 恢复后也无法及时回切 LAN 通道。 -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     
     <!-- Foreground service for keeping connection alive -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

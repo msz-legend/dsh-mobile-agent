@@ -43,6 +43,10 @@ object ConnectionController {
     var wsManager: WebSocketManager? = null
         private set
 
+    /** 重连进度快照（加载遮罩用）：Pair(尝试序号 0 起，下次重连延迟 ms 或 null)。 */
+    fun reconnectSnapshot(): Pair<Int, Long?>? =
+        wsManager?.let { manager -> manager.reconnectAttemptCount to manager.nextReconnectDelayMs() }
+
     @Volatile
     var lastStatus: WebSocketManager.ConnectionStatus = WebSocketManager.ConnectionStatus.DISCONNECTED
         private set
@@ -60,11 +64,16 @@ object ConnectionController {
     private val routeLock = Any()
 
     @Volatile private var foreground = false
+
     @Volatile private var locallyUnbound = false
+
     @Volatile var currentTransport: String = "unknown"
         private set
+
     @Volatile private var activeBase: String? = null
+
     @Volatile private var lastRouteSwitchAtMs = 0L
+
     @Volatile private var pendingUiReload = false
     private var recoveryJob: Job? = null
     private var routeJob: Job? = null
@@ -105,7 +114,10 @@ object ConnectionController {
     }
 
     /** 配对成功/用户主动连接。 */
-    fun connect(activity: MainActivity? = null, forceUiReload: Boolean = false) {
+    fun connect(
+        activity: MainActivity? = null,
+        forceUiReload: Boolean = false,
+    ) {
         if (activity != null) {
             appContext = activity.applicationContext
             activityRef = WeakReference(activity)
@@ -158,16 +170,20 @@ object ConnectionController {
     }
 
     /** 手动/PC 下发/选路共用的切通道入口。 */
-    fun switchToChannel(rawBase: String, label: String = ""): Boolean {
+    fun switchToChannel(
+        rawBase: String,
+        label: String = "",
+    ): Boolean {
         val store = authStore ?: return false
         val channels = ChannelStore.parse(store.channelsJson)
         val base = ChannelStore.normalize(rawBase) ?: return false
         val current = ChannelStore.normalize(store.publicBase)
-        val allowed = if (channels.isEmpty()) {
-            base == current
-        } else {
-            ChannelStore.isAllowed(channels, base)
-        }
+        val allowed =
+            if (channels.isEmpty()) {
+                base == current
+            } else {
+                ChannelStore.isAllowed(channels, base)
+            }
         if (!allowed) {
             withActivity { it.applyChannelSwitchRejected() }
             return false
@@ -219,21 +235,23 @@ object ConnectionController {
 
         wsManager?.disconnect()
         activeBase = base
-        val manager = WebSocketManager(
-            wsUrl = base.trimEnd('/') + "/plugins/dsh-mobile-bridge/control",
-            deviceToken = token,
-            executor = AccessibilityInstructionExecutor(AccessibilityServiceImpl.serviceRef),
-            pending = pending,
-            onStatusChange = { status -> onConnectionStatus(status, base) },
-            onSwitchChannel = { switchedBase, label -> switchToChannel(switchedBase, label) },
-            onFailover = { failoverToNextChannel() },
-            onUnauthorized = {
-                revokeCredentials()
-                withActivity { it.applyUnauthorizedUi() }
-            },
-            onNotify = { frame -> deliverNotify(frame) },
-            profileProvider = { profileJson(ctx) },
-        )
+        val manager =
+            WebSocketManager(
+                wsUrl = base.trimEnd('/') + "/plugins/dsh-mobile-bridge/control",
+                deviceToken = token,
+                executor = AccessibilityInstructionExecutor(AccessibilityServiceImpl.serviceRef),
+                pending = pending,
+                onStatusChange = { status -> onConnectionStatus(status, base) },
+                onSwitchChannel = { switchedBase, label -> switchToChannel(switchedBase, label) },
+                onFailover = { failoverToNextChannel() },
+                onUnauthorized = {
+                    revokeCredentials()
+                    withActivity { it.applyUnauthorizedUi() }
+                },
+                onNotify = { frame -> deliverNotify(frame) },
+                onChannelsChanged = { onChannelsChangedFrame() },
+                profileProvider = { profileJson(ctx) },
+            )
         wsManager = manager
 
         AccessibilityServiceImpl.eventSender = { event -> manager.sendEvent(event) }
@@ -251,7 +269,10 @@ object ConnectionController {
         StartupInstrument.mark("connection.connectInternal.end")
     }
 
-    private fun onConnectionStatus(status: WebSocketManager.ConnectionStatus, base: String) {
+    private fun onConnectionStatus(
+        status: WebSocketManager.ConnectionStatus,
+        base: String,
+    ) {
         lastStatus = status
         withActivity { it.applyConnectionStatus(status) }
         if (status != WebSocketManager.ConnectionStatus.CONNECTED) return
@@ -270,22 +291,42 @@ object ConnectionController {
         scope.launch { fetchChannels() }
     }
 
+    /**
+     * PC 广播 channels_changed：通道列表可能已过期（PC 换网/换 LAN IP/隧道地址变化）。
+     * 限流 3s 防止 PC 连续广播引发重拉风暴；重拉成功后 fetchChannels 内部会重选路。
+     */
+    private var lastChannelsChangedAt = 0L
+
+    private fun onChannelsChangedFrame() {
+        val now = System.currentTimeMillis()
+        if (now - lastChannelsChangedAt < CHANNELS_CHANGED_THROTTLE_MS) {
+            Log.i(TAG, "channels_changed throttled")
+            return
+        }
+        lastChannelsChangedAt = now
+        scope.launch { fetchChannels() }
+    }
+
     private suspend fun fetchChannels() {
         val store = authStore ?: return
         val base = ChannelStore.normalize(store.publicBase) ?: return
         val token = store.deviceToken ?: return
         try {
-            val client = OkHttpClient.Builder()
-                .connectTimeout(8, TimeUnit.SECONDS)
-                .readTimeout(8, TimeUnit.SECONDS)
-                .callTimeout(10, TimeUnit.SECONDS)
-                .build()
-            val request = Request.Builder()
-                .url(base.trimEnd('/') + "/plugins/dsh-mobile-bridge/channels.json")
-                .header("Cookie", "dmb=$token")
-                .header("User-Agent", "dsh-mobile-bridge-android")
-                .get()
-                .build()
+            val client =
+                OkHttpClient
+                    .Builder()
+                    .connectTimeout(8, TimeUnit.SECONDS)
+                    .readTimeout(8, TimeUnit.SECONDS)
+                    .callTimeout(10, TimeUnit.SECONDS)
+                    .build()
+            val request =
+                Request
+                    .Builder()
+                    .url(base.trimEnd('/') + "/plugins/dsh-mobile-bridge/channels.json")
+                    .header("Cookie", "dmb=$token")
+                    .header("User-Agent", "dsh-mobile-bridge-android")
+                    .get()
+                    .build()
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@use
                 val body = response.body?.string().orEmpty()
@@ -302,35 +343,39 @@ object ConnectionController {
     private fun ensureStore() {
         if (authStore != null) return
         val ctx = appContext ?: return
-        authStore = try {
-            DeviceAuthStore(ctx)
-        } catch (e: Exception) {
-            Log.w(TAG, "DeviceAuthStore init failed: ${e.message}")
-            null
-        }
+        authStore =
+            try {
+                DeviceAuthStore(ctx)
+            } catch (e: Exception) {
+                Log.w(TAG, "DeviceAuthStore init failed: ${e.message}")
+                null
+            }
     }
 
     private fun ensureNetworkMonitor() {
-        if (networkMonitor != null) return
         val ctx = appContext ?: return
-        val monitor = NetworkMonitor(ctx) { transport -> onNetworkChanged(transport) }
-        networkMonitor = monitor
+        val monitor =
+            networkMonitor ?: NetworkMonitor(ctx) { transport -> onNetworkChanged(transport) }.also {
+                networkMonitor = it
+            }
         currentTransport = monitor.currentTransport()
+        // start() 幂等（isRegistered 去重）；注册失败（如缺权限/服务未就绪）后每次重连都会重试。
         monitor.start()
     }
 
     private fun onNetworkChanged(transport: String) {
         currentTransport = transport
         routeJob?.cancel()
-        routeJob = scope.launch {
-            if (locallyUnbound || !isPairedAndConsented()) return@launch
-            if (transport == "lost") {
-                wsManager?.forceReconnect("network-lost")
-                return@launch
+        routeJob =
+            scope.launch {
+                if (locallyUnbound || !isPairedAndConsented()) return@launch
+                if (transport == "lost") {
+                    wsManager?.forceReconnect("network-lost")
+                    return@launch
+                }
+                val switched = evaluateRoute("network-$transport")
+                if (!switched) wsManager?.forceReconnect("network-$transport")
             }
-            val switched = evaluateRoute("network-$transport")
-            if (!switched) wsManager?.forceReconnect("network-$transport")
-        }
     }
 
     /** 网络变化后的选路；返回 true 表示已切通道，不需要再 forceReconnect。 */
@@ -338,20 +383,25 @@ object ConnectionController {
         val store = authStore ?: return false
         val channels = ChannelStore.parse(store.channelsJson)
         if (channels.isEmpty()) return false
+        // 先重读实时 transport：断网期间 NetworkMonitor 可能没机会回调，缓存的
+        // 过期值会让 isLocalNetwork() 判断错，导致 WiFi 恢复后永远回不到 LAN。
+        currentTransport = networkMonitor?.currentTransport()?.takeIf { it != "lost" } ?: currentTransport
         val current = ChannelStore.normalize(store.publicBase)
         val lanBase = channels.firstOrNull { it.kind.equals("lan", ignoreCase = true) }?.base
-        val lanReachable = if (RouteSelector.isLocalNetwork(currentTransport) && lanBase != null) {
-            probeReachable(lanBase, LAN_PROBE_TIMEOUT_MS)
-        } else {
-            false
-        }
-        val decision = RouteSelector.best(
-            channels = channels,
-            currentBase = current,
-            transport = currentTransport,
-            lanReachable = lanReachable,
-            primaryHealthy = SystemClock.elapsedRealtime() >= primaryUnhealthyUntilMs,
-        )
+        val lanReachable =
+            if (RouteSelector.isLocalNetwork(currentTransport) && lanBase != null) {
+                probeReachable(lanBase, LAN_PROBE_TIMEOUT_MS)
+            } else {
+                false
+            }
+        val decision =
+            RouteSelector.best(
+                channels = channels,
+                currentBase = current,
+                transport = currentTransport,
+                lanReachable = lanReachable,
+                primaryHealthy = SystemClock.elapsedRealtime() >= primaryUnhealthyUntilMs,
+            )
         val target = decision.channel ?: return false
         val now = SystemClock.elapsedRealtime()
         synchronized(routeLock) {
@@ -362,45 +412,57 @@ object ConnectionController {
         return switchToChannel(target.base, decision.reason)
     }
 
-    private suspend fun probeReachable(rawBase: String, timeoutMs: Long): Boolean = withContext(Dispatchers.IO) {
-        val base = ChannelStore.normalize(rawBase) ?: return@withContext false
-        val client = OkHttpClient.Builder()
-            .connectTimeout(timeoutMs, TimeUnit.MILLISECONDS)
-            .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
-            .callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
-            .build()
-        val request = Request.Builder().url(base).get().build()
-        try {
-            client.newCall(request).execute().use { response ->
-                response.code == 200 || response.code == 401
+    private suspend fun probeReachable(
+        rawBase: String,
+        timeoutMs: Long,
+    ): Boolean =
+        withContext(Dispatchers.IO) {
+            val base = ChannelStore.normalize(rawBase) ?: return@withContext false
+            val client =
+                OkHttpClient
+                    .Builder()
+                    .connectTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+                    .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+                    .callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+                    .build()
+            val request =
+                Request
+                    .Builder()
+                    .url(base)
+                    .get()
+                    .build()
+            try {
+                client.newCall(request).execute().use { response ->
+                    response.code == 200 || response.code == 401
+                }
+            } catch (e: Exception) {
+                Log.d(TAG, "probe $base failed: ${e.message}")
+                false
             }
-        } catch (e: Exception) {
-            Log.d(TAG, "probe $base failed: ${e.message}")
-            false
         }
-    }
 
     private fun startPrimaryRecovery(primaryBase: String) {
         recoveryJob?.cancel()
-        recoveryJob = scope.launch {
-            var intervalMs = PRIMARY_RECOVERY_INTERVAL_MS
-            var streak = 0
-            while (isActive && !locallyUnbound && isPairedAndConsented()) {
-                delay(intervalMs)
-                if (probeReachable(primaryBase, PRIMARY_PROBE_TIMEOUT_MS)) {
-                    streak += 1
-                    if (streak >= PRIMARY_RECOVERY_SUCCESS_STREAK) {
-                        Log.i(TAG, "primary recovered after $streak probes: $primaryBase")
-                        primaryUnhealthyUntilMs = 0L
-                        switchToChannel(primaryBase, "公网通道恢复")
-                        break
+        recoveryJob =
+            scope.launch {
+                var intervalMs = PRIMARY_RECOVERY_INTERVAL_MS
+                var streak = 0
+                while (isActive && !locallyUnbound && isPairedAndConsented()) {
+                    delay(intervalMs)
+                    if (probeReachable(primaryBase, PRIMARY_PROBE_TIMEOUT_MS)) {
+                        streak += 1
+                        if (streak >= PRIMARY_RECOVERY_SUCCESS_STREAK) {
+                            Log.i(TAG, "primary recovered after $streak probes: $primaryBase")
+                            primaryUnhealthyUntilMs = 0L
+                            switchToChannel(primaryBase, "公网通道恢复")
+                            break
+                        }
+                    } else {
+                        streak = 0
+                        intervalMs = min(intervalMs * 2, PRIMARY_RECOVERY_MAX_INTERVAL_MS)
                     }
-                } else {
-                    streak = 0
-                    intervalMs = min(intervalMs * 2, PRIMARY_RECOVERY_MAX_INTERVAL_MS)
                 }
             }
-        }
     }
 
     private fun requestUiReload() {
@@ -436,11 +498,13 @@ object ConnectionController {
         }
     }
 
-    private fun profileJson(context: Context): String? = runCatching {
-        val profile = ProfilePersistence.load(context)
-            ?: CapabilityProbe(context).toProfile().also { ProfilePersistence.save(context, it) }
-        profile.toJson().toString()
-    }.getOrNull()
+    private fun profileJson(context: Context): String? =
+        runCatching {
+            val profile =
+                ProfilePersistence.load(context)
+                    ?: CapabilityProbe(context).toProfile().also { ProfilePersistence.save(context, it) }
+            profile.toJson().toString()
+        }.getOrNull()
 
     private fun isPairedAndConsented(): Boolean {
         val store = authStore ?: return false
@@ -449,8 +513,7 @@ object ConnectionController {
         return consentPrefs(ctx).getBoolean(KEY_CONSENT_GIVEN, false)
     }
 
-    private fun consentPrefs(context: Context): SharedPreferences =
-        SecurePrefsProvider.appPrefs(context)
+    private fun consentPrefs(context: Context): SharedPreferences = SecurePrefsProvider.appPrefs(context)
 
     private fun stopConnection() {
         wsManager?.disconnect()
@@ -467,8 +530,10 @@ object ConnectionController {
         lastStatus = WebSocketManager.ConnectionStatus.DISCONNECTED
     }
 
-    private fun baseKind(channels: List<Channel>, base: String): String =
-        channels.firstOrNull { ChannelStore.normalize(it.base) == base }?.kind ?: "unknown"
+    private fun baseKind(
+        channels: List<Channel>,
+        base: String,
+    ): String = channels.firstOrNull { ChannelStore.normalize(it.base) == base }?.kind ?: "unknown"
 
     private const val TAG = "ConnectionController"
     private const val KEY_CONSENT_GIVEN = SecurePrefsProvider.KEY_CONSENT_GIVEN
@@ -479,4 +544,5 @@ object ConnectionController {
     private const val PRIMARY_RECOVERY_MAX_INTERVAL_MS = 300_000L
     private const val PRIMARY_RECOVERY_SUCCESS_STREAK = 2
     private const val ROUTE_SWITCH_MIN_INTERVAL_MS = 2_000L
+    private const val CHANNELS_CHANGED_THROTTLE_MS = 3_000L
 }

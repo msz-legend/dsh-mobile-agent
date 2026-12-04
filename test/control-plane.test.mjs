@@ -341,6 +341,21 @@ await test('replayPending keeps sending after a send error', async () => {
   plane.stop()
 })
 
+// C) channels_changed 广播：按在线设备下发、离线不计入，帧体无 payload（手机重拉幂等）
+await test('channelsChanged broadcasts frame to online devices only', async () => {
+  const { plane } = makePlane()
+  const ws = new MockWS()
+  plane.register('dev_test', ws)
+  assert.equal(plane.channelsChanged(), 1)
+  assert.equal(ws.sent.length, 1)
+  const frame = parseTextFrame(ws.sent[0])
+  assert.equal(frame.type, 'channels_changed')
+  assert.equal(frame.base, undefined, '广播不携带目标 base，由手机重拉后自选')
+  plane.disconnectDevice('dev_test')
+  assert.equal(plane.channelsChanged(), 0, '设备离线时不下发')
+  plane.stop()
+})
+
 // N1) notify 帧：会话完成/澄清/审批直连 App —— 带单调 seq、按在线设备下发、未在线不发、空标题不发
 await test('notifyPhone sends notify frame only to online devices with increasing seq', async () => {
   const { plane } = makePlane()
