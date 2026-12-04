@@ -385,4 +385,42 @@ await test('device ping is answered with pong', async () => {
   plane.stop()
 })
 
+await test('heartbeat tolerates a delayed pong and fails pending on a dead transport', async () => {
+  const { plane } = makePlane({ heartbeatIntervalMs: 100, heartbeatTimeoutMs: 300 })
+  const ws = new MockWS()
+  ws.terminate = () => ws.close()
+  plane.register('dev_test', ws)
+  plane.start()
+  const pending = plane.execute('dev_test', instruction({ timeoutMs: 3000 }))
+  await new Promise((resolve) => setTimeout(resolve, 180))
+  assert.equal(ws.closed, false, 'one missed interval is not enough to disconnect')
+  ws.emit('message', JSON.stringify({ type: 'pong' }))
+  await new Promise((resolve) => setTimeout(resolve, 180))
+  assert.equal(ws.closed, false, 'pong resets the deadline')
+  const result = await pending
+  assert.equal(result.error.code, 'device_offline')
+  assert.equal(ws.closed, true)
+  plane.stop()
+})
+
+await test('replaced connection cannot settle pending or refresh the new heartbeat', async () => {
+  const { plane } = makePlane({ heartbeatIntervalMs: 100, heartbeatTimeoutMs: 300 })
+  const old = new MockWS()
+  old.close = () => { old.closed = true }
+  plane.register('dev_test', old)
+  const pending = plane.execute('dev_test', instruction({ timeoutMs: 3000 }))
+  const fresh = new MockWS()
+  fresh.terminate = () => fresh.close()
+  plane.register('dev_test', fresh)
+  plane.start()
+  old.emit('message', JSON.stringify({ type: 'result', instructionId: 'ctl_1', status: 'ok' }))
+  assert.equal(plane.pendingCount(), 1)
+  const spam = setInterval(() => old.emit('message', JSON.stringify({ type: 'pong' })), 50)
+  const result = await pending
+  clearInterval(spam)
+  assert.equal(result.error.code, 'device_offline')
+  assert.equal(fresh.closed, true)
+  plane.stop()
+})
+
 console.log(`\n${passed} checks passed`)
