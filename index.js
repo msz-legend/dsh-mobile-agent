@@ -1764,3 +1764,12 @@ export function apply(ctx, raw) {
 
   return undefined
 }
+  backupPublicBase: '',
+  if (typeof input.backupPublicBase === 'string') config.backupPublicBase = input.backupPublicBase.trim()
+  if (
+    (typeof merged.backupPublicBase !== 'string' || merged.backupPublicBase.trim() === '') &&
+    typeof localTunnel.backupPublicBase === 'string' &&
+    localTunnel.backupPublicBase.trim() !== ''
+  ) {
+    merged.backupPublicBase = localTunnel.backupPublicBase.trim()
+  }
