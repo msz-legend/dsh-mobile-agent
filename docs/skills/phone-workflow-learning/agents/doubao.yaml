@@ -1,0 +1,7 @@
+interface:
+  display_name: "Phone Workflow Learning"
+  short_description: "Guide an agent to learn phone workflows and record deterministic replayable steps"
+  default_prompt: "Use $phone-workflow-learning to learn this phone workflow and record replayable steps."
+
+policy:
+  allow_implicit_invocation: true

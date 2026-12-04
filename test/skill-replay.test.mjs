@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, readFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+
+import { createSkillStore, skillMatchesContext, validateSkill } from '../lib/skill-store.js'
+import { createSkillRunner, renderSkillVariables } from '../lib/skill-runner.js'
+import { skillFromRecipe } from '../lib/skill-migration.js'
+
+const baseSkill = {
+  id: 'notes-capture',
+  version: 1,
+  status: 'verified',
+  description: '在笔记应用中新建笔记并写入一段调用方提供的文本',
+  package: 'com.example.notes',
+  pageSignature: { fingerprint: 'notes-list-v1', resourceIds: ['fab_add'], ocrKeywords: [] },
+  preconditions: [{ type: 'screen_state', value: 'on' }],
+  variables: [{ name: 'note_text', source: 'caller', required: true, maxLength: 200 }],
+  plan: {
+    intent: '新建笔记',
+    steps: [
+      { cap: 'launch_app', args: { package: 'com.example.notes' } },
+      { cap: 'input_text', args: { text: '$note_text' } },
+    ],
+    on_failure: 'stop_and_report',
+    max_steps: 4,
+  },
+}
+
+test('skill store validates and persists skills; only verified skills are runnable', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-skills-'))
+  const store = createSkillStore({ filePath: path.join(dir, 'skills.json') })
+  const checked = validateSkill(baseSkill)
+  assert.equal(checked.ok, true, checked.error)
+  const saved = await store.save(checked.skill)
+  assert.equal(saved.ok, true)
+  await store.save({ ...baseSkill, id: 'candidate-skill', status: 'candidate', plan: { ...baseSkill.plan, intent: '候选' } })
+  const runnable = await store.listRunnable()
+  assert.deepEqual(runnable.map((s) => s.id), ['notes-capture'])
+  assert.equal(skillMatchesContext(checked.skill, {
+    packageName: 'com.example.notes',
+    fingerprint: 'notes-list-v1',
+    version: 1,
+    contentHash: checked.skill.contentHash,
+  }).ok, true)
+  assert.equal(skillMatchesContext(checked.skill, { packageName: 'com.other' }).reason, 'package-mismatch')
+  const persisted = JSON.parse(await readFile(path.join(dir, 'skills.json'), 'utf8'))
+  assert.equal(persisted.skills.length, 2)
+})
+
+test('skill replay binds a device-side page check and never falls back to another device', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-skills-'))
+  const store = createSkillStore({ filePath: path.join(dir, 'skills.json') })
+  const saved = await store.save(validateSkill(baseSkill).skill)
+  const dispatches = []
+  let modelCalls = 0
+  const runner = createSkillRunner({
+    skillStore: store,
+    flowRunner: {
+      run: async (req) => {
+        dispatches.push(req)
+        return { status: 'ok', data: { results: [] } }
+      },
+    },
+    log: () => { modelCalls += 1 },
+  })
+  const result = await runner.run({
+    skillId: 'notes-capture',
+    version: 1,
+    contentHash: saved.skill.contentHash,
+    variables: { note_text: '来自事件的正文' },
+    context: { packageName: 'com.example.notes', fingerprint: 'notes-list-v1' },
+    deviceId: 'phone-A',
+    sessionId: 's1',
+  })
+  assert.equal(result.status, 'ok')
+  assert.equal(result.mode, 'deterministic-replay')
+  assert.equal(result.modelRouted, false)
+  assert.ok(Number.isFinite(result.replayTimings.totalMs) && result.replayTimings.totalMs >= 0)
+  assert.equal(dispatches.length, 1)
+  assert.equal(dispatches[0].deviceId, 'phone-A')
+  assert.equal(dispatches[0].verification.algorithm, 'page-signature-v1')
+  assert.equal(dispatches[0].verification.expectedPackage, 'com.example.notes')
+  assert.equal(dispatches[0].verification.expectedFingerprint, 'notes-list-v1')
+  assert.deepEqual(dispatches[0].verification.preconditions, [{ type: 'screen_state', value: 'on' }])
+  assert.equal(modelCalls, 0)
+
+  // A replay without an explicit device must fail closed — no silent fallback.
+  const omitted = await runner.run({
+    skillId: 'notes-capture',
+    version: 1,
+    contentHash: saved.skill.contentHash,
+    variables: { note_text: 'x' },
+  })
+  assert.equal(omitted.error.code, 'device-id-required')
+  assert.equal(dispatches.length, 1)
+
+  // Caller context cannot override the recorded target.
+  const wrongHash = await runner.run({
+    skillId: 'notes-capture',
+    version: 1,
+    contentHash: 'deadbeef',
+    variables: { note_text: 'x' },
+    context: { packageName: 'com.example.notes', fingerprint: 'notes-list-v1' },
+    deviceId: 'phone-A',
+  })
+  assert.equal(wrongHash.error.code, 'content-hash-mismatch')
+  assert.equal(dispatches.length, 1)
+})
+
+test('renderSkillVariables only replaces whole-string placeholders', () => {
+  assert.deepEqual(renderSkillVariables({ a: ['$x', 'prefix-$x'] }, { x: 'OK' }), {
+    ok: true,
+    value: { a: ['OK', 'prefix-$x'] },
+    missing: null,
+  })
+  assert.equal(renderSkillVariables('$missing', {}).ok, false)
+})
+
+test('recipe migration creates candidate skill with placeholders, never concrete input text', async () => {
+  const recipe = {
+    version: 2,
+    status: 'verified',
+    id: 'recipe-1',
+    package: 'com.example.notes',
+    pageSignature: { fingerprint: 'notes-list-v1' },
+    intent: '新建笔记',
+    steps: [
+      { cap: 'launch_app', args: { package: 'com.example.notes' } },
+      { cap: 'input_text', args: { text: '用户实际输入的敏感正文' } },
+    ],
+  }
+  const migrated = skillFromRecipe(recipe, { description: '迁移后的笔记新建技能' })
+  assert.equal(migrated.ok, true, migrated.error)
+  assert.equal(migrated.skill.status, 'candidate')
+  assert.equal(migrated.skill.variables.length, 1)
+  assert.equal(migrated.skill.plan.steps[1].args.text, '$input_1')
+  assert.equal(JSON.stringify(migrated.skill).includes('用户实际输入的敏感正文'), false)
+})
