@@ -53,3 +53,22 @@ test('availableLanguages normalizes injected lister output', async () => {
   })
   assert.deepEqual(await service.availableLanguages(), ['eng', 'osd'])
 })
+
+test('concurrent language requests share one discovery and cache its result', async () => {
+  let calls = 0
+  let release
+  const gate = new Promise((resolve) => { release = resolve })
+  const service = createOcrService({
+    listLanguages: async () => {
+      calls += 1
+      await gate
+      return ['ENG', 'eng']
+    },
+  })
+  const first = service.availableLanguages()
+  const second = service.availableLanguages()
+  release()
+  assert.deepEqual(await Promise.all([first, second]), [['eng'], ['eng']])
+  assert.deepEqual(await service.availableLanguages(), ['eng'])
+  assert.equal(calls, 1)
+})

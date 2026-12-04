@@ -86,7 +86,7 @@ function harness(overrides = {}) {
 
 test('observe strips raw screenshot bytes and returns imageRef + OCR + SoM', async () => {
   const { tool, instructions } = harness()
-  const result = await tool.invoke({ action: 'observe', payload: {} }, { sessionId: 'session-1' })
+  const result = await tool.invoke({ action: 'observe', payload: { withOcr: true, withSom: true } }, { sessionId: 'session-1' })
 
   assert.equal(result.status, 'ok')
   assert.equal('screenshot' in result.data, false)
@@ -104,6 +104,17 @@ test('observe strips raw screenshot bytes and returns imageRef + OCR + SoM', asy
   const serialized = JSON.stringify(result)
   assert.ok(!serialized.includes(TINY_PNG_BASE64))
   assert.ok(!serialized.includes('"screenshot"'))
+})
+
+test('observe defaults to no OCR or SoM but supports explicit opt-in', async () => {
+  const { tool, calls } = harness()
+  const result = await tool.invoke({ action: 'observe', payload: {} }, { sessionId: 'default-light' })
+  assert.equal(result.status, 'ok')
+  assert.equal(calls.screenshotSave, 1)
+  assert.equal(calls.ocr, 0)
+  assert.equal(calls.som, 0)
+  assert.equal(result.data.ocr.status, 'skipped')
+  assert.equal(result.data.som.status, 'skipped')
 })
 
 test('observe keeps an explicitly requested jpeg format', async () => {
