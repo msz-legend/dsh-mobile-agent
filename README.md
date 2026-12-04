@@ -69,7 +69,8 @@ DSH Desktop 的 Web 界面只监听 `127.0.0.1`，手机无法直接访问。本
 - **配置页常驻入口**：Mobile Agent 设置页顶部常驻「★ 点个 Star」与「提个 issue」链接（点击走 DmbNative / 系统浏览器，失败有可见提示），可一键折叠隐藏。
 
 ### 🌐 随时随地接入
-- **双公网通道**：Cloudflare 命名隧道 + Tailscale 同时配置，设置面板手动切换，失败自动容灾。
+- **多通道容灾**：主公网通道（Cloudflare 命名隧道 / 已配置公网入口）、可选备用公网通道（`backupPublicBase`，例如 SakuraFrp TCP + 自动 HTTPS）、可选 Tailscale、局域网。失败时按主通道 → 备用公网 → Tailscale → 局域网的顺序回切，恢复后自动回主通道。
+- **备用公网只需发布地址**：frpc 由用户自己独立运行，插件不托管隧道进程，只负责把 `backupPublicBase` 暴露给 Android APP 做通道切换。
 - **移动网络**：Wi-Fi ↔ 4G/5G 切换由 `NetworkMonitor` 触发 WS + SSE 立即重连，心跳 20s，纯流量可用。
 - **多端**：手机浏览器 / PWA 输绑定密码即用；Android APP 扫码配对；APP 1 台 + Web 3 台配额。
 - **审批外推**：ntfy / Bark / 企业微信自建应用 / 企业微信消息推送 / 飞书群机器人 / 钉钉群机器人 / 通用 Webhook，审批卡与任务结束态锁屏可见。
@@ -124,7 +125,8 @@ plugin_manager action=install_bundle target=<本目录绝对路径>
     enabled: true
     edgeHost: '127.0.0.1'        # 'auto' 自动选 LAN + loopback
     edgePort: 8787
-    publicBase: ''               # 对外地址；留空自动探测
+    publicBase: ''               # 主公网地址；留空自动探测
+    backupPublicBase: ''         # 备用公网地址；SakuraFrp/TCP+自动HTTPS 的 https://域名:端口
     tunnelEnabled: false
     tunnelMode: 'quick'          # quick | token | sakura
     enableLan: true
@@ -149,7 +151,70 @@ plugin_manager action=install_bundle target=<本目录绝对路径>
 | 临时公网 | `quick` | `''` | 启动后从桌面「设置 → DSH Mobile Agent」读取随机 `*.trycloudflare.com` 地址 |
 | 固定域名 | `token` | `https://dsh.example.com` | 自己的 Cloudflare 命名隧道 Public Hostname；`tunnelToken` 只存本机 |
 | Tailscale 私网 | — | `https://<machine>.<tailnet>.ts.net` | 自己的 tailnet 固定地址 |
-| SakuraFrp | `sakura` | `''` 或自己的域名 | 留空自动识别节点地址 |
+| SakuraFrp 主通道（旧方式） | `sakura` | `''` 或自己的域名 | 留空自动识别节点地址 |
+| 独立 frpc 备用通道（推荐） | — | `https://<你的子域>:<远程端口>` | 填到 `backupPublicBase`，frpc 自己运行；不要把此地址写成 `publicBase` |
+
+### 备用公网通道（SakuraFrp + frpc + 自动 HTTPS）
+
+备用通道用于在 Cloudflare 主通道不可达时兜底。推荐 **TCP 隧道 + 自动 HTTPS + 免费 `*.nyat.app` 子域**：不需要备案，手机端拿到的是标准 HTTPS/WSS，不用改 Android 代码。
+
+> 下面示例中的域名、隧道 ID、访问密钥都必须换成你自己的。不要把别人的地址或密钥写进配置——那等于把 owner 级控制权交给别人。
+
+1. **SakuraFrp 面板建隧道**
+
+   进入 `https://www.natfrp.com/tunnel/` → 创建隧道：
+
+   | 字段 | 填写 |
+   |---|---|
+   | 节点 | 选一个可用的免费/免备案节点 |
+   | 类型 | **TCP 隧道**（不要选 HTTP 建站隧道，后者会要求备案） |
+   | 隧道名 | 只用字母、数字、下划线，例如 `dsh_mobile_backup` |
+   | 本地地址 | `127.0.0.1` |
+   | 本地端口 | `8787` |
+   | 远程端口 | 留空让系统分配，记下分配的端口 |
+   | 自动 HTTPS | 选 **自动** |
+
+2. **绑定免费子域**
+
+   进入 `https://www.natfrp.com/tunnel/domain/`：
+
+   - 先申请平台的 Hash 前缀，例如 `*.abcd1234.nyat.app`。
+   - 新增绑定，前缀从平台允许的下拉项里选一个，例如 `api`、`panel`、`www`。
+   - 目标隧道选第 1 步创建的 TCP 隧道。
+   - 得到形如 `https://api.<你的Hash前缀>.nyat.app:<远程端口>` 的公网地址。
+
+3. **本机启动 frpc**
+
+   从 `https://www.natfrp.com/tunnel/download` 下载 frpc，放到固定目录，例如 `C:\Users\Administrator\Documents\SakuraFrp\frpc.exe`。面板“访问密钥”里复制 token，然后运行：
+
+   ```powershell
+   & "C:\Users\Administrator\Documents\SakuraFrp\frpc.exe" `
+     -f "<你的访问密钥>:<你的隧道ID>" `
+     --disable_log_color -n
+   ```
+
+   日志出现“TCP 隧道启动成功”和“使用 >>你的域名:端口<< 连接你的隧道”即可。frpc 是独立进程，不随 Desktop 自动启动；电脑重启后需要重新启动它。
+
+4. **把地址发布给插件**
+
+   有两种方式，任选其一：
+
+   - 配置方式：在插件配置里填 `backupPublicBase: 'https://<你的子域>:<远程端口>'`，然后重启 Desktop。
+   - 运行期方式：从已登录的 DSH Web 同源环境调用：
+
+     ```sh
+     POST /plugins/dsh-mobile-bridge/backup-public/pin
+     Content-Type: application/json
+
+     {"backupPublicBase":"https://<你的子域>:<远程端口>"}
+     ```
+
+5. **验证**
+
+   - `GET /plugins/dsh-mobile-bridge/backup-public.json`：`reachable` 应为 `true`。
+   - `GET /plugins/dsh-mobile-bridge/channels.json`：通道列表里应出现 `public-backup`。
+   - Android APP 顶栏点击通道 chip，可手动切到“备用公网”；主通道失败时也会自动切过去，恢复后自动回切。
+   - 手机端必须仍使用自己的绑定密码/设备令牌，不要复用任何示例密码。
 
 - 不要把别人的域名写成默认值或样例：指向别人的实例会导致手机连不上（没有对方的绑定密码）；若对方分享了密码，则等于把 owner 级控制权交出去。
 - 实际地址以桌面 **设置 → DSH Mobile Agent** 显示为准；`dsh.example.com` 只是占位示例，不代表任何真实服务。
@@ -172,6 +237,8 @@ plugin_manager action=install_bundle target=<本目录绝对路径>
 - 四道防线：设备令牌闸门 → 绑定密码 → 按 IP 限流熔断 → 强制审批（fail-closed）。
 - **高危动作**（解锁 / 关机 / 恢复出厂 / 清除数据 / 支付 / 删除等）双层黑名单，禁止自动放行——即使在 5 秒自动放行的手机模式下也绝不越过。
 - 令牌、密码、隧道 token 只存本机 `0600` 文件，不进仓库。
+- 备用公网通道推荐使用 TCP + 自动 HTTPS + `*.nyat.app` 子域；不要为了方便把 `backupPublicBase` 配成明文 `http://` 公网地址，否则设备令牌可能在传输中泄露。
+- SakuraFrp 访问密钥只在本机使用，不要写进 README、issue 或聊天记录。
 - 视觉定位的截图会作为 DSH 附件落盘；不涉及 stdio 边界、绝不拼进提示词文本。
 
 ---
@@ -179,6 +246,8 @@ plugin_manager action=install_bundle target=<本目录绝对路径>
 ## ❓ FAQ
 
 - **重启后手机显示 Cloudflare 报错**：临时隧道地址变了，改用固定入口（命名隧道 / Tailscale）。
+- **SakuraFrp 创建 HTTP 建站隧道要求备案**：改用 TCP 隧道 + 自动 HTTPS + 免费 `*.nyat.app` 子域，按上文“备用公网通道”配置。
+- **备用公网 `reachable=false`**：先确认 frpc 进程还在、日志显示隧道启动成功，再用公网域名访问应返回 DSH 页面或 401；都正常后重新发布 `backupPublicBase`。
 - **连不上**：确认 edge 8787 可访问、通道地址正确、已绑定；手机端看无障碍服务是否开启。
 - **APP 构建失败**：确认 JDK 21 + SDK 35 与 `ANDROID_HOME`，用 `cd android && ./gradlew assembleDebug`。
 - **视觉定位报错「模型不支持图像」**：在会话里切换到支持 image 输入的模型。
