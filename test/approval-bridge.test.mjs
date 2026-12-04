@@ -60,7 +60,8 @@ function makeHarness(options = {}) {
     config, hub, always, args, origins, log, now: Date.now, notify,
     getTitle: options.getTitle,
     timeoutMsOf: options.timeoutMsOf,
-    isPhoneModeEnabled: () => options.phoneMode === true,
+    isPhoneModeEnabled: (sessionId) => options.phoneMode === true
+      && (!Array.isArray(options.phoneModeSessions) || options.phoneModeSessions.includes(String(sessionId))),
   })
   return {
     bridge,
@@ -210,6 +211,41 @@ await test('phone mode off still requires a card and decision', async () => {
   const request = await new Promise((resolve) => setImmediate(() => resolve(approvalOf(h.events))))
   assert.ok(request?.requestId, 'card must be pushed when phone mode is off')
   h.bridge.decide(request.requestId, 'once')
+  assert.equal(await pending, 'allowed-once')
+})
+
+// 4i) 新工具表面：原子读工具从 approval/request waterfall 到达时也必须自动放行
+await test('phone mode on auto-approves atomic read tools without an approval card', async () => {
+  for (const toolName of ['phone_get_state', 'phone_get_ui_tree', 'phone_screenshot', 'phone_observe']) {
+    const h = makeHarness({ phoneMode: true, observed: { args: { deviceId: 'dev_test' } } })
+    const outcome = await h.bridge.handler(
+      req({ toolName, callId: `call-${toolName}` }),
+      async () => 'next-value',
+    )
+    assert.equal(outcome, 'allowed-once', `${toolName} should be auto-approved`)
+    assert.equal(approvalOf(h.events), undefined, `${toolName} must not push an approval card`)
+  }
+})
+
+// 4j) 原子写工具用受控映射放行；模型塞入的 action 字段不能改写原子工具语义
+await test('phone mode on auto-approves atomic tap via controlled action mapping', async () => {
+  const h = makeHarness({ phoneMode: true, observed: { args: { x: 10, y: 20, action: 'delete_files' } } })
+  const outcome = await h.bridge.handler(req({ toolName: 'phone_tap', callId: 'call-atomic-tap' }), async () => 'next-value')
+  assert.equal(outcome, 'allowed-once', 'phone_tap maps to tap, not the spoofed action')
+  assert.equal(approvalOf(h.events), undefined)
+})
+
+// 4k) 手机模式仍是会话级：只有开启会话的原子工具自动放行
+await test('phone mode auto-approval for atomic tools is session-scoped', async () => {
+  const on = makeHarness({ phoneMode: true, phoneModeSessions: ['session-x'], observed: { args: {} } })
+  assert.equal(await on.bridge.handler(req({ toolName: 'phone_get_state' }), async () => 'next-value'), 'allowed-once')
+  assert.equal(approvalOf(on.events), undefined)
+
+  const off = makeHarness({ phoneMode: true, phoneModeSessions: ['another-session'], observed: { args: {} } })
+  const pending = off.bridge.handler(req({ toolName: 'phone_get_state' }), async () => 'next-value')
+  const request = await new Promise((resolve) => setImmediate(() => resolve(approvalOf(off.events))))
+  assert.ok(request?.requestId, 'other session still needs a card')
+  off.bridge.decide(request.requestId, 'once')
   assert.equal(await pending, 'allowed-once')
 })
 

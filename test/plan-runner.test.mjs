@@ -11,7 +11,7 @@ const riskByCap = {
   tap: 'HIGH', input_text: 'HIGH', swipe: 'HIGH', make_call: 'HIGH', send_sms: 'HIGH',
   set_brightness: 'HIGH', set_volume: 'HIGH',
   launch_app: 'LOW', back: 'LOW', home: 'LOW', recents: 'LOW', wait_ui: 'LOW',
-  get_ui_tree: 'LOW', screenshot: 'LOW', get_state: 'LOW',
+  get_ui_tree: 'LOW', screenshot: 'LOW', observe: 'LOW', get_state: 'LOW',
 }
 
 function harness({ decision = 'allowed-once', execResult = { status: 'ok', data: {} }, failExec = false } = {}) {
@@ -43,6 +43,16 @@ function run(plan, h, extra = {}) {
   const runner = createPlanRunner({ bridge: h.bridge, controlPlane: h.controlPlane, riskByCap, log: () => {}, ...extra })
   return runner.run({ plan, callId: 'call-1', deviceId: 'dev-a' })
 }
+
+test('C2 capabilities are rejected before any group approval or execution', async () => {
+  for (const cap of ['screenshot', 'observe']) {
+    const h = harness()
+    const result = await run({ steps: [{ cap: 'tap' }, { cap }] }, h)
+    assert.equal(result.error.code, 'c2-cap-blocked')
+    assert.equal(h.approvals.length, 0)
+    assert.equal(h.executions.length, 0)
+  }
+})
 
 test('R1 LOW batch merged into one approval + one execute', async () => {
   const v = validatePlan({ steps: [
@@ -107,8 +117,24 @@ test('R6 on_failure continue proceeds past failure', async () => {
   const h = harness({ failExec: true })
   const result = await run(v.plan, h)
   assert.equal(h.executions.length, 3)
-  assert.equal(result.status, 'ok')
+  assert.equal(result.status, 'error')
   assert.ok(Array.isArray(result.results) && result.results.length === 3)
+})
+
+test('continued plan reports embedded step failure', async () => {
+  const h = harness({ execResult: { status: 'ok', data: { results: [{ status: 'error', code: 'failed', message: 'failed step' }] } } })
+  const result = await run({ steps: [{ cap: 'get_state' }], on_failure: 'continue' }, h)
+  assert.equal(result.status, 'error')
+  assert.equal(result.error.code, 'failed')
+})
+
+test('timeout and cancelled execution results are reported as errors', async () => {
+  for (const status of ['timeout', 'cancelled']) {
+    const h = harness({ execResult: { status } })
+    const result = await run({ steps: [{ cap: 'get_state' }] }, h)
+    assert.equal(result.status, 'error')
+    assert.equal(result.results[0].status, 'error')
+  }
 })
 
 test('R7 invalid plan rejected before any approval', async () => {
