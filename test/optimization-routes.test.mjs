@@ -19,7 +19,6 @@ import { createStore } from '../lib/store.js'
 import { createPairing } from '../lib/pairing.js'
 import { createBindingManager } from '../lib/binding.js'
 import { createEventHub } from '../lib/events.js'
-import { createAlways } from '../lib/always.js'
 import { createPairAttemptLimiter, registerRoutes } from '../lib/routes.js'
 
 const PASSWORD = 'test-pass-123'
@@ -155,12 +154,11 @@ const pass = (name) => {
 // R2：#1 —— POST /rules/clear loopback 清空规则并返回清除数；公网 403。
 {
   let cleared = false
-  let count = 2
   const env = await makeEnv({
     alwaysImpl: {
       list: () => (cleared ? [] : [{ id: 'rule_a' }, { id: 'rule_b' }]),
       revoke: () => true,
-      clear: () => { cleared = true; count = 0 },
+      clear: () => { cleared = true },
     },
   })
   try {
@@ -175,52 +173,6 @@ const pass = (name) => {
     const after = await env.request('GET', `${base}/rules.json`)
     assert.equal(after.json.total, 0)
     pass('R2 rules/clear loopback-only + cleared count')
-  } finally {
-    await env.close()
-  }
-}
-
-// R3：#2 —— POST /push/test loopback 试发成功透传 {ok,status}；未配置通道透传 not-configured；未知通道 400；公网 403。
-{
-  const env = await makeEnv()
-  try {
-    const base = '/plugins/dsh-mobile-bridge'
-    const denied = await env.request('POST', `${base}/push/test`, { body: { channel: 'ntfy' }, headers: edgeHeaders() })
-    assert.equal(denied.status, 403, '经 edge 转发的来源不得试发推送')
-
-    const unknown = await env.request('POST', `${base}/push/test`, { body: { channel: 'nope' } })
-    assert.equal(unknown.status, 400)
-    assert.equal(unknown.json.error, 'unknown-channel')
-
-    // ntfy 未配置 topic → sendChannelNotification 返回 not-configured，路由透传。
-    const missing = await env.request('POST', `${base}/push/test`, { body: { channel: 'ntfy' } })
-    assert.equal(missing.status, 200)
-    assert.equal(missing.json.ok, false)
-    assert.equal(missing.json.error, 'not-configured')
-
-    // 配置一个本地 webhook 接收器验证真实试发。
-    const received = []
-    const receiver = http.createServer((req, res) => {
-      let raw = ''
-      req.on('data', (chunk) => { raw += chunk })
-      req.on('end', () => {
-        received.push(raw)
-        res.writeHead(200, { 'content-type': 'application/json' })
-        res.end('{"ok":true}')
-      })
-    })
-    await new Promise((resolve) => receiver.listen(0, '127.0.0.1', resolve))
-    const hookUrl = `http://127.0.0.1:${receiver.address().port}/hook`
-    try {
-      const sent = await env.request('POST', `${base}/push/test`, { body: { channel: 'webhook', fields: { url: hookUrl } } })
-      assert.equal(sent.status, 200)
-      assert.equal(sent.json.ok, true, `webhook 试发应成功：${JSON.stringify(sent.json)}`)
-      assert.equal(typeof sent.json.status, 'number')
-      assert.equal(received.length, 1, '测试推送应到达接收端')
-    } finally {
-      await new Promise((resolve) => receiver.close(resolve))
-    }
-    pass('R3 push/test loopback-only + passthrough + real webhook')
   } finally {
     await env.close()
   }

@@ -49,7 +49,6 @@ const client = read('../client.js')
   assert.match(client, /h\(TailscaleCard, null\)/)
   assert.match(client, /T\.tsNote/)
   assert.match(client, /h\(CloudflareCard, null\)/)
-  assert.match(client, /h\(PushChannelCard, null\)/)
   assert.match(client, /h\(ChannelSwitchCard, null\)/)
   pass('C2 SakuraCard + overseas-only Tailscale note, all legacy cards still mounted')
 }
@@ -90,7 +89,7 @@ const client = read('../client.js')
 
 // 附加：旧确认轮询/自动同意逻辑在生产代码里没有半删残留（历史文档与测试断言除外）。
 {
-  const production = ['../index.js', '../client.js', '../lib/routes.js', '../lib/edge.js', '../lib/pairing.js', '../lib/push.js', '../lib/host-login.js']
+  const production = ['../index.js', '../client.js', '../lib/routes.js', '../lib/edge.js', '../lib/pairing.js', '../lib/host-login.js']
     .map(read).join('\n')
   for (const stale of ['/pair/state', 'isStatePoll', 'confirmWaitPage', 'autoApprovePairing', 'pairConfirmTtlMs', 'pairingMaxAttempts', '重新扫码', '审批/配对产生时']) {
     assert.equal(production.includes(stale), false, `stale token remains: ${stale}`)
@@ -110,22 +109,6 @@ const client = read('../client.js')
   assert.match(patch, /sakuraDomain/)
   assert.match(patch, /tunnelMode: 'quick'/)
   pass('patch config: old auto-approve removed, SakuraFrp keys added, quick still default')
-}
-
-// 附加：任务结束态外部通知已接入（session/event turn/end + 七种终态 + 默认开关）。
-{
-  const index = read('../index.js')
-  const notifier = read('../lib/task-notify.js')
-  const patch = read('../cordis.patch.yml')
-  assert.match(index, /createTaskNotifier/)
-  assert.match(index, /ctx\.on\('session\/event'/)
-  assert.match(index, /taskNotifyEnabled/)
-  assert.match(notifier, /turn\/end/)
-  for (const kind of ['completed', 'error', 'aborted', 'blocked', 'max-tokens', 'interrupted', 'forked']) {
-    assert.ok(notifier.includes(`'${kind}'`), `task-notify must handle reason kind ${kind}`)
-  }
-  assert.match(patch, /taskNotifyEnabled/)
-  pass('C8 task-end external notify wired to session/event turn/end')
 }
 
 // 附加：窄屏提问卡片改为全屏页 + 中间滚动 + 返回按钮（复用宿主关闭动作）。
@@ -468,13 +451,12 @@ const client = read('../client.js')
   assert.doesNotMatch(client, /setCustom\(/)
   // 只保留一个二维码 img（quick-link），pairing.json 的地址二维码不再渲染。
   assert.doesNotMatch(client, /src: st\?\.qrDataUrl/)
-  // 分组顺序：连接状态 → 连接手机 → 手机与权限 → 网络接入 → 应用自动学习 → 通知与通道。
+  // 分组顺序：连接状态 → 连接手机 → 手机与权限 → 网络接入 → 应用自动学习。
   const markers = [
     'group(T.groupConnect',
     'group(T.groupAccess',
     'group(T.groupNetwork',
     'group(T.groupLearn',
-    'group(T.groupNotify',
   ].map((token) => client.indexOf(token))
   assert.ok(markers.every((index) => index > 0), 'all settings groups must be mounted')
   assert.deepEqual(markers, [...markers].sort((a, b) => a - b), 'settings groups must follow task order')
@@ -605,7 +587,7 @@ const client = read('../client.js')
   assert.match(client, /welcomeClose: ZH \? '知道了'/)
   // 入口名必须是宿主实际的设置分区名，不能写成 README 里的旧说法
   assert.match(client, /设置 → Mobile Agent →「连接手机」/)
-  assert.match(client, /设置 → Mobile Agent →「网络接入」「通知与通道」/)
+  assert.match(client, /设置 → Mobile Agent →「网络接入」/)
   assert.doesNotMatch(client, /welcome[A-Za-z]*: ZH \? '[^']*手机分身/)
   // PC 端也弹（同一份 DSH），手机端按手机视角；两边都只弹一次
   assert.match(client, /function isPhoneSurface\(\)/)

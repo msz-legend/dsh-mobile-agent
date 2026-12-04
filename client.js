@@ -161,7 +161,6 @@ window.__ModuleLoader__.load({
       groupAccess: ZH ? '手机与权限' : 'Phone & access',
       groupNetwork: ZH ? '网络接入' : 'Network access',
       groupLearn: ZH ? '应用自动学习' : 'App learning',
-      groupNotify: ZH ? '通知与通道' : 'Notifications & channels',
       groupChannels: ZH ? '连接通道（手机切换）' : 'Connection channels (phone switch)',
       channelsHint: ZH
         ? '手机默认走主通道；断线会自动轮换到下一个可用通道。这里可查看候选通道，或手动指定手机切到某一条。'
@@ -282,15 +281,6 @@ window.__ModuleLoader__.load({
       sfClearAsk: ZH ? '确认停用 SakuraFrp 并回到临时隧道？' : 'Disable SakuraFrp and return to the quick tunnel?',
       back: ZH ? '返回设置列表' : 'Back to settings list',
       qcardBack: ZH ? '返回对话' : 'Back to chat',
-      channelTitle: ZH ? '外部推送通道（审批通知）' : 'External push channels (approval notifications)',
-      channelHint: ZH
-        ? '审批产生时，本机把消息推送到这里配置的通道 APP。不依赖浏览器，任何手机都能收。每个通道展开后有具体配置步骤。'
-        : 'When an approval is created, this machine pushes a message to the channel apps configured here. Browser-independent — any phone receives it. Each channel lists concrete setup steps.',
-      channelAdd: ZH ? '添加通道' : 'Add channel',
-      channelSave: ZH ? '保存' : 'Save',
-      channelRemove: ZH ? '删除' : 'Remove',
-      channelSaved: ZH ? '已保存。' : 'Saved.',
-      channelClose: ZH ? '取消' : 'Cancel',
       // #6 审批卡：主操作提前 + always 二次确认 + 队列角标
       queued: ZH ? '还有 {n} 项待审批' : '{n} more pending',
       alwaysAsk: ZH ? '再次点按确认「始终允许」' : 'Tap again to confirm “Always allow”',
@@ -301,11 +291,6 @@ window.__ModuleLoader__.load({
       confirmRulesClear: ZH ? '确认清空全部「始终允许」规则？清空后同类调用需要重新确认。' : 'Clear all “Always allow” rules? Similar calls will need approval again.',
       rulesCleared: ZH ? '已清空。' : 'Cleared.',
       rulesLoadError: ZH ? '规则加载失败，请刷新。' : 'Failed to load rules — refresh.',
-      // #2 推送通道测试按钮 + 真实错误回显
-      channelTest: ZH ? '发送测试' : 'Send test',
-      channelTesting: ZH ? '发送中…' : 'Sending…',
-      channelTestOk: ZH ? '测试推送已送达（HTTP {code}）。' : 'Test push delivered (HTTP {code}).',
-      channelTestFail: ZH ? '测试失败：{err}' : 'Test failed: {err}',
       channelSaveFail: ZH ? '保存失败：{err}' : 'Save failed: {err}',
       // #9 手机端解绑本机
       unbind: ZH ? '解绑本机' : 'Unbind this device',
@@ -338,10 +323,10 @@ window.__ModuleLoader__.load({
       welcomePairWhere: ZH
         ? '设置 → Mobile Agent →「连接手机」扫码或输入绑定密码'
         : 'Settings → Mobile Agent → Connect phone (QR or binding password)',
-      welcomeNet: ZH ? '公网地址、外部推送、设备画像' : 'Public address, push channels, device profile',
+      welcomeNet: ZH ? '公网地址、设备画像' : 'Public address, device profile',
       welcomeNetWhere: ZH
-        ? '设置 → Mobile Agent →「网络接入」「通知与通道」'
-        : 'Settings → Mobile Agent → Network access, Notifications & channels',
+        ? '设置 → Mobile Agent →「网络接入」'
+        : 'Settings → Mobile Agent → Network access',
       welcomeSwitch: ZH ? '「AI 控制手机」开关' : 'The “AI control phone” switch',
       welcomeSwitchWhere: ZH
         ? '输入框工具行；只影响当前会话，关闭时模型看不到手机工具'
@@ -1154,13 +1139,6 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       }
     }
 
-    /**
-     * 审批通知统一走「外部推送通道」（设置面板 → 外部推送通道）。
-     * 桌面端在审批产生时 POST 到已配置通道（ntfy/Bark/企业微信自建应用/飞书/钉钉/企业微信消息推送/通用 webhook），
-     * 手机端只做审批交互，不再发浏览器内通知（Android WebView 系与 iOS 第三方浏览器根本不支持，
-     * 统一通道反而更省心）。
-     */
-
     function useApprovalFeed() {
       const [items, setItems] = react.useState([])
       const [recentHint, setRecentHint] = react.useState(null)
@@ -1529,13 +1507,17 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
      * 三条路径，按可靠性排序：
      * 1. APP 内的原生桥 `DmbNative.openExternal(url)`：走 Intent 拉起系统浏览器，
      *    不依赖 WebView 的多窗口支持（APP 没覆写 onCreateWindow，window.open 等于没点）。
-     * 2. 普通浏览器里的 `window.open`：有返回值时 null 就说明被拦了。
-     * 3. 兜底用 `<a target="_blank" rel="noreferrer">` 合成一次点击。
+     * 2. 普通浏览器里合成 `<a target="_blank" rel="noreferrer">` 点击。
      *
      * 返回值只表示「已发起」，不表示「对方打开了」——外网可达性在 WebView 里无法可靠判定，
      * 所以调用方一律同时铺开可见的兜底指引，不依赖这里的返回值。
      */
     function openExternal(url) {
+      // 只放行已知的外部链接（GitHub 仓库 / Issues）。非 https 或不在白名单一律拒绝，
+      // 避免未来调用方误传用户可控地址变成开放跳转（phishing 载体）。
+      if (typeof url !== 'string' || [REPO_URL, ISSUE_URL].includes(url) === false) {
+        return { via: 'blocked', started: false }
+      }
       const bridge = typeof window !== 'undefined' ? window.DmbNative : undefined
       if (bridge && typeof bridge.openExternal === 'function') {
         try {
@@ -1544,19 +1526,6 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
         } catch {
           /* 落到下面的 Web 路径 */
         }
-      }
-      try {
-        const opened = window.open(url, '_blank', 'noopener,noreferrer')
-        if (opened) {
-          try {
-            opened.opener = null
-          } catch {
-            /* 跨域时改不动，无妨 */
-          }
-          return { via: 'window', started: true }
-        }
-      } catch {
-        /* 落到下面的 <a> 兜底 */
       }
       try {
         const anchor = document.createElement('a')
@@ -2710,192 +2679,6 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       return h('div', { className: 'dmb-cell' }, props.label, h('b', null, props.value))
     }
 
-    /** 通道字段中文标签（presets 下发的 fields 是英文键名，输入框提示需要本地化）。 */
-    const FIELD_LABELS = {
-      topic: ZH ? '主题（订阅名，建议随机长串）' : 'Topic (random, unguessable)',
-      server: ZH ? '服务器（可选，默认 ntfy.sh）' : 'Server (optional, default ntfy.sh)',
-      token: ZH ? 'Bearer Token（可选；ntfy 访问令牌 / Webhook 鉴权）' : 'Bearer Token (optional; ntfy access token / webhook auth)',
-      corpId: ZH ? '企业 ID (corpId)' : 'Corp ID',
-      agentId: ZH ? '应用 AgentId' : 'Agent ID',
-      secret: ZH ? 'Secret（密钥，只显示一次）' : 'Secret',
-      toUser: ZH ? '接收人（留空=@all，受可见范围限制）' : 'Recipient (empty = @all, limited by visible scope)',
-      signSecret: ZH ? '签名密钥（飞书/钉钉安全设置的 secret）' : 'Sign secret (Feishu/DingTalk security setting)',
-      keyword: ZH ? '安全关键词（若启用关键词校验，须与管理后台一致）' : 'Security keyword (must match bot settings)',
-      url: ZH ? 'Webhook / 推送地址' : 'Webhook / push URL',
-    }
-
-    /**
-     * L3 外部通道配置卡（仅桌面端显示：手机上是「填 URL 的人」的对端）。
-     * 每条通道 = 类型 + 字段 + 配置步骤。保存即生效（notify.setChannel 落盘 push.json）。
-     */
-    function PushChannelCard() {
-      const [channels, setChannels] = react.useState(undefined) // { name: { fields, enabled } }
-      const [presets, setPresets] = react.useState([])
-      const [editing, setEditing] = react.useState(undefined) // { channel, fields } | undefined
-      const [busy, setBusy] = react.useState(false)
-      const [note, setNote] = react.useState(undefined)
-
-      const reload = () => {
-        fetch(BASE + '/push/channel.json', { credentials: 'same-origin' })
-          .then((response) => (response.ok ? response.json() : undefined))
-          .then((json) => {
-            if (json?.ok === true) {
-              setChannels(json.channels ?? {})
-              setPresets(Array.isArray(json.presets) ? json.presets : [])
-            }
-          })
-          .catch(() => undefined)
-      }
-      react.useEffect(reload, [])
-
-      if (channels === undefined) return null
-
-      const presetOf = (name) => presets.find((preset) => preset.name === name)
-
-      // #2 真实错误回显：保存失败不再只显示字面 'error'，透传后端错误码与 HTTP 状态。
-      const errText = (err, status) => {
-        const code = typeof err === 'string' && err !== '' ? err : `HTTP ${status ?? '?'}`
-        return T.channelSaveFail.replace('{err}', code)
-      }
-      const save = () => {
-        if (editing === undefined || busy) return
-        setBusy(true)
-        fetch(BASE + '/push/channel.json', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ channel: editing.channel, fields: editing.fields, enabled: true }),
-        })
-          .then((response) =>
-            response.json().catch(() => ({})).then((json) => ({ status: response.status, json })),
-          )
-          .then(({ status, json }) => setNote(json?.ok === true ? T.channelSaved : errText(json?.error, status)))
-          .then(reload)
-          .catch(() => setNote(errText('network')))
-          .finally(() => setBusy(false))
-      }
-      // #2 通道试发：用当前（或编辑中的）字段直接调 /push/test，验证配置真的能送到手机。
-      const testChannel = (channel, fields) => {
-        if (busy) return
-        setBusy(true)
-        setNote(T.channelTesting)
-        fetch(BASE + '/push/test', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ channel, fields }),
-        })
-          .then((response) =>
-            response.json().catch(() => ({})).then((json) => ({ status: response.status, json })),
-          )
-          .then(({ status, json }) => {
-            if (json?.ok === true) setNote(T.channelTestOk.replace('{code}', String(json.status ?? status)))
-            else setNote(T.channelTestFail.replace('{err}', typeof json?.error === 'string' && json.error !== '' ? json.error : `HTTP ${status ?? '?'}`))
-          })
-          .catch(() => setNote(T.channelTestFail.replace('{err}', 'network')))
-          .finally(() => setBusy(false))
-      }
-      const remove = (channel) => {
-        fetch(BASE + '/push/channel.json', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ channel, enabled: false }),
-        })
-          .then(reload)
-          .catch(() => undefined)
-      }
-
-      return h(
-        'div',
-        { className: 'dmb-cf' },
-        h(ConfigTitle, { title: T.channelTitle, help: T.channelHint }),
-        Object.entries(channels).map(([name, config]) =>
-          h(
-            'div',
-            { className: 'dmb-device', key: name },
-            h(
-              'div',
-              { className: 'dmb-device-main' },
-              h('div', { className: 'dmb-device-name' }, presetOf(name)?.label ?? name),
-              h('div', { className: 'dmb-device-meta' }, Object.keys(config.fields ?? {}).join(', ')),
-            ),
-            h(
-              'div',
-              { className: 'dmb-device-actions' },
-              h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'dmb-btn',
-                  disabled: busy,
-                  onClick: () => testChannel(name, config.fields ?? {}),
-                },
-                T.channelTest,
-              ),
-              h(
-                'button',
-                { type: 'button', className: 'dmb-btn', onClick: () => setEditing({ channel: name, fields: { ...(config.fields ?? {}) } }) },
-                T.refresh,
-              ),
-              h('button', { type: 'button', className: 'dmb-btn danger', disabled: busy, onClick: () => remove(name) }, T.channelRemove),
-            ),
-          ),
-        ),
-        editing === undefined
-          ? h(
-              'select',
-              {
-                value: '',
-                onChange: (event) => {
-                  const channel = event.target.value
-                  if (channel === '') return
-                  setEditing({ channel, fields: {} })
-                },
-              },
-              h('option', { value: '' }, T.channelAdd),
-              presets
-                .filter((preset) => channels[preset.name] === undefined)
-                .map((preset) => h('option', { value: preset.name, key: preset.name }, preset.label)),
-            )
-          : h(
-              'div',
-              null,
-              h('div', { className: 'dmb-devices-title' }, presetOf(editing.channel)?.label ?? editing.channel),
-              h('div', { className: 'dmb-muted' }, presetOf(editing.channel)?.hint ?? ''),
-              // 具体配置步骤（来自服务端 presets[].steps，中文/英文随 locale）。
-              (presetOf(editing.channel)?.steps ?? []).length > 0
-                ? h(
-                    'ol',
-                    { className: 'dmb-steps' },
-                    (presetOf(editing.channel)?.steps ?? []).map((step, index) =>
-                      h('li', { key: index }, step),
-                    ),
-                  )
-                : null,
-              (presetOf(editing.channel)?.fields ?? []).map((field) =>
-                h('input', {
-                  key: field,
-                  placeholder: FIELD_LABELS[field] ?? field,
-                  value: editing.fields[field] ?? '',
-                  onInput: (event) => setEditing({ ...editing, fields: { ...editing.fields, [field]: event.target.value } }),
-                }),
-              ),
-              h(
-                'div',
-                { className: 'dmb-device-actions' },
-                h('button', { type: 'button', className: 'dmb-btn primary', onClick: save, disabled: busy }, T.channelSave),
-                h(
-                  'button',
-                  { type: 'button', className: 'dmb-btn', onClick: () => testChannel(editing.channel, editing.fields), disabled: busy },
-                  T.channelTest,
-                ),
-                h('button', { type: 'button', className: 'dmb-btn', onClick: () => setEditing(undefined) }, T.channelClose),
-              ),
-            ),
-        note ? h('div', { className: 'dmb-muted' }, note) : null,
-      )
-    }
     /** #9 手机端「解绑本机」：设备 cookie 自证身份，只能撤销调用方自己（服务端同样只接受自撤）。 */
     function UnbindSelf() {
       const [session, setSession] = react.useState(undefined) // { deviceId, name } | null
@@ -3628,7 +3411,6 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
               group(T.groupAccess, false, h(DeviceManager, null), h(RulesCard, null)),
               group(T.groupNetwork, false, h(TailscaleCard, null), h(CloudflareCard, null), h(SakuraCard, null), h(ChannelSwitchCard, null)),
               group(T.groupLearn, false, h(AppLearningCard, null)),
-              group(T.groupNotify, false, h(PushChannelCard, null)),
               group(T.paRulesTitle, false, h(PaBoundary, null, h(PersonalRulesCard, { state: agentState, reload: reloadAgent }))),
               group(T.paSkillsTitle, false, h(PaBoundary, null, h(PersonalSkillsCard, null))),
               group(T.paWhitelistTitle, false, h(PaBoundary, null, h(PersonalWhitelistCard, { state: agentState }))),

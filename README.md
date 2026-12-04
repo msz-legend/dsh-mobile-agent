@@ -33,7 +33,7 @@
 > 🤖 **Agent 操作手机**：16 项原子能力 + 规划执行 + 强制人工审批，让 DSH 的 AI 安全地点亮你的手机屏幕。
 > 🧠 **教一次就会**：录制式示范 → 校验 → 复用，Agent 自己沉淀每个 App 的操作配方。
 > 🔐 **安全可控**：每一条操作都要经过你的确认，高危动作永不允许自动放行。
-> 🆕 **v0.8.1**：新增 `observe` 截图 / 本地 OCR / SoM 感知、配方 v2 页面签名召回、通知点击直达对应会话；APP 顶栏改为通道 chip + 软刷新，并修复多根 UI 树识别。
+> 🆕 **v0.8.2**：换网秒级重连——Wi-Fi ↔ 蜂窝切换/回切不再等 30s+，同网段自动直连；cloudflared QUIC 被掐断时自动降级 http2；PC 网络变化主动推 `channels_changed`；审批/任务通知改为 APP 系统通知直达（移除 ntfy/Bark/企微/飞书/钉钉/Webhook 外部推送）。
 
 如果这个项目对你有帮助，欢迎点一个 ⭐ **[Star](https://github.com/msz-legend/dsh-mobile-agent)**——这是作者持续维护的最大动力。
 
@@ -71,9 +71,11 @@ DSH Desktop 的 Web 界面只监听 `127.0.0.1`，手机无法直接访问。本
 ### 🌐 随时随地接入
 - **多通道容灾**：主公网通道（Cloudflare 命名隧道 / 已配置公网入口）、可选备用公网通道（`backupPublicBase`，例如 SakuraFrp TCP + 自动 HTTPS）、可选 Tailscale、局域网。失败时按主通道 → 备用公网 → Tailscale → 局域网的顺序回切，恢复后自动回主通道。
 - **备用公网只需发布地址**：frpc 由用户自己独立运行，插件不托管隧道进程，只负责把 `backupPublicBase` 暴露给 Android APP 做通道切换。
+- **换网秒级重连**：Wi-Fi ↔ 4G/5G 切换、Wi-Fi 恢复回切局域网均在秒级完成（网络状态回调 + 实时重选路，不再靠 40s 心跳超时兜底）；PC 侧 LAN 地址 / 隧道地址变化时主动广播 `channels_changed`，手机立即重拉通道，不用等旧连接死掉。
+- **隧道自愈**：cloudflared 走 QUIC 遇运营商 UDP 管制 / WARP 接管时自动降级 `--protocol http2`（TCP 443），隧道不再反复重连；健康看护周期探测公网可达性，卡死自动重启。
 - **移动网络**：Wi-Fi ↔ 4G/5G 切换由 `NetworkMonitor` 触发 WS + SSE 立即重连，心跳 20s，纯流量可用。
 - **多端**：手机浏览器 / PWA 输绑定密码即用；Android APP 扫码配对；APP 1 台 + Web 3 台配额。
-- **审批外推**：ntfy / Bark / 企业微信自建应用 / 企业微信消息推送 / 飞书群机器人 / 钉钉群机器人 / 通用 Webhook，审批卡与任务结束态锁屏可见。
+- **审批直达 APP**：审批请求、会话完成、需要澄清等通知经控制通道直推 Android APP 系统通知栏，点通知即可在手机上处理。
 
 ---
 
@@ -137,7 +139,6 @@ plugin_manager action=install_bundle target=<本目录绝对路径>
     approvalTimeoutRemoteMs: 30000
     approvalTimeoutAutoAllow: true   # 开启手机模式的会话里自动降到 5s
     # 会话级开关落盘 <storeDir>/phone-mode.json；Star 卡节奏落盘 <storeDir>/onboarding.json
-    taskNotifyEnabled: true
     storeDir: ''                 # 默认 ~/.dsh/dsh-mobile-bridge
 ```
 
@@ -220,14 +221,11 @@ plugin_manager action=install_bundle target=<本目录绝对路径>
 - 实际地址以桌面 **设置 → DSH Mobile Agent** 显示为准；`dsh.example.com` 只是占位示例，不代表任何真实服务。
 - `tunnelToken`、绑定密码、设备令牌只存本机 `0600` 文件，不要提交到仓库。
 
-### 审批通知通道怎么选
+### 审批通知怎么收
 
-在桌面 **设置 → DSH Mobile Agent → 外部推送通道** 里配置；每条通道展开后都有官方后台的逐项回填步骤。
+审批请求 / 会话完成 / 需要澄清的通知经控制通道**直推 Android APP**，在系统通知栏展示；点通知直达对应会话，审批卡上可直接放行/拒绝。无需配置任何第三方服务。
 
-- 首选：ntfy（随机主题名，公共服务器无隐私保证）、Bark（仅 iOS）、企业微信自建应用（微信服务通知，需可信 IP + 可见范围）。
-- 群通知：飞书群机器人 / 钉钉群机器人 / 企业微信群机器人（新版叫「消息推送」）。飞书/钉钉若开启「签名校验」或「自定义关键词」，把 secret / 关键词填进对应字段；插件会按官方文档生成签名并把关键词拼到消息里。
-- 高级逃生舱：通用 Webhook，自己提供 HTTPS 接收端与 Bearer 鉴权，不是开箱即用服务。
-- 已移除：Telegram（大陆网络不可达，社区普遍需代理/VPS）和企业微信智能机器人长连接（BotID/Secret + chatid 获取 + 常驻 WebSocket，配置与运维门槛过高）。
+> 历史版本曾内置 ntfy / Bark / 企业微信 / 飞书 / 钉钉 / Webhook 外部推送通道，v0.8.2 起已移除：配对 APP 在线即可收到通知，链路更短、无需暴露额外凭据。
 
 ---
 

@@ -33,13 +33,5 @@
     "normal": "需要确认",
     "riskHigh": "高风险",
     "riskNormal": "需要确认"
-  },
-  "push": {
-    "testTitle": "Mobile Agent推送测试",
-    "testBody": "这是一条测试推送，收到即代表通道配置有效。"
-  },
-  "tunnel": {
-    "alertDown": "Mobile Agent隧道已断开",
-    "alertFailing": "Mobile Agent隧道持续失败"
   }
 }

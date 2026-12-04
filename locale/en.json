@@ -33,13 +33,5 @@
     "normal": "Needs confirmation",
     "riskHigh": "High risk",
     "riskNormal": "Needs confirmation"
-  },
-  "push": {
-    "testTitle": "Mobile Agent push test",
-    "testBody": "This is a test push. Receiving it means the channel is configured correctly."
-  },
-  "tunnel": {
-    "alertDown": "Mobile Agent tunnel disconnected",
-    "alertFailing": "Mobile Agent tunnel keeps failing"
   }
 }
