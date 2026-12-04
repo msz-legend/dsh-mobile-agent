@@ -3,7 +3,6 @@
 
 package com.dsh.mobilebridge.control
 
-import android.util.Base64
 import android.util.Log
 import com.dsh.mobilebridge.InstructionExecutor
 import com.dsh.mobilebridge.prepareResultData
@@ -314,10 +313,11 @@ class WebSocketManager(
         pending.store(frame.instructionId, resultFrame, dataJson)
 
         if (resultFrame.status == "ok" && frame.action in setOf("screenshot", "observe")) {
-            val imageBase64 = (actionResult as ActionResult.Ok).data["imageBase64"] as? String
-            if (imageBase64 != null) {
+            val ok = actionResult as ActionResult.Ok
+            val imageBytes = ok.data["imageBytes"] as? ByteArray
+                ?: (ok.data["imageBase64"] as? String)?.let { android.util.Base64.decode(it, android.util.Base64.NO_WRAP) }
+            if (imageBytes != null) {
                 if (dataJson != null) send(ws, FrameCodec.encodeResultWithData(resultFrame, dataJson))
-                val imageBytes = Base64.decode(imageBase64, Base64.NO_WRAP)
                 send(ws, FrameCodec.encodeScreenshotFrame(frame.instructionId, imageBytes))
                 return
             }

@@ -73,6 +73,17 @@ class NetworkMonitor(
 
     private var isRegistered = false
 
+    /** 当前默认网络的 transport（启动时先取一次，避免首次回调前顶栏显示「未知网络」）。 */
+    fun currentTransport(): String {
+        val manager = cm ?: return "other"
+        val active = try {
+            manager.activeNetwork
+        } catch (_: Exception) {
+            null
+        } ?: return LOST
+        return transportFrom(active)
+    }
+
     fun start() {
         val manager = cm ?: return
         if (isRegistered) return

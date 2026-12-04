@@ -83,8 +83,9 @@
     <string name="status_connected_no_a11y">已连接 · 无障碍未开启</string>
     <string name="accessibility_banner_cta_a11y">无障碍未开启 · 点这里去开启</string>
 
-    <!-- Top bar: 当前通道胶囊 + 软恢复刷新按钮（原型 DMB-025） -->
-    <string name="channel_chip_primary">主通道</string>
+    <!-- Top bar: 网络类型 · 通道 胶囊 + 软恢复刷新按钮（不再出现“主通道”字样） -->
+    <string name="channel_chip_primary">公网</string>
+    <string name="channel_chip_public_backup">备用公网</string>
     <string name="channel_chip_tailscale">Tailscale</string>
     <string name="channel_chip_lan">局域网</string>
     <string name="channel_chip_unknown">未知通道</string>
@@ -139,6 +140,55 @@
     <string name="web_load_http_error">页面加载失败（HTTP %1$d）</string>
     <string name="web_load_timeout">页面加载超时，请检查网络或服务器地址</string>
     <string name="web_retry">重新加载</string>
+
+    <!-- 连接失败兜底页（原型 DMB-026）：人话解释 + 明确动作，原始错误码只在诊断区 -->
+    <string name="fallback_fact_channel">当前通道</string>
+    <string name="fallback_fact_type">错误类型</string>
+    <string name="fallback_fact_last_ok">最近成功</string>
+    <string name="fallback_never_ok">本次尚未成功</string>
+    <string name="fallback_primary">重新连接</string>
+    <string name="fallback_primary_running">恢复中…</string>
+    <string name="fallback_switch_channel">切换通道</string>
+    <string name="fallback_details_toggle">查看诊断信息</string>
+    <string name="fallback_diag_code">错误码</string>
+    <string name="fallback_diag_channel">通道</string>
+    <string name="fallback_diag_time">发生时间</string>
+    <string name="fallback_diag_note">说明</string>
+    <string name="fallback_copy_diag">复制诊断信息</string>
+    <string name="fallback_copied">诊断信息已复制</string>
+    <string name="fallback_running">正在重新连接并重载页面…</string>
+    <string name="fallback_cache_title">最近会话</string>
+    <string name="fallback_cache_hint">离线缓存 · 可先点开</string>
+    <string name="fallback_switch_title">切换连接通道</string>
+    <string name="fallback_switch_desc">只列出电脑端已下发的通道；切换后会立即重连并重载页面。</string>
+    <string name="fallback_switch_empty">还没有拿到通道列表，先点「重新连接」。</string>
+    <string name="fallback_channel_current">当前</string>
+
+    <!-- 兜底页四场景文案（原型 scenarios 表）：kicker / 标题 / 原因 / 错误类型 -->
+    <string name="fallback_kicker_cached">连接中断</string>
+    <string name="fallback_title_cached">暂时连不上电脑</string>
+    <string name="fallback_reason_cached">当前网络请求超时，最近会话仍可查看。</string>
+    <string name="fallback_type_timeout">连接超时</string>
+
+    <string name="fallback_kicker_blank">页面未加载</string>
+    <string name="fallback_title_blank">暂时打不开控制页面</string>
+    <string name="fallback_reason_blank">当前网络请求超时，页面没有加载出来。可先重试；连续失败时建议切换通道。</string>
+
+    <string name="fallback_kicker_tunnel">电脑端隧道异常</string>
+    <string name="fallback_title_tunnel">电脑端隧道暂时不可达</string>
+    <string name="fallback_reason_tunnel">这不是手机问题。请等待云端隧道恢复，或换一条通道重试。</string>
+    <string name="fallback_type_tunnel">隧道不可达</string>
+
+    <string name="fallback_kicker_recovered">已恢复</string>
+    <string name="fallback_title_recovered">已重新连接并重载页面</string>
+    <string name="fallback_reason_recovered">最近会话已同步，可以继续工作。</string>
+    <string name="fallback_type_none">无</string>
+
+    <!-- 诊断说明：不把原始英文报错页给用户看 -->
+    <string name="fallback_note_cached">这是客户端展示文案，不是原始报错页。</string>
+    <string name="fallback_note_blank">没有可用缓存时，不展示空白页。</string>
+    <string name="fallback_note_tunnel">错误码只在这里展示。</string>
+    <string name="fallback_note_recovered">恢复过程没有杀进程，也没有重新配对。</string>
 
     <!-- Errors -->
     <string name="error_connection_failed">连接失败，请检查服务器地址</string>

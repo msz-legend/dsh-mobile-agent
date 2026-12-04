@@ -7,13 +7,15 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.GestureDescription
 import android.annotation.TargetApi
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
-import android.util.Base64
+import android.os.SystemClock
 import android.util.Log
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
@@ -22,7 +24,7 @@ import com.dsh.mobilebridge.control.ActionResult
 import com.dsh.mobilebridge.control.EventFrame
 import com.dsh.mobilebridge.control.Selector
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -38,6 +40,17 @@ class AccessibilityServiceImpl : AccessibilityService() {
     }
 
     @Volatile private var connected = false
+    private val uiEvents = MutableStateFlow(0L)
+    private var displayManager: DisplayManager? = null
+    private var lastForegroundPackage: String? = null
+    private var lastForegroundEmit = 0L
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId == Display.DEFAULT_DISPLAY) emitScreenState()
+        }
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -50,10 +63,24 @@ class AccessibilityServiceImpl : AccessibilityService() {
             serviceInfo = info
         }
         Log.i(TAG, "Accessibility service connected")
+        val dm = applicationContext.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        displayManager = dm
+        if (dm != null) {
+            try {
+                dm.registerDisplayListener(displayListener, null)
+            } catch (e: Exception) {
+                Log.w(TAG, "registerDisplayListener failed", e)
+            }
+        }
+        emitScreenState()
         sendEvent("accessibility_enabled")
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event != null) {
+            uiEvents.value = uiEvents.value + 1
+            emitForegroundApp(event)
+        }
         // 录制式示范（D4）：录制期间把用户实际操作转成可复用 step。
         if (event == null || !DemonstrationRecorder.isRecording()) return
         val type = event.eventType
@@ -84,6 +111,26 @@ class AccessibilityServiceImpl : AccessibilityService() {
         }
     }
 
+    /** 只上报前台包名，不读窗口文本；1 秒节流，避免事件风暴。 */
+    private fun emitForegroundApp(event: AccessibilityEvent) {
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString() ?: return
+        val now = System.currentTimeMillis()
+        if (pkg == lastForegroundPackage && now - lastForegroundEmit < 1_000L) return
+        lastForegroundPackage = pkg
+        lastForegroundEmit = now
+        sendEvent("foreground_app", mapOf("packageName" to pkg, "changed" to true))
+    }
+
+    /** 真实屏幕状态来自 Display.getState()，与 PowerManager.isInteractive 分离。 */
+    private fun emitScreenState() {
+        val state = PowerManagerHolder.screenState()
+        sendEvent("screen_state", mapOf(
+            "state" to state,
+            "isInteractive" to PowerManagerHolder.isScreenOn()
+        ))
+    }
+
     override fun onInterrupt() {
         Log.w(TAG, "Accessibility service interrupted")
     }
@@ -91,6 +138,14 @@ class AccessibilityServiceImpl : AccessibilityService() {
     override fun onUnbind(intent: Intent?): Boolean {
         connected = false
         serviceRef.set(null)
+        displayManager?.let {
+            try {
+                it.unregisterDisplayListener(displayListener)
+            } catch (_: Exception) {
+                // ignore
+            }
+        }
+        displayManager = null
         PowerManagerHolder.context = null
         sendEvent("accessibility_disabled")
         Log.i(TAG, "Accessibility service unbound")
@@ -123,9 +178,12 @@ class AccessibilityServiceImpl : AccessibilityService() {
         return roots
     }
 
-    private fun findMatchingNodes(selector: Selector): List<AccessibilityNodeInfo> {
+    private fun findMatchingNodes(
+        selector: Selector,
+        roots: List<AccessibilityNodeInfo> = rootCandidates()
+    ): List<AccessibilityNodeInfo> {
         val result = mutableListOf<AccessibilityNodeInfo>()
-        rootCandidates().forEach { root -> collectMatching(root, selector, result, 0) }
+        roots.forEach { root -> collectMatching(root, selector, result, 0) }
         return result
     }
 
@@ -177,8 +235,11 @@ class AccessibilityServiceImpl : AccessibilityService() {
     }
 
     /** Resolve selector: 0 -> node_not_found; >1 without index -> ambiguous_match. */
-    private fun resolveNode(selector: Selector): Pair<AccessibilityNodeInfo?, ActionResult.Fail?> {
-        val matches = findMatchingNodes(selector)
+    private fun resolveNode(
+        selector: Selector,
+        roots: List<AccessibilityNodeInfo> = rootCandidates()
+    ): Pair<AccessibilityNodeInfo?, ActionResult.Fail?> {
+        val matches = findMatchingNodes(selector, roots)
         when {
             matches.isEmpty() -> return Pair(null, ActionResult.Fail("node_not_found", "未找到目标控件: ${selector.by}=${selector.value}"))
             matches.size > 1 && selector.matchIndex == null -> return Pair(null, ActionResult.Fail("ambiguous_match", "多个匹配 (${matches.size})，请指定 matchIndex"))
@@ -191,7 +252,8 @@ class AccessibilityServiceImpl : AccessibilityService() {
     }
 
     suspend fun tap(selector: Selector?, x: Float?, y: Float?): ActionResult {
-        val pkg = rootCandidates().firstNotNullOfOrNull { it.packageName?.toString() }
+        val roots = rootCandidates()
+        val pkg = roots.firstNotNullOfOrNull { it.packageName?.toString() }
         return when {
             x != null && y != null -> {
                 val path = Path().apply { moveTo(x, y) }
@@ -202,11 +264,11 @@ class AccessibilityServiceImpl : AccessibilityService() {
                 else ActionResult.Fail("gesture_failed", "Failed to dispatch tap gesture")
             }
             selector != null -> {
-                val (node, err) = resolveNode(selector)
+                val (node, err) = resolveNode(selector, roots)
                 if (err != null) return err
                 if (node == null) return ActionResult.Fail("node_not_found", "Node not found")
                 val ok = node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-                val clickedPkg = node.packageName?.toString()
+                val clickedPkg = node.packageName?.toString() ?: pkg
                 node.recycle()
                 if (ok) ActionResult.Ok(mapOf("matchedNode" to true, "appPackage" to clickedPkg))
                 else ActionResult.Fail("action_failed", "ACTION_CLICK failed")
@@ -292,15 +354,19 @@ class AccessibilityServiceImpl : AccessibilityService() {
     }
 
     suspend fun waitForNode(selector: Selector, timeoutMs: Long): ActionResult {
-        val start = System.currentTimeMillis()
-        val deadline = start + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            if (findMatchingNodes(selector).isNotEmpty()) {
-                return ActionResult.Ok(mapOf("matched" to true, "elapsedMs" to (System.currentTimeMillis() - start)))
-            }
-            delay(100L)
+        fun matches(): Boolean {
+            val found = findMatchingNodes(selector)
+            found.forEach { it.recycle() }
+            return found.isNotEmpty()
         }
-        return ActionResult.Ok(mapOf("matched" to false, "elapsedMs" to (System.currentTimeMillis() - start)))
+        val (matched, elapsedMs) = WaitUiWatcher.waitFor(
+            timeoutMs = timeoutMs,
+            nowMs = { SystemClock.elapsedRealtime() },
+            eventVersion = { uiEvents.value },
+            events = uiEvents,
+            check = ::matches
+        )
+        return ActionResult.Ok(mapOf("matched" to matched, "elapsedMs" to elapsedMs))
     }
 
     /** UI 树序列化节点预算：防止深层页面节点数指数爆炸导致主线程 Binder 阻塞/进程 D 状态死锁。 */
@@ -392,7 +458,7 @@ class AccessibilityServiceImpl : AccessibilityService() {
                 ?: return ActionResult.Fail("screenshot_failed", "MediaProjection 截图失败")
             return ActionResult.Ok(mapOf(
                 "instructionId" to instructionId,
-                "imageBase64" to cap.base64,
+                "imageBytes" to cap.bytes,
                 "width" to cap.width,
                 "height" to cap.height,
                 "format" to cap.format
@@ -441,7 +507,7 @@ class AccessibilityServiceImpl : AccessibilityService() {
         scaled.compress(compressFormat, 85, stream)
         return ActionResult.Ok(mapOf(
             "instructionId" to instructionId,
-            "imageBase64" to Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP),
+            "imageBytes" to stream.toByteArray(),
             "width" to scaled.width,
             "height" to scaled.height,
             "format" to compressFormat.name

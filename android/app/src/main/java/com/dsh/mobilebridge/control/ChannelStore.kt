@@ -70,7 +70,7 @@ object ChannelStore {
     }
 
     /**
-     * 自动容灾：优先回到公网主通道，其次 Tailscale，最后才局域网。
+     * 自动容灾：优先公网主通道，其次 Tailscale，再其次第二公网通道，最后才局域网。
      * 撤销 token 后必须尽快从公网主通道拿到 401 回到扫码页；
      * 若按服务端返回顺序从 Tailscale-IP/LAN 轮换，蜂窝网络下会先空耗两次超时。
      * 返回 null 表示没有可切换的候选（保持当前通道，继续指数退避）。
@@ -94,7 +94,8 @@ object ChannelStore {
         when (channel.kind.trim().lowercase()) {
             "primary" -> 0
             "tailscale" -> 1
+            "public-backup" -> 2
             "lan" -> 3
-            else -> 2
+            else -> 3
         }
 }

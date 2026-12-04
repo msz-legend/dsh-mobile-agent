@@ -17,39 +17,42 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import android.view.View
+import android.view.accessibility.AccessibilityManager
 import android.view.animation.Animation
 import android.view.animation.RotateAnimation
-import android.view.accessibility.AccessibilityManager
 import android.view.inputmethod.InputMethodManager
-import android.webkit.CookieManager
 import android.webkit.ConsoleMessage
-import android.webkit.WebChromeClient.FileChooserParams
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.JsResult
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebChromeClient.FileChooserParams
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.CheckBox
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import com.dsh.mobilebridge.control.WebSocketManager
-import com.dsh.mobilebridge.control.ChannelStore
 import com.dsh.mobilebridge.control.Channel
 import com.dsh.mobilebridge.control.ChannelLabel
+import com.dsh.mobilebridge.control.ChannelStore
+import com.dsh.mobilebridge.control.FallbackState
+import com.dsh.mobilebridge.control.RouteSelector
+import com.dsh.mobilebridge.control.WebSocketManager
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.zxing.integration.android.IntentIntegrator
@@ -64,7 +67,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 class MainActivity : AppCompatActivity() {
-
     private lateinit var webView: WebView
     private lateinit var consentOverlay: View
     private lateinit var statusIndicator: View
@@ -78,8 +80,42 @@ class MainActivity : AppCompatActivity() {
     private val setupRows = mutableListOf<SetupRowBinding>()
     private lateinit var emptyState: View
     private lateinit var webLoadOverlay: View
+    private lateinit var webLoadLoading: View
     private lateinit var webLoadMessage: TextView
     private lateinit var webLoadProgress: ProgressBar
+
+    // DMB-026：连接失败兜底页（原型「连接失败兜底页交互原型」）。
+    // 加载态只留 spinner，失败态换成可读的解释 + 明确动作，绝不把原始英文报错页给用户。
+    private lateinit var fallbackPage: View
+    private lateinit var fallbackCard: View
+    private lateinit var fallbackIllustration: ImageView
+    private lateinit var fallbackKicker: TextView
+    private lateinit var fallbackTitle: TextView
+    private lateinit var fallbackReason: TextView
+    private lateinit var fallbackFactChannel: TextView
+    private lateinit var fallbackFactType: TextView
+    private lateinit var fallbackFactLastOk: TextView
+    private lateinit var fallbackPrimary: MaterialButton
+    private lateinit var fallbackSwitch: MaterialButton
+    private lateinit var fallbackDetailsToggle: TextView
+    private lateinit var fallbackDetailsPanel: View
+    private lateinit var fallbackDiagCode: TextView
+    private lateinit var fallbackDiagChannel: TextView
+    private lateinit var fallbackDiagTime: TextView
+    private lateinit var fallbackDiagNote: TextView
+    private lateinit var fallbackCopyDiag: TextView
+    private lateinit var fallbackFeedback: TextView
+    private lateinit var fallbackCacheBlock: View
+    private lateinit var fallbackCacheList: LinearLayout
+    private var fallbackScenario: FallbackState.Scenario = FallbackState.Scenario.BLANK
+    private var fallbackDetail: String? = null
+    private var fallbackDetailsOpen = false
+    private var fallbackRecovering = false
+    private var fallbackFailAtMs = 0L
+    private val fallbackRecoverRunnable = Runnable { finishFallbackRecovery() }
+
+    /** 本次进程内最近一次「Web 页面真的出图」的时刻，用于兜底页事实行的「最近成功」。 */
+    private var lastWebOkAtMs = 0L
 
     // 原生首屏：WebView 首帧前先展示会话列表（缓存优先，后台刷新），点击直接落到对应会话。
     private lateinit var nativeFirstFrame: View
@@ -100,12 +136,17 @@ class MainActivity : AppCompatActivity() {
     private var webUiLastLoadedBase: String? = null
     private var webUiLastLoadAt = 0L
     private var webUiReloadRunnable: Runnable? = null
+    private var webUiLoadGeneration = 0
+    private var webUiLoadStartedGeneration = -1
+    private var pendingControllerBind = false
+    private var pendingConnectionStart = false
+    private var firstOnStartSeen = false
 
     // 文件上传：一次选择只对应一个 callback，新请求/取消都只回调一次。
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
 
-    // Web 端解绑后的本地防线：只用内存 flag，不删除/改写 SharedPreferences；重新配对时清除。
-    private var localUnbound = false
+    // Web 端解绑后的本地防线：状态归 ConnectionController 进程级持有，Activity 只读。
+    private val localUnbound: Boolean get() = ConnectionController.isLocalUnbound()
 
     // 顶栏文案依赖「连接状态 × 无障碍开关」两维；无障碍从系统设置回来时要能按当前连接态重算。
     private var lastConnectionStatus: WebSocketManager.ConnectionStatus =
@@ -123,10 +164,6 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var prefs: android.content.SharedPreferences
     private lateinit var authStore: DeviceAuthStore
-    private var wsManager: WebSocketManager? = null
-    private var networkMonitor: com.dsh.mobilebridge.control.NetworkMonitor? = null
-    private var executor: AccessibilityInstructionExecutor? = null
-    private val pending = com.dsh.mobilebridge.control.PendingInstructionStore()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var pairingInFlight = false
     private var pendingAutoPair = false
@@ -135,15 +172,16 @@ class MainActivity : AppCompatActivity() {
         val dot: TextView,
         val status: TextView,
         val done: CheckBox,
-        val action: MaterialButton
+        val action: MaterialButton,
     )
 
     companion object {
-        private const val PREFS_NAME = "dsh_mobile_bridge_prefs"
-        private const val KEY_CONSENT_GIVEN = "consent_given"
+        private const val TAG = "MainActivity"
+        private const val KEY_CONSENT_GIVEN = SecurePrefsProvider.KEY_CONSENT_GIVEN
         private const val KEY_A11Y_PROMPT_DISMISSED = "a11y_prompt_dismissed"
         private const val KEY_AUTOSTART_CONFIRMED = "autostart_confirmed"
         private const val KEY_BG_LOCK_CONFIRMED = "bg_lock_confirmed"
+        private const val KEY_BG_BATTERY_PROMPT_SHOWN = "bg_battery_prompt_shown"
         private const val DEVICE_COOKIE = "dmb"
         private const val REQ_CAMERA = 2001
         private const val REQ_POST_NOTIFICATIONS = 2002
@@ -161,9 +199,10 @@ class MainActivity : AppCompatActivity() {
 
         val root = findViewById<View>(R.id.root)
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-            val bars = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-            )
+            val bars =
+                insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+                )
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
             insets
@@ -174,6 +213,7 @@ class MainActivity : AppCompatActivity() {
         }
         ViewCompat.requestApplyInsets(root)
 
+        StartupInstrument.mark("activity.setContentView.done")
         initViews()
         initPreferences()
         requestNotificationPermissionIfNeeded()
@@ -182,6 +222,12 @@ class MainActivity : AppCompatActivity() {
         // 深链冷启动：dshmobile://pair/?base=...&code=...
         intent?.let { handleIncomingIntent(it) }
         StartupInstrument.mark("activity.onCreate.end")
+        // 首帧埋点：用 post 放到下一帧绘制后，拿到「用户看到界面」的真实时间点。
+        window.decorView.post {
+            StartupInstrument.markOnce("activity.firstFrame")
+            StartupInstrument.logSnapshot("startup timeline @firstFrame")
+            runDeferredStartupAfterFirstFrame()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -204,6 +250,39 @@ class MainActivity : AppCompatActivity() {
         accessibilityBannerChevron = findViewById(R.id.accessibilityBannerChevron)
         emptyState = findViewById(R.id.emptyState)
         webLoadOverlay = findViewById(R.id.webLoadOverlay)
+        webLoadLoading = findViewById(R.id.webLoadLoading)
+        webLoadMessage = findViewById(R.id.webLoadMessage)
+        webLoadProgress = findViewById(R.id.webLoadProgress)
+        // DMB-026：连接失败兜底页（加载态/失败态共用一个覆盖层，只切 visibility）。
+        fallbackPage = findViewById(R.id.fallbackPage)
+        fallbackCard = findViewById(R.id.fallbackCard)
+        fallbackIllustration = findViewById(R.id.fallbackIllustration)
+        fallbackKicker = findViewById(R.id.fallbackKicker)
+        fallbackTitle = findViewById(R.id.fallbackTitle)
+        fallbackReason = findViewById(R.id.fallbackReason)
+        fallbackFactChannel = findViewById(R.id.fallbackFactChannel)
+        fallbackFactType = findViewById(R.id.fallbackFactType)
+        fallbackFactLastOk = findViewById(R.id.fallbackFactLastOk)
+        fallbackPrimary = findViewById(R.id.fallbackPrimary)
+        fallbackSwitch = findViewById(R.id.fallbackSwitch)
+        fallbackDetailsToggle = findViewById(R.id.fallbackDetailsToggle)
+        fallbackDetailsPanel = findViewById(R.id.fallbackDetailsPanel)
+        fallbackDiagCode = findViewById(R.id.fallbackDiagCode)
+        fallbackDiagChannel = findViewById(R.id.fallbackDiagChannel)
+        fallbackDiagTime = findViewById(R.id.fallbackDiagTime)
+        fallbackDiagNote = findViewById(R.id.fallbackDiagNote)
+        fallbackCopyDiag = findViewById(R.id.fallbackCopyDiag)
+        fallbackFeedback = findViewById(R.id.fallbackFeedback)
+        fallbackCacheBlock = findViewById(R.id.fallbackCacheBlock)
+        fallbackCacheList = findViewById(R.id.fallbackCacheList)
+        fallbackPrimary.setOnClickListener { runFallbackRecovery() }
+        fallbackSwitch.setOnClickListener { showFallbackChannelSheet() }
+        fallbackDetailsToggle.setOnClickListener {
+            fallbackDetailsOpen = !fallbackDetailsOpen
+            fallbackDetailsPanel.visibility = if (fallbackDetailsOpen) View.VISIBLE else View.GONE
+            fallbackDetailsToggle.rotation = if (fallbackDetailsOpen) 180f else 0f
+        }
+        fallbackCopyDiag.setOnClickListener { copyFallbackDiagnostics() }
         nativeFirstFrame = findViewById(R.id.nativeFirstFrame)
         nativeSessionList = findViewById(R.id.nativeSessionList)
         nativeSessionsHint = findViewById(R.id.nativeSessionsHint)
@@ -212,8 +291,6 @@ class MainActivity : AppCompatActivity() {
         // 覆盖层只用于视觉遮挡加载态，绝不能吃掉 WebView 表单/按钮的点击事件。
         webLoadOverlay.isClickable = false
         webLoadOverlay.isFocusable = false
-        webLoadMessage = findViewById(R.id.webLoadMessage)
-        webLoadProgress = findViewById(R.id.webLoadProgress)
 
         val consentCheckbox = findViewById<CheckBox>(R.id.consentCheckbox)
         val consentContinueButton = findViewById<MaterialButton>(R.id.consentContinueButton)
@@ -247,8 +324,7 @@ class MainActivity : AppCompatActivity() {
         // 空态页扫码按钮（唯一配对入口）：persistent，替代白屏
         findViewById<MaterialButton>(R.id.emptyScanButton).setOnClickListener { onScanClicked() }
 
-        // WebView 加载失败后的显式重试：重新同步 cookie 再 loadUrl，而不是盲目 reload。
-        findViewById<MaterialButton>(R.id.webLoadRetry).setOnClickListener { loadWebUi(force = true) }
+        // 兜底页的「重新连接」已经在上面绑定到 runFallbackRecovery()（软恢复四步）。
         StartupInstrument.logMilestone("initViews done")
     }
 
@@ -311,11 +387,12 @@ class MainActivity : AppCompatActivity() {
     private fun renderNativeSessions(items: List<SessionCache.SessionSummary>) {
         nativeSessionList.removeAllViews()
         if (items.isEmpty()) {
-            val empty = TextView(this).apply {
-                setText(R.string.native_sessions_empty)
-                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
-                setPadding(0, 24, 0, 24)
-            }
+            val empty =
+                TextView(this).apply {
+                    setText(R.string.native_sessions_empty)
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+                    setPadding(0, 24, 0, 24)
+                }
             nativeSessionList.addView(empty)
             return
         }
@@ -323,11 +400,12 @@ class MainActivity : AppCompatActivity() {
             val card = layoutInflater.inflate(R.layout.view_native_session, nativeSessionList, false)
             card.findViewById<TextView>(R.id.nativeSessionTitle).text = SessionCache.displayTitle(item)
             val meta = card.findViewById<TextView>(R.id.nativeSessionMeta)
-            meta.text = if (item.running) {
-                getString(R.string.native_session_running)
-            } else {
-                SessionCache.displayRelative(item.updatedAt, System.currentTimeMillis())
-            }
+            meta.text =
+                if (item.running) {
+                    getString(R.string.native_session_running)
+                } else {
+                    SessionCache.displayRelative(item.updatedAt, System.currentTimeMillis())
+                }
             card.setOnClickListener { jumpToSession(item.sessionId) }
             nativeSessionList.addView(card)
         }
@@ -357,10 +435,11 @@ class MainActivity : AppCompatActivity() {
         // 宿主的选会话 store 只在页面启动时从 localStorage 读一次（之后只写不读），
         // 所以「写 key + 回首页重载」是唯一可靠路径；同时清掉 subagentAddress，
         // 否则宿主会优先恢复子代理视图而不是目标会话。
-        val base = authStoreSafeBase() ?: run {
-            Toast.makeText(this, R.string.native_session_jump_failed, Toast.LENGTH_SHORT).show()
-            return
-        }
+        val base =
+            authStoreSafeBase() ?: run {
+                Toast.makeText(this, R.string.native_session_jump_failed, Toast.LENGTH_SHORT).show()
+                return
+            }
         val payload = org.json.JSONObject.quote(sessionId)
         val home = org.json.JSONObject.quote(base.trimEnd('/') + "/")
         webView.evaluateJavascript(
@@ -401,26 +480,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun initPreferences() {
-        val masterKey = androidx.security.crypto.MasterKey.Builder(this)
-            .setKeyScheme(androidx.security.crypto.MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        prefs = androidx.security.crypto.EncryptedSharedPreferences.create(
-            this,
-            PREFS_NAME,
-            masterKey,
-            androidx.security.crypto.EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            androidx.security.crypto.EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
+        StartupInstrument.mark("initPreferences.start")
+        prefs = SecurePrefsProvider.appPrefs(this)
         authStore = DeviceAuthStore(this)
+        StartupInstrument.mark("initPreferences.done")
     }
 
-    private fun authStoreSafeBase(): String? = try {
-        authStore.publicBase
-    } catch (_: Exception) {
-        null
-    }
+    private fun authStoreSafeBase(): String? =
+        try {
+            authStore.publicBase
+        } catch (_: Exception) {
+            null
+        }
 
     private fun setupWebView() {
+        StartupInstrument.mark("setupWebView.start")
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -429,166 +503,212 @@ class MainActivity : AppCompatActivity() {
             loadWithOverviewMode = true
             useWideViewPort = true
         }
-        webView.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
-                url?.let {
-                    if (it.startsWith("http://") || it.startsWith("https://")) return false
-                    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) } catch (_: Exception) {}
-                    return true
-                }
-                return false
-            }
-
-            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                super.onPageStarted(view, url, favicon)
-                webLoadFailed = false
-                StartupInstrument.mark("webview.pageStarted")
-                // 新的一次导航：先认为 Web 未就绪，避免把跳转命令写进旧页面。
-                if (!isPairUrl(url)) webUiReady = false
-                if (isPairUrl(url)) hideWebLoading() else showWebLoading()
-            }
-
-            override fun onPageCommitVisible(view: WebView?, url: String?) {
-                super.onPageCommitVisible(view, url)
-                // 内容开始可见即可撤掉 loading；不再为 cookie 做第二次 reload（会造成二次白屏）。
-                // 绑定页尤其不能被遮罩盖住，否则用户点不到「绑定」按钮。
-                StartupInstrument.markOnce("webview.firstCommitVisible")
-                StartupInstrument.logMilestone("webview first commit visible")
-                webUiReady = true
-                // 原生首屏在 Web 出图后让位；若用户在此之前点了会话卡，这里补上跳转。
-                hideNativeFirstFrame()
-                pendingSessionJump?.let {
-                    val target = it
-                    pendingSessionJump = null
-                    applySessionJump(target)
-                }
-                if (!webLoadFailed || isPairUrl(url)) hideWebLoading()
-            }
-
-            override fun onPageFinished(view: WebView?, url: String?) {
-                super.onPageFinished(view, url)
-                if (isPairUrl(url)) {
-                    hideWebLoading()
-                    return
-                }
-                if (webLoadFailed) {
-                    // 超时/错误后页面又自己加载完成时，允许恢复；但刚报错 2 秒内不覆盖错误提示。
-                    val recentlyFailed = android.os.SystemClock.elapsedRealtime() - lastWebErrorAt < 2_000L
-                    if (recentlyFailed) return
-                    webLoadFailed = false
-                }
-                hideWebLoading()
-            }
-
-            override fun onReceivedError(
-                view: WebView?,
-                request: WebResourceRequest?,
-                error: WebResourceError?
-            ) {
-                super.onReceivedError(view, request, error)
-                // 子资源（图标/字体）失败不应把整页替换成错误页；只处理主文档。
-                if (request?.isForMainFrame != true) return
-                showWebError(error?.description?.toString())
-            }
-
-            override fun onReceivedHttpError(
-                view: WebView?,
-                request: WebResourceRequest?,
-                errorResponse: WebResourceResponse?
-            ) {
-                super.onReceivedHttpError(view, request, errorResponse)
-                if (request?.isForMainFrame != true) return
-                val status = errorResponse?.statusCode ?: 0
-                showWebError(getString(R.string.web_load_http_error, status))
-            }
-        }
-        webView.webChromeClient = object : WebChromeClient() {
-            /** <input type=file>：保存 callback，取消/新请求只回调一次，绝不启用 file://。 */
-            override fun onShowFileChooser(
-                view: WebView?,
-                filePathCallback: ValueCallback<Array<Uri>>?,
-                fileChooserParams: FileChooserParams?
-            ): Boolean {
-                this@MainActivity.filePathCallback?.onReceiveValue(null)
-                this@MainActivity.filePathCallback = filePathCallback
-                val params = fileChooserParams
-                val intent = try {
-                    val acceptsMedia = params?.acceptTypes?.any {
-                        it.startsWith("image/") || it.startsWith("video/")
-                    } == true
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && acceptsMedia) {
-                        // Android 13+ 部分 ROM 的 GET_CONTENT 拉不起图库，OPEN_DOCUMENT 兼容路径更稳。
-                        Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                            addCategory(Intent.CATEGORY_OPENABLE)
-                            val types = params?.acceptTypes?.filter { it.contains("/") }.orEmpty()
-                            type = types.firstOrNull() ?: "*/*"
-                            if (types.size > 1) putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
-                            if (params?.mode == FileChooserParams.MODE_OPEN_MULTIPLE) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        webView.webViewClient =
+            object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    url: String?,
+                ): Boolean {
+                    url?.let {
+                        if (it.startsWith("http://") || it.startsWith("https://")) return false
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it)))
+                        } catch (_: Exception) {
                         }
-                    } else {
-                        params?.createIntent()
-                            ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                        return true
+                    }
+                    return false
+                }
+
+                override fun onPageStarted(
+                    view: WebView?,
+                    url: String?,
+                    favicon: android.graphics.Bitmap?,
+                ) {
+                    super.onPageStarted(view, url, favicon)
+                    webLoadFailed = false
+                    StartupInstrument.mark("webview.pageStarted")
+                    // 新的一次导航：先认为 Web 未就绪，避免把跳转命令写进旧页面。
+                    if (!isPairUrl(url)) webUiReady = false
+                    if (isPairUrl(url)) hideWebLoading() else showWebLoading()
+                }
+
+                override fun onPageCommitVisible(
+                    view: WebView?,
+                    url: String?,
+                ) {
+                    super.onPageCommitVisible(view, url)
+                    // 内容开始可见即可撤掉 loading；不再为 cookie 做第二次 reload（会造成二次白屏）。
+                    // 绑定页尤其不能被遮罩盖住，否则用户点不到「绑定」按钮。
+                    StartupInstrument.markOnce("webview.firstCommitVisible")
+                    StartupInstrument.logMilestone("webview first commit visible")
+                    webUiReady = true
+                    // 记录本次启动最近一次成功出图，兜底页「最近成功」事实行用得到。
+                    if (!isPairUrl(url) && !webLoadFailed) lastWebOkAtMs = System.currentTimeMillis()
+                    // 原生首屏在 Web 出图后让位；若用户在此之前点了会话卡，这里补上跳转。
+                    hideNativeFirstFrame()
+                    pendingSessionJump?.let {
+                        val target = it
+                        pendingSessionJump = null
+                        applySessionJump(target)
+                    }
+                    if (!webLoadFailed || isPairUrl(url)) hideWebLoading()
+                }
+
+                override fun onPageFinished(
+                    view: WebView?,
+                    url: String?,
+                ) {
+                    super.onPageFinished(view, url)
+                    if (isPairUrl(url)) {
+                        hideWebLoading()
+                        return
+                    }
+                    if (webLoadFailed) {
+                        // 超时/错误后页面又自己加载完成时，允许恢复；但刚报错 2 秒内不覆盖错误提示。
+                        val recentlyFailed = android.os.SystemClock.elapsedRealtime() - lastWebErrorAt < 2_000L
+                        if (recentlyFailed) return
+                        webLoadFailed = false
+                    }
+                    hideWebLoading()
+                }
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?,
+                ) {
+                    super.onReceivedError(view, request, error)
+                    // 子资源（图标/字体）失败不应把整页替换成错误页；只处理主文档。
+                    if (request?.isForMainFrame != true) return
+                    Log.w(TAG, "webui error ${error?.errorCode} ${error?.description} ${request?.url}")
+                    showWebError(error?.description?.toString())
+                }
+
+                override fun onReceivedHttpError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    errorResponse: WebResourceResponse?,
+                ) {
+                    super.onReceivedHttpError(view, request, errorResponse)
+                    if (request?.isForMainFrame != true) return
+                    val status = errorResponse?.statusCode ?: 0
+                    Log.w(TAG, "webui httpError $status ${request?.url}")
+                    showWebError(getString(R.string.web_load_http_error, status))
+                }
+            }
+        webView.webChromeClient =
+            object : WebChromeClient() {
+                /** <input type=file>：保存 callback，取消/新请求只回调一次，绝不启用 file://。 */
+                override fun onShowFileChooser(
+                    view: WebView?,
+                    filePathCallback: ValueCallback<Array<Uri>>?,
+                    fileChooserParams: FileChooserParams?,
+                ): Boolean {
+                    this@MainActivity.filePathCallback?.onReceiveValue(null)
+                    this@MainActivity.filePathCallback = filePathCallback
+                    val params = fileChooserParams
+                    val intent =
+                        try {
+                            val acceptsMedia =
+                                params?.acceptTypes?.any {
+                                    it.startsWith("image/") || it.startsWith("video/")
+                                } == true
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && acceptsMedia) {
+                                // Android 13+ 部分 ROM 的 GET_CONTENT 拉不起图库，OPEN_DOCUMENT 兼容路径更稳。
+                                Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                    addCategory(Intent.CATEGORY_OPENABLE)
+                                    val types = params?.acceptTypes?.filter { it.contains("/") }.orEmpty()
+                                    type = types.firstOrNull() ?: "*/*"
+                                    if (types.size > 1) putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
+                                    if (params?.mode == FileChooserParams.MODE_OPEN_MULTIPLE) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                                }
+                            } else {
+                                params?.createIntent()
+                                    ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                                        type = "*/*"
+                                        addCategory(Intent.CATEGORY_OPENABLE)
+                                    }
+                            }.apply { addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                        } catch (_: Exception) {
+                            Intent(Intent.ACTION_GET_CONTENT).apply {
                                 type = "*/*"
                                 addCategory(Intent.CATEGORY_OPENABLE)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }
-                    }.apply { addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-                } catch (_: Exception) {
-                    Intent(Intent.ACTION_GET_CONTENT).apply {
-                        type = "*/*"
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                    try {
+                        startActivityForResult(intent, REQ_FILE_CHOOSER)
+                    } catch (_: ActivityNotFoundException) {
+                        this@MainActivity.filePathCallback?.onReceiveValue(null)
+                        this@MainActivity.filePathCallback = null
+                        Toast.makeText(this@MainActivity, "未找到可用的文件选择器", Toast.LENGTH_SHORT).show()
                     }
+                    return true
                 }
-                try {
-                    startActivityForResult(intent, REQ_FILE_CHOOSER)
-                } catch (_: ActivityNotFoundException) {
-                    this@MainActivity.filePathCallback?.onReceiveValue(null)
-                    this@MainActivity.filePathCallback = null
-                    Toast.makeText(this@MainActivity, "未找到可用的文件选择器", Toast.LENGTH_SHORT).show()
+
+                // 仅把外部插件页的 window.alert（如「点个 Star / 知道了」）改为 Toast，避免整屏 AlertDialog 挡 WebView。
+                // confirm/prompt 保留 WebView 默认行为，避免改变破坏性确认的业务语义。
+                override fun onJsAlert(
+                    view: WebView?,
+                    url: String?,
+                    message: String?,
+                    result: JsResult?,
+                ): Boolean {
+                    runOnUiThread { Toast.makeText(this@MainActivity, message.orEmpty(), Toast.LENGTH_LONG).show() }
+                    result?.confirm()
+                    return true
                 }
-                return true
-            }
 
-            // 仅把外部插件页的 window.alert（如「点个 Star / 知道了」）改为 Toast，避免整屏 AlertDialog 挡 WebView。
-            // confirm/prompt 保留 WebView 默认行为，避免改变破坏性确认的业务语义。
-            override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
-                runOnUiThread { Toast.makeText(this@MainActivity, message.orEmpty(), Toast.LENGTH_LONG).show() }
-                result?.confirm()
-                return true
+                /**
+                 * 把 Web 侧 console 转发到 logcat（tag `DshWeb`）。
+                 *
+                 * 真机排查白屏时这是唯一能看到页面内部报错的通道：release 包没有 devtools，
+                 * adb logcat 里只看得到 WebView 进程，看不到 JS 异常。
+                 */
+                override fun onConsoleMessage(message: ConsoleMessage?): Boolean {
+                    val m = message ?: return true
+                    android.util.Log.i(
+                        "DshWeb",
+                        "[${m.messageLevel()}] ${m.message()} @${m.sourceId()}:${m.lineNumber()}",
+                    )
+                    return true
+                }
             }
-
-            /**
-             * 把 Web 侧 console 转发到 logcat（tag `DshWeb`）。
-             *
-             * 真机排查白屏时这是唯一能看到页面内部报错的通道：release 包没有 devtools，
-             * adb logcat 里只看得到 WebView 进程，看不到 JS 异常。
-             */
-            override fun onConsoleMessage(message: ConsoleMessage?): Boolean {
-                val m = message ?: return true
-                android.util.Log.i(
-                    "DshWeb",
-                    "[${m.messageLevel()}] ${m.message()} @${m.sourceId()}:${m.lineNumber()}",
-                )
-                return true
-            }
-        }
         // JS → 原生：解绑成功后立刻停 WS，避免用已撤销 token 反复 forceReconnect。
         // openExternal：用系统浏览器打开外链（欢迎卡 Star、兜底指引都走这条）。
         // WebView 没有覆写 onCreateWindow/setSupportMultipleWindows，window.open 在 APP 里
         // 等于没反应；这里用 Intent 拉起浏览器，返回 true 表示「已交给系统」。
-        webView.addJavascriptInterface(object {
-            @JavascriptInterface
-            fun onUnbound() {
-                runOnUiThread { handleUnboundFromWeb() }
-            }
+        webView.addJavascriptInterface(
+            object {
+                @JavascriptInterface
+                fun onUnbound() {
+                    runOnUiThread { handleUnboundFromWeb() }
+                }
 
-            @JavascriptInterface
-            fun openExternal(url: String?): Boolean = openExternalUrl(url)
-        }, "DmbNative")
+                @JavascriptInterface
+                fun openExternal(url: String?): Boolean = openExternalUrl(url)
+
+                /** Personal Agent V1.0：跳转系统「通知使用权」授权页（只授权元数据访问）。 */
+                @JavascriptInterface
+                fun openNotificationAccess(): Boolean =
+                    try {
+                        startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        true
+                    } catch (_: Exception) {
+                        false
+                    }
+            },
+            "DmbNative",
+        )
+        StartupInstrument.mark("setupWebView.done")
     }
 
     /** 文件选择结果：任何分支都只把 callback 回调一次；取消/无结果传 null。 */
-    private fun handleFileChooserResult(resultCode: Int, data: Intent?) {
+    private fun handleFileChooserResult(
+        resultCode: Int,
+        data: Intent?,
+    ) {
         val callback = filePathCallback
         filePathCallback = null
         if (callback == null) return
@@ -596,23 +716,19 @@ class MainActivity : AppCompatActivity() {
             callback.onReceiveValue(null)
             return
         }
-        val uris = try {
-            FileChooserParams.parseResult(resultCode, data)
-        } catch (_: Exception) {
-            null
-        }
+        val uris =
+            try {
+                FileChooserParams.parseResult(resultCode, data)
+            } catch (_: Exception) {
+                null
+            }
         callback.onReceiveValue(uris?.takeIf { it.isNotEmpty() })
     }
 
     /** Web 端解绑成功：停 WS + 明确「未绑定/离线」态；只改内存 flag，不动 SharedPreferences/网络设置。 */
     private fun handleUnboundFromWeb() {
         if (localUnbound) return
-        localUnbound = true
-        wsManager?.disconnect()
-        wsManager = null
-        AccessibilityServiceImpl.eventSender = null
-        networkMonitor?.stop()
-        networkMonitor = null
+        ConnectionController.setLocalUnbound(true)
         statusText.text = getString(R.string.status_unbound)
         (statusIndicator.background as? android.graphics.drawable.GradientDrawable)
             ?.setColor(ContextCompat.getColor(this, R.color.error))
@@ -629,12 +745,18 @@ class MainActivity : AppCompatActivity() {
         val target = url?.trim().orEmpty()
         if (!target.startsWith("http://") && !target.startsWith("https://")) return false
         return try {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val intent =
+                Intent(Intent.ACTION_VIEW, Uri.parse(target))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY) == null) {
                 false
             } else {
-                runOnUiThread { try { startActivity(intent) } catch (_: Exception) {} }
+                runOnUiThread {
+                    try {
+                        startActivity(intent)
+                    } catch (_: Exception) {
+                    }
+                }
                 true
             }
         } catch (_: Exception) {
@@ -642,20 +764,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** 服务端返回 401：桌面端已撤销此设备（或 token 过期）。清掉本地凭证回到未配对态，
-     *  让用户看到扫码入口，而不是用僵尸 token 无限重连 + WebView 停在「正在加载控制台」。 */
-    private fun handleUnauthorized() {
-        // 本地凭证全部作废；下次打开就是干净的空态页 + 扫码按钮。
-        authStore.deviceToken = null
-        authStore.publicBase = null
-        authStore.channelsJson = null
-        authStore.lastFailoverBase = null
-        localUnbound = false // 清掉凭证后不再是「本机主动解绑」，应允许重新扫码配对
-        wsManager?.disconnect()
-        wsManager = null
-        AccessibilityServiceImpl.eventSender = null
-        networkMonitor?.stop()
-        networkMonitor = null
+    /** 服务端 401 后由 Controller 清凭证；这里只负责把 UI 回到未配对态。 */
+    internal fun applyUnauthorizedUi() {
         statusText.text = getString(R.string.status_unbound)
         (statusIndicator.background as? android.graphics.drawable.GradientDrawable)
             ?.setColor(ContextCompat.getColor(this, R.color.error))
@@ -668,8 +778,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** 加载态：遮住 WebView，避免冷启动/网络慢时看起来像白屏。 */
-    private fun isPairUrl(url: String?): Boolean =
-        url?.contains("/plugins/dsh-mobile-bridge/pair", ignoreCase = true) == true
+    private fun isPairUrl(url: String?): Boolean = url?.contains("/plugins/dsh-mobile-bridge/pair", ignoreCase = true) == true
 
     private fun showWebLoading() {
         cancelWebLoadTimers()
@@ -685,38 +794,225 @@ class MainActivity : AppCompatActivity() {
         webLoadOverlay.isClickable = false
         webLoadOverlay.isFocusable = false
         webLoadOverlay.visibility = View.VISIBLE
+        webLoadLoading.visibility = View.VISIBLE
+        fallbackPage.visibility = View.GONE
         webLoadProgress.visibility = View.VISIBLE
-        findViewById<MaterialButton>(R.id.webLoadRetry).visibility = View.GONE
         webLoadMessage.text = getString(R.string.web_loading)
-        webLoadTimeoutRunnable = Runnable {
-            if (!webLoadFailed && webView.originalUrl?.isNotEmpty() == true && webLoadOverlay.visibility == View.VISIBLE) {
-                showWebError(getString(R.string.web_load_timeout))
+        webLoadTimeoutRunnable =
+            Runnable {
+                if (!webLoadFailed && webView.originalUrl?.isNotEmpty() == true && webLoadOverlay.visibility == View.VISIBLE) {
+                    showWebError(getString(R.string.web_load_timeout))
+                }
             }
-        }
         webView.postDelayed(webLoadTimeoutRunnable, 60_000L)
     }
 
-    /** 错误态：显示原因和重试按钮，不再静默白屏。 */
+    /**
+     * 错误态（DMB-026）：不再显示「页面加载失败：net::ERR_...」这种原始技术文案，
+     * 而是按「隧道异常 / 有缓存超时 / 无缓存超时」切成四种人话场景。
+     * 原始错误码只留在可展开的诊断区，并允许一键复制。
+     */
     private fun showWebError(detail: String?) {
         if (isPairUrl(webView.url) || isPairUrl(webView.originalUrl)) return
         cancelWebLoadTimers()
         webLoadFailed = true
         lastWebErrorAt = android.os.SystemClock.elapsedRealtime()
+        fallbackDetail = detail
+        fallbackFailAtMs = System.currentTimeMillis()
+        val hasCache = SessionCache.recent(SessionCache.load(prefs), fallbackFailAtMs).isNotEmpty()
+        fallbackScenario = FallbackState.classify(detail, hasCache)
+        renderFallback()
         webLoadOverlay.visibility = View.VISIBLE
+        webLoadLoading.visibility = View.GONE
+        fallbackPage.visibility = View.VISIBLE
         webLoadProgress.visibility = View.GONE
-        findViewById<MaterialButton>(R.id.webLoadRetry).visibility = View.VISIBLE
-        webLoadMessage.text = if (detail.isNullOrBlank()) {
-            getString(R.string.web_load_failed_generic)
-        } else {
-            getString(R.string.web_load_failed, detail)
+    }
+
+    /** 把当前场景贴到兜底页控件上；所有文案来自 strings/FallbackState，不硬编码。 */
+    private fun renderFallback() {
+        if (!::fallbackTitle.isInitialized) return
+        val scenario = fallbackScenario
+        fallbackKicker.setText(FallbackState.kicker(scenario))
+        fallbackTitle.setText(FallbackState.title(scenario))
+        fallbackReason.setText(FallbackState.reason(scenario))
+        fallbackFactType.setText(FallbackState.errorType(scenario))
+        val channels = ChannelStore.parse(authStore.channelsJson)
+        val currentBase = ChannelStore.normalize(authStore.publicBase)
+        val channelKind = channels.firstOrNull { ChannelStore.normalize(it.base) == currentBase }?.kind
+        val channelText = if (channelKind != null) ChannelLabel.shortLabel(channelKind) else ""
+        val transportText = RouteSelector.transportLabel(ConnectionController.currentTransport)
+        fallbackFactChannel.text = if (channelText.isEmpty()) transportText else "$transportText · $channelText"
+        val lastOk = FallbackState.lastOkLabel(lastWebOkAtMs)
+        fallbackFactLastOk.text = lastOk.ifEmpty { getString(R.string.fallback_never_ok) }
+        fallbackPrimary.setText(
+            if (fallbackRecovering) R.string.fallback_primary_running else R.string.fallback_primary,
+        )
+        fallbackPrimary.isEnabled = !fallbackRecovering
+        fallbackSwitch.isEnabled = !fallbackRecovering
+        fallbackDetailsPanel.visibility = if (fallbackDetailsOpen) View.VISIBLE else View.GONE
+        fallbackDetailsToggle.rotation = if (fallbackDetailsOpen) 180f else 0f
+
+        val code =
+            FallbackState.errorCodeOf(
+                fallbackDetail,
+                getString(R.string.web_load_failed_generic),
+            )
+        fallbackDiagCode.text = getString(R.string.fallback_diag_code) + "：" + code
+        fallbackDiagChannel.text = getString(R.string.fallback_diag_channel) + "：" + fallbackFactChannel.text
+        fallbackDiagTime.text = getString(R.string.fallback_diag_time) + "：" +
+            FallbackState.stampLabel(fallbackFailAtMs)
+        fallbackDiagNote.text = getString(R.string.fallback_diag_note) + "：" +
+            getString(FallbackState.note(scenario))
+        fallbackIllustration.setColorFilter(
+            ContextCompat.getColor(
+                this,
+                if (FallbackState.isRecovered(scenario)) R.color.success else R.color.text_secondary,
+            ),
+        )
+        renderFallbackCache(scenario != FallbackState.Scenario.BLANK)
+    }
+
+    /** 离线会话缓存：有缓存时展示最近 6 条，点卡片直接落到对应会话。 */
+    private fun renderFallbackCache(show: Boolean) {
+        fallbackCacheList.removeAllViews()
+        fallbackCacheBlock.visibility = if (show) View.VISIBLE else View.GONE
+        if (!show) return
+        val now = System.currentTimeMillis()
+        val items = SessionCache.recent(SessionCache.load(prefs), now)
+        if (items.isEmpty()) {
+            fallbackCacheBlock.visibility = View.GONE
+            return
         }
+        val pad = (12 * resources.displayMetrics.density).toInt()
+        items.forEach { item ->
+            val row =
+                TextView(this).apply {
+                    background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_native_session_card)
+                    text =
+                        buildString {
+                            append(SessionCache.displayTitle(item))
+                            val relative = SessionCache.displayRelative(item.updatedAt, now)
+                            if (relative.isNotEmpty()) append("\n").append(relative)
+                        }
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
+                    textSize = 13f
+                    setPadding(pad, pad, pad, pad)
+                    setOnClickListener { jumpToSession(item.sessionId) }
+                }
+            fallbackCacheList.addView(row)
+        }
+    }
+
+    /** 四步软恢复：校验通道 → 重连 WS → 重载 WebView → 重拉会话；不杀进程、不重新配对。 */
+    private fun runFallbackRecovery() {
+        if (fallbackRecovering) return
+        fallbackRecovering = true
+        renderFallback()
+        webView.removeCallbacks(fallbackRecoverRunnable)
+        val steps =
+            listOf(
+                getString(R.string.fallback_diag_channel) + " · 校验当前通道",
+                getString(R.string.topbar_refresh_running),
+                getString(R.string.web_loading),
+                getString(R.string.native_sessions_loading),
+            )
+        steps.forEachIndexed { index, text ->
+            webView.postDelayed({
+                if (!fallbackRecovering) return@postDelayed
+                fallbackFeedback.text = "✓ " + text
+            }, (index * 520L) + 200L)
+        }
+        fallbackFeedback.text = getString(R.string.fallback_running)
+        ConnectionController.refreshChannelsNow()
+        ConnectionController.forceReconnect("user-refresh")
+        loadWebUi(force = true)
+        refreshNativeSessions(force = true)
+        webView.postDelayed(fallbackRecoverRunnable, 2_400L)
+    }
+
+    private fun finishFallbackRecovery() {
+        webView.removeCallbacks(fallbackRecoverRunnable)
+        fallbackRecovering = false
+        fallbackDetail = null
+        // 页面加载在 runFallbackRecovery() 里已经 force 过；这里不再二次 loadUrl，
+        // 只等 commit 结果：成功就撤掉遮罩，失败则 onReceivedError 重新弹兜底页。
+        val succeeded = webUiReady && !webLoadFailed
+        webLoadFailed = false
+        fallbackFeedback.text = if (succeeded) getString(R.string.fallback_title_recovered) else ""
+        webView.postDelayed({
+            if (!webLoadFailed && webLoadOverlay.visibility == View.VISIBLE) hideWebLoading()
+        }, 1_200L)
+    }
+
+    /** 切换通道弹层（原型 sheet）：只列电脑端已下发并缓存的通道，白名单由 switchToChannel 再校验一次。 */
+    private fun showFallbackChannelSheet() {
+        val view = layoutInflater.inflate(R.layout.view_fallback_channel_sheet, null, false)
+        val dialog =
+            MaterialAlertDialogBuilder(this)
+                .setView(view)
+                .create()
+        val list = view.findViewById<LinearLayout>(R.id.fallbackChannelList)
+        val empty = view.findViewById<TextView>(R.id.fallbackChannelEmpty)
+        val channels = ChannelStore.parse(authStore.channelsJson)
+        val current = ChannelStore.normalize(authStore.publicBase)
+        if (channels.isEmpty()) {
+            empty.visibility = View.VISIBLE
+        } else {
+            channels.forEach { channel ->
+                val isCurrent = ChannelStore.normalize(channel.base) == current
+                val row =
+                    TextView(this).apply {
+                        background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_native_session_card)
+                        text = ChannelLabel.shortLabel(channel.kind) +
+                            if (isCurrent) "（" + getString(R.string.fallback_channel_current) + "）" else ""
+                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
+                        textSize = 14f
+                        val p = (12 * resources.displayMetrics.density).toInt()
+                        setPadding(p, p, p, p)
+                        setOnClickListener {
+                            switchToChannel(channel.base, ChannelLabel.shortLabel(channel.kind))
+                            dialog.dismiss()
+                        }
+                    }
+                list.addView(row)
+            }
+        }
+        view.findViewById<MaterialButton>(R.id.fallbackChannelClose).setOnClickListener { dialog.dismiss() }
+        dialog.show()
+    }
+
+    /** 诊断信息一键复制：离线也能把上下文交给客服，内容是可读键值对而非原始英文页。 */
+    private fun copyFallbackDiagnostics() {
+        val code =
+            FallbackState.errorCodeOf(
+                fallbackDetail,
+                getString(R.string.web_load_failed_generic),
+            )
+        val text =
+            FallbackState.diagnosticText(
+                code = code,
+                channel = fallbackFactChannel.text.toString(),
+                stamp = FallbackState.stampLabel(fallbackFailAtMs),
+                note = getString(FallbackState.note(fallbackScenario)),
+                appVersion =
+                    try {
+                        packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+                    } catch (_: Exception) {
+                        ""
+                    },
+            )
+        val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("dsh-fallback-diagnostics", text))
+        Toast.makeText(this, R.string.fallback_copied, Toast.LENGTH_SHORT).show()
     }
 
     private fun hideWebLoading() {
         cancelWebLoadTimers()
         webLoadOverlay.visibility = View.GONE
+        fallbackPage.visibility = View.GONE
+        webLoadLoading.visibility = View.VISIBLE
         webLoadProgress.visibility = View.VISIBLE
-        findViewById<MaterialButton>(R.id.webLoadRetry).visibility = View.GONE
+        webLoadFailed = false
     }
 
     private fun cancelWebLoadTimers() {
@@ -725,6 +1021,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun checkFirstLaunch() {
+        StartupInstrument.mark("checkFirstLaunch.start")
         if (!prefs.getBoolean(KEY_CONSENT_GIVEN, false)) {
             // 使用须知仅在首次安装展示一次（Play 无障碍政策要求）
             showConsentPage()
@@ -732,6 +1029,7 @@ class MainActivity : AppCompatActivity() {
             // 直接进入主页面，不再每次展示无障碍/配对引导页
             enterMainFlow()
         }
+        StartupInstrument.mark("checkFirstLaunch.end")
     }
 
     /**
@@ -739,13 +1037,24 @@ class MainActivity : AppCompatActivity() {
      * 未配对时弹窗提醒并提供扫码入口；已配对则建立连接。
      */
     private fun enterMainFlow() {
+        StartupInstrument.mark("enterMainFlow.start")
+        StartupInstrument.mark("enterMainFlow.hideOverlays.start")
         hideOverlays()
+        StartupInstrument.mark("enterMainFlow.hideOverlays.end")
+        StartupInstrument.mark("refreshBanners.start")
         refreshBanners()
-        if (hasPairing()) {
+        StartupInstrument.mark("refreshBanners.end")
+        StartupInstrument.mark("hasPairing.start")
+        val paired = hasPairing()
+        StartupInstrument.mark("hasPairing.end")
+        if (paired) {
             emptyState.visibility = View.GONE
             webView.visibility = View.VISIBLE
+            StartupInstrument.mark("refreshNativeSessions.start")
             refreshNativeSessions()
-            initializeConnection()
+            StartupInstrument.mark("refreshNativeSessions.end")
+            // 连接链路（FGS/WS/NetworkMonitor）推迟到首帧之后，避免阻塞用户看到界面。
+            pendingConnectionStart = true
         } else {
             // P0-1：未配对时展示持久空态页（含扫码/手动按钮），再弹一次引导弹窗
             webView.visibility = View.GONE
@@ -753,17 +1062,22 @@ class MainActivity : AppCompatActivity() {
             emptyState.visibility = View.VISIBLE
             showPairingPrompt()
         }
+        StartupInstrument.mark("enterMainFlow.end")
     }
 
-    private fun addSetupRow(titleRes: Int, manual: Boolean): SetupRowBinding {
+    private fun addSetupRow(
+        titleRes: Int,
+        manual: Boolean,
+    ): SetupRowBinding {
         val row = layoutInflater.inflate(R.layout.view_setup_item, accessibilityBannerDetails, false)
         row.findViewById<TextView>(R.id.setupItemTitle).setText(titleRes)
-        val binding = SetupRowBinding(
-            dot = row.findViewById(R.id.setupItemDot),
-            status = row.findViewById(R.id.setupItemStatus),
-            done = row.findViewById(R.id.setupItemDone),
-            action = row.findViewById(R.id.setupItemAction)
-        )
+        val binding =
+            SetupRowBinding(
+                dot = row.findViewById(R.id.setupItemDot),
+                status = row.findViewById(R.id.setupItemStatus),
+                done = row.findViewById(R.id.setupItemDone),
+                action = row.findViewById(R.id.setupItemAction),
+            )
         binding.done.visibility = if (manual) View.VISIBLE else View.GONE
         accessibilityBannerDetails.addView(row)
         return binding
@@ -781,23 +1095,28 @@ class MainActivity : AppCompatActivity() {
         val batteryOk = isIgnoringBatteryOptimizations()
         val autostartDone = prefs.getBoolean(KEY_AUTOSTART_CONFIRMED, false)
         val lockDone = prefs.getBoolean(KEY_BG_LOCK_CONFIRMED, false)
-        val completed = (if (a11yOn) 1 else 0) + (if (batteryOk) 1 else 0) +
-            (if (autostartDone) 1 else 0) + (if (lockDone) 1 else 0)
+        val completed =
+            (if (a11yOn) 1 else 0) + (if (batteryOk) 1 else 0) +
+                (if (autostartDone) 1 else 0) + (if (lockDone) 1 else 0)
         val dismissed = prefs.getBoolean(KEY_A11Y_PROMPT_DISMISSED, false)
 
         if (completed >= 4 && dismissed) {
             prefs.edit().putBoolean(KEY_A11Y_PROMPT_DISMISSED, false).apply()
         }
-        val show = prefs.getBoolean(KEY_CONSENT_GIVEN, false) && hasPairing() &&
-            completed < 4 && !dismissed
+        val show =
+            prefs.getBoolean(KEY_CONSENT_GIVEN, false) && hasPairing() &&
+                completed < 4 && !dismissed
         accessibilityBanner.visibility = if (show) View.VISIBLE else View.GONE
-        accessibilityBannerSummary.text = when {
-            // 无障碍是「能不能操作手机」的硬前提，标题栏先把它说成一句可点的话，
-            // 而不是混在「已完成 1/4 项」里让用户自己去数。
-            !a11yOn -> getString(R.string.accessibility_banner_cta_a11y)
-            completed >= 4 -> getString(R.string.accessibility_banner_summary_done)
-            else -> getString(R.string.accessibility_banner_summary_progress, completed)
-        }
+        accessibilityBannerSummary.text =
+            when {
+                // 无障碍是「能不能操作手机」的硬前提，标题栏先把它说成一句可点的话，
+                // 而不是混在「已完成 1/4 项」里让用户自己去数。
+                !a11yOn -> getString(R.string.accessibility_banner_cta_a11y)
+
+                completed >= 4 -> getString(R.string.accessibility_banner_summary_done)
+
+                else -> getString(R.string.accessibility_banner_summary_progress, completed)
+            }
         // 顶栏随「配对 / 解绑 / 无障碍」三件事一起刷新：未配对说「扫码连接」，
         // 已配对才谈「可操作 / 无障碍未开启」。
         if (localUnbound || !hasPairing()) {
@@ -814,26 +1133,34 @@ class MainActivity : AppCompatActivity() {
             setupRows[0],
             if (a11yOn) R.string.setup_status_on else R.string.setup_status_off,
             if (a11yOn) R.color.success else R.color.warning,
-            R.string.setup_action_settings
-        ) { openAccessibilitySettings() }
+            R.string.setup_action_settings,
+        ) {
+            openAccessibilitySettings()
+        }
         bindRow(
             setupRows[1],
             if (batteryOk) R.string.setup_status_unrestricted else R.string.setup_status_restricted,
             if (batteryOk) R.color.success else R.color.warning,
-            R.string.setup_action_settings
-        ) { openBatterySettings() }
+            R.string.setup_action_settings,
+        ) {
+            openBatterySettings()
+        }
         bindRow(
             setupRows[2],
             if (autostartDone) R.string.setup_status_confirmed else R.string.setup_status_confirm,
             if (autostartDone) R.color.success else R.color.warning,
-            R.string.setup_action_settings
-        ) { openAutoStartSettings() }
+            R.string.setup_action_settings,
+        ) {
+            openAutoStartSettings()
+        }
         bindRow(
             setupRows[3],
             if (lockDone) R.string.setup_status_confirmed else R.string.setup_status_confirm,
             if (lockDone) R.color.success else R.color.warning,
-            R.string.setup_action_steps
-        ) { openBackgroundLockGuide() }
+            R.string.setup_action_steps,
+        ) {
+            openBackgroundLockGuide()
+        }
 
         bindManualCheck(setupRows[2].done, KEY_AUTOSTART_CONFIRMED, autostartDone, R.string.setup_item_done)
         bindManualCheck(setupRows[3].done, KEY_BG_LOCK_CONFIRMED, lockDone, R.string.setup_item_done)
@@ -844,7 +1171,7 @@ class MainActivity : AppCompatActivity() {
         statusRes: Int,
         colorRes: Int,
         actionRes: Int,
-        action: () -> Unit
+        action: () -> Unit,
     ) {
         binding.dot.setTextColor(ContextCompat.getColor(this, colorRes))
         binding.status.text = getString(statusRes)
@@ -856,7 +1183,7 @@ class MainActivity : AppCompatActivity() {
         check: CheckBox,
         key: String,
         checked: Boolean,
-        textRes: Int
+        textRes: Int,
     ) {
         check.setText(textRes)
         check.setOnCheckedChangeListener(null)
@@ -877,8 +1204,8 @@ class MainActivity : AppCompatActivity() {
             startActivity(
                 Intent(
                     Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                    Uri.parse("package:$packageName")
-                )
+                    Uri.parse("package:$packageName"),
+                ),
             )
         } catch (e: Exception) {
             try {
@@ -890,13 +1217,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openAutoStartSettings() {
-        val candidates = listOf(
-            ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"),
-            ComponentName("com.oplus.safecenter", "com.oplus.safecenter.permission.startup.StartupAppListActivity"),
-            ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
-            ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
-            ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity")
-        )
+        val candidates =
+            listOf(
+                ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"),
+                ComponentName("com.oplus.safecenter", "com.oplus.safecenter.permission.startup.StartupAppListActivity"),
+                ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
+                ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+                ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"),
+            )
         for (component in candidates) {
             val intent = Intent().setComponent(component)
             if (packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY) != null) {
@@ -917,8 +1245,8 @@ class MainActivity : AppCompatActivity() {
             startActivity(
                 Intent(
                     Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.parse("package:$packageName")
-                )
+                    Uri.parse("package:$packageName"),
+                ),
             )
         } catch (_: Exception) {
             startActivity(Intent(Settings.ACTION_SETTINGS))
@@ -938,8 +1266,7 @@ class MainActivity : AppCompatActivity() {
                     service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS)
                     Toast.makeText(this, "已打开最近任务，请长按 DSH Mobile Agent 卡片并点「锁定」", Toast.LENGTH_LONG).show()
                 }
-            }
-            .setNegativeButton(android.R.string.cancel, null)
+            }.setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
@@ -955,8 +1282,7 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun hasPairing(): Boolean =
-        !authStoreSafeBase().isNullOrEmpty() && !authStore.deviceToken.isNullOrEmpty()
+    private fun hasPairing(): Boolean = !authStoreSafeBase().isNullOrEmpty() && !authStore.deviceToken.isNullOrEmpty()
 
     private fun showConsentPage() {
         consentOverlay.visibility = View.VISIBLE
@@ -991,7 +1317,7 @@ class MainActivity : AppCompatActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startActivity(
                     Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS")
-                        .putExtra(Intent.EXTRA_COMPONENT_NAME, component.flattenToString())
+                        .putExtra(Intent.EXTRA_COMPONENT_NAME, component.flattenToString()),
                 )
             } else {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -1007,13 +1333,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun isAccessibilityServiceEnabled(): Boolean {
         val component = ComponentName(this, AccessibilityServiceImpl::class.java)
-        val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-            .orEmpty()
+        val enabled =
+            Settings.Secure
+                .getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+                .orEmpty()
         val full = component.flattenToString()
         val short = component.flattenToShortString()
-        val fromSettings = enabled.split(":").any {
-            it.equals(full, ignoreCase = true) || it.equals(short, ignoreCase = true)
-        }
+        val fromSettings =
+            enabled.split(":").any {
+                it.equals(full, ignoreCase = true) || it.equals(short, ignoreCase = true)
+            }
         if (fromSettings) return true
         // 某些 ROM 的 Secure 字符串会延迟写入；以系统已绑定服务列表为准，避免误报“未开启”。
         val am = getSystemService(ACCESSIBILITY_SERVICE) as? AccessibilityManager ?: return false
@@ -1030,7 +1359,9 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
             == PackageManager.PERMISSION_GRANTED
-        ) return
+        ) {
+            return
+        }
         try {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_POST_NOTIFICATIONS)
         } catch (_: Exception) {
@@ -1062,7 +1393,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_CAMERA && grantResults.isNotEmpty() &&
             grantResults[0] == PackageManager.PERMISSION_GRANTED
@@ -1074,7 +1409,11 @@ class MainActivity : AppCompatActivity() {
         // REQ_POST_NOTIFICATIONS：允许/拒绝都不打断主流程；拒绝时 show_notification 会明确报错。
     }
 
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?,
+    ) {
         if (requestCode == REQ_FILE_CHOOSER) {
             handleFileChooserResult(resultCode, data)
             return
@@ -1165,31 +1504,55 @@ class MainActivity : AppCompatActivity() {
             var result: PairResult = PairResult.Failure(getString(R.string.pairing_failed))
             try {
                 val url = base + "/plugins/dsh-mobile-bridge/pair"
-                val form = FormBody.Builder().add("name", name).add("code", code).build()
+                val form =
+                    FormBody
+                        .Builder()
+                        .add("name", name)
+                        .add("code", code)
+                        .build()
                 // 关键：/pair 成功返回 303，OkHttp 默认会跟随重定向而丢失 Set-Cookie
-                val client = OkHttpClient.Builder()
-                    .followRedirects(false)
-                    .followSslRedirects(false)
-                    .build()
-                val request = Request.Builder()
-                    .url(url)
-                    .header("User-Agent", "dsh-mobile-bridge-android")
-                    .post(form)
-                    .build()
+                val client =
+                    OkHttpClient
+                        .Builder()
+                        .followRedirects(false)
+                        .followSslRedirects(false)
+                        .build()
+                val request =
+                    Request
+                        .Builder()
+                        .url(url)
+                        .header("User-Agent", "dsh-mobile-bridge-android")
+                        .post(form)
+                        .build()
                 client.newCall(request).execute().use { response ->
-                    result = when (response.code) {
-                        303 -> {
-                            val token = response.headers("set-cookie")
-                                .firstNotNullOfOrNull { cookie ->
-                                    Regex("""(?:^|;\s*)$DEVICE_COOKIE=([^;]+)""")
-                                        .find(cookie)?.groupValues?.get(1)?.takeIf { it.isNotEmpty() }
-                                }
-                            if (token != null) PairResult.Success(token) else PairResult.Failure(getString(R.string.pairing_failed))
+                    result =
+                        when (response.code) {
+                            303 -> {
+                                val token =
+                                    response
+                                        .headers("set-cookie")
+                                        .firstNotNullOfOrNull { cookie ->
+                                            Regex("""(?:^|;\s*)$DEVICE_COOKIE=([^;]+)""")
+                                                .find(cookie)
+                                                ?.groupValues
+                                                ?.get(1)
+                                                ?.takeIf { it.isNotEmpty() }
+                                        }
+                                if (token != null) PairResult.Success(token) else PairResult.Failure(getString(R.string.pairing_failed))
+                            }
+
+                            403, 404, 410 -> {
+                                PairResult.Failure(getString(R.string.pairing_code_expired))
+                            }
+
+                            429 -> {
+                                PairResult.Failure(getString(R.string.pairing_failed) + "（设备数已满或尝试过多）")
+                            }
+
+                            else -> {
+                                PairResult.Failure(getString(R.string.pairing_failed) + "（HTTP ${response.code}）")
+                            }
                         }
-                        403, 404, 410 -> PairResult.Failure(getString(R.string.pairing_code_expired))
-                        429 -> PairResult.Failure(getString(R.string.pairing_failed) + "（设备数已满或尝试过多）")
-                        else -> PairResult.Failure(getString(R.string.pairing_failed) + "（HTTP ${response.code}）")
-                    }
                 }
             } catch (e: Exception) {
                 result = PairResult.Failure(getString(R.string.pairing_failed) + "：${e.message}")
@@ -1199,7 +1562,7 @@ class MainActivity : AppCompatActivity() {
                     authStore.deviceToken = (result as PairResult.Success).token
                     authStore.publicBase = base
                     // 重新绑定成功才解除本地未绑定 flag，恢复自动/恢复连接。
-                    localUnbound = false
+                    ConnectionController.setLocalUnbound(false)
                     withContext(Dispatchers.Main) {
                         pairingInFlight = false
                         Toast.makeText(this@MainActivity, getString(R.string.pairing_success), Toast.LENGTH_SHORT).show()
@@ -1209,6 +1572,7 @@ class MainActivity : AppCompatActivity() {
                         connectNow()
                     }
                 }
+
                 is PairResult.Failure -> {
                     val msg = (result as PairResult.Failure).message
                     withContext(Dispatchers.Main) {
@@ -1231,8 +1595,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private sealed class PairResult {
-        data class Success(val token: String) : PairResult()
-        data class Failure(val message: String) : PairResult()
+        data class Success(
+            val token: String,
+        ) : PairResult()
+
+        data class Failure(
+            val message: String,
+        ) : PairResult()
     }
 
     private fun initializeConnection() {
@@ -1242,7 +1611,7 @@ class MainActivity : AppCompatActivity() {
                 "<html><body style=\"font-family:sans-serif;padding:24px;text-align:center\"><h2>DSH Mobile Bridge</h2><p>请扫描电脑上的一键配对二维码完成连接。</p></body></html>",
                 "text/html",
                 "UTF-8",
-                null
+                null,
             )
             return
         }
@@ -1250,76 +1619,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * 切换连接通道（手动 / 自动容灾共用）：更新生效 base → 断开旧 WS → 重建连接。
-     * base 必须在缓存的通道白名单内（防 PC/深链把手机指到任意地址）。
+     * 切换连接通道（手动 / PC 下发 / 选路共用）：委托进程级 Controller。
+     * 白名单校验、断旧 WS、重建连接、WebView 重载时机都在 Controller 内完成。
      */
-    private fun switchToChannel(rawBase: String, label: String = ""): Boolean {
-        val channels = ChannelStore.parse(authStore.channelsJson)
-        val base = ChannelStore.normalize(rawBase) ?: return false
-        // 白名单为空时（首次尚未拉取到列表）允许当前 base 与深链 base 的规范化地址，
-        // 但不允许任意第三方地址；有列表时严格按列表校验。
-        val allowed = if (channels.isEmpty()) {
-            base == ChannelStore.normalize(authStore.publicBase)
-        } else {
-            ChannelStore.isAllowed(channels, base)
-        }
-        if (!allowed) {
-            Toast.makeText(this, R.string.channel_switch_rejected, Toast.LENGTH_SHORT).show()
-            return false
-        }
-        authStore.publicBase = base
-        authStore.lastFailoverBase = null
-        renderChannelChip()
-        Toast.makeText(this, getString(R.string.channel_switch_ok, label.ifEmpty { base }), Toast.LENGTH_SHORT).show()
-        connectNow()
-        // 换通道后 Web UI 的 origin/cookie 也换了：必须强制重载，不能被「同 base 只 load 一次」拦掉。
-        loadWebUi(force = true)
-        return true
-    }
+    internal fun switchToChannel(
+        rawBase: String,
+        label: String = "",
+    ): Boolean = ConnectionController.switchToChannel(rawBase, label)
 
-    /** 连续失败后的自动容灾：轮换到下一个候选通道；成功切换返回 true 让旧连接停止重连。 */
-    private fun failoverToNextChannel(): Boolean {
-        val channels = ChannelStore.parse(authStore.channelsJson)
-        if (channels.size < 2) return false
-        val next = ChannelStore.nextFailover(channels, authStore.publicBase, authStore.lastFailoverBase) ?: return false
-        val base = ChannelStore.normalize(next.base) ?: return false
-        authStore.publicBase = base
-        authStore.lastFailoverBase = ChannelStore.normalize(next.base)
-        renderChannelChip()
-        Log.i("MainActivity", "auto-failover -> ${next.label} ($base)")
-        connectNow()
-        return true
-    }
-
-    /** 连接成功后拉取候选通道列表并持久化，供手动切换/容灾使用。 */
-    private fun refreshChannels() {
-        val base = authStoreSafeBase() ?: return
-        val token = authStore.deviceToken ?: return
-        scope.launch(Dispatchers.IO) {
-            try {
-                val url = base.trimEnd('/') + "/plugins/dsh-mobile-bridge/channels.json"
-                val req = Request.Builder()
-                    .url(url)
-                    .header("Cookie", "$DEVICE_COOKIE=$token")
-                    .header("User-Agent", "dsh-mobile-bridge-android")
-                    .get()
-                    .build()
-                OkHttpClient().newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use
-                    val body = resp.body?.string().orEmpty()
-                    val arr = org.json.JSONObject(body).optJSONArray("channels") ?: return@use
-                    val parsed = ChannelStore.parse(arr.toString())
-                    if (parsed.isNotEmpty()) {
-                        authStore.channelsJson = ChannelStore.serialize(parsed)
-                    }
-                    // 拉取成功后顶栏必须同步：切换/容灾可能已经改了 publicBase。
-                    runOnUiThread { renderChannelChip() }
-                }
-            } catch (_: Exception) {
-                // best-effort：拉取失败不影响控制通道。
-            }
-        }
-    }
+    /** 连续失败后的自动容灾：委托 Controller，Activity 被回收后容灾不中断。 */
+    private fun failoverToNextChannel(): Boolean = ConnectionController.failoverToNextChannel()
 
     private data class RefreshRepairResult(
         val switched: Boolean,
@@ -1331,131 +1640,68 @@ class MainActivity : AppCompatActivity() {
      * 顶栏刷新时调用 PC 自愈端点：修隧道 → 拿最新通道列表 → 必要时切回局域网。
      * 失败不抛异常、不打断原有「重连 + 重载」四步。
      */
-    private suspend fun repairConnectionOnRefresh(): RefreshRepairResult = withContext(Dispatchers.IO) {
-        val base = authStoreSafeBase() ?: return@withContext RefreshRepairResult(false, false, "")
-        val token = authStore.deviceToken ?: return@withContext RefreshRepairResult(false, false, "")
-        val url = base.trimEnd('/') + "/plugins/dsh-mobile-bridge/repair"
-        try {
-            val client = OkHttpClient.Builder()
-                .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
-                .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-                .callTimeout(35, java.util.concurrent.TimeUnit.SECONDS)
-                .build()
-            val request = Request.Builder()
-                .url(url)
-                .header("Cookie", "$DEVICE_COOKIE=$token")
-                .header("User-Agent", "dsh-mobile-bridge-android")
-                .post(FormBody.Builder().build())
-                .build()
-            client.newCall(request).execute().use { response ->
-                val body = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    return@withContext RefreshRepairResult(false, false, "HTTP ${response.code}")
-                }
-                val json = org.json.JSONObject(body)
-                val channels = ChannelStore.parse(json.optJSONArray("channels")?.toString())
-                val lanBase = ChannelStore.normalize(json.optString("lanBase"))
-                val currentBase = ChannelStore.normalize(authStore.publicBase)
-                val ok = json.optBoolean("ok", false)
-                val changed = json.optBoolean("changed", false)
-                val reachable = json.optBoolean("reachable", false)
-                val detail = when {
-                    reachable && changed -> getString(R.string.topbar_repair_ok)
-                    reachable -> getString(R.string.topbar_repair_reachable)
-                    else -> getString(R.string.topbar_repair_fail)
-                }
-                val shouldSwitch =
-                    lanBase != null && lanBase != currentBase &&
-                        ChannelStore.isAllowed(channels, lanBase) &&
-                        (!reachable || ChannelStore.parse(channels.toString()).none { it.base == currentBase })
-                withContext(Dispatchers.Main) {
-                    if (channels.isNotEmpty()) authStore.channelsJson = ChannelStore.serialize(channels)
-                    if (shouldSwitch) {
-                        switchToChannel(lanBase!!, ChannelLabel.shortLabel("lan"))
-                    } else {
-                        renderChannelChip()
+    private suspend fun repairConnectionOnRefresh(): RefreshRepairResult =
+        withContext(Dispatchers.IO) {
+            val base = authStoreSafeBase() ?: return@withContext RefreshRepairResult(false, false, "")
+            val token = authStore.deviceToken ?: return@withContext RefreshRepairResult(false, false, "")
+            val url = base.trimEnd('/') + "/plugins/dsh-mobile-bridge/repair"
+            try {
+                val client =
+                    OkHttpClient
+                        .Builder()
+                        .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+                        .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+                        .callTimeout(35, java.util.concurrent.TimeUnit.SECONDS)
+                        .build()
+                val request =
+                    Request
+                        .Builder()
+                        .url(url)
+                        .header("Cookie", "$DEVICE_COOKIE=$token")
+                        .header("User-Agent", "dsh-mobile-bridge-android")
+                        .post(FormBody.Builder().build())
+                        .build()
+                client.newCall(request).execute().use { response ->
+                    val body = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        return@withContext RefreshRepairResult(false, false, "HTTP ${response.code}")
                     }
-                }
-                RefreshRepairResult(shouldSwitch, ok, detail)
-            }
-        } catch (e: Exception) {
-            Log.w("MainActivity", "repair on refresh failed: ${e.message}")
-            RefreshRepairResult(false, false, getString(R.string.topbar_repair_fail))
-        }
-    }
-
-    private fun connectNow() {
-        // Web 端已解绑：本机不再用已撤销 token 建连；重新扫码配对会清掉这个 flag。
-        if (localUnbound) return
-        // 避免重复建连
-        wsManager?.disconnect()
-        val base = authStoreSafeBase() ?: return
-        val token = authStore.deviceToken ?: return
-        val wsUrl = base.trimEnd('/') + "/plugins/dsh-mobile-bridge/control"
-        executor = AccessibilityInstructionExecutor(AccessibilityServiceImpl.serviceRef)
-        wsManager = WebSocketManager(
-            wsUrl = wsUrl,
-            deviceToken = token,
-            executor = executor!!,
-            pending = pending,
-            onStatusChange = { status ->
-                updateStatus(status)
-                if (status == WebSocketManager.ConnectionStatus.CONNECTED) refreshChannels()
-            },
-            onSwitchChannel = { base, label -> runOnUiThread { switchToChannel(base, label) } },
-      // PC 直连通知：会话完成 / 需要澄清 / 工具审批 → 系统通知（点开回到 App 里的 Web UI 处理）。
-      onNotify = { frame ->
-        runOnUiThread {
-          try {
-            PhoneNotify.show(
-              this,
-              kind = frame.kind,
-              title = frame.title,
-              body = frame.body,
-              notificationId = frame.notificationId,
-              ongoing = frame.ongoing,
-              sessionId = frame.sessionId,
-            )
-          } catch (e: Exception) {
-            android.util.Log.w("MainActivity", "phone notify show failed: ${e.message}")
-          }
-        }
-      },
-            onFailover = { failoverToNextChannel() },
-            onUnauthorized = { handleUnauthorized() },
-            profileProvider = {
-                runCatching {
-                    val p = com.dsh.mobilebridge.capabilities.ProfilePersistence.load(this)
-                        ?: com.dsh.mobilebridge.capabilities.CapabilityProbe(this).toProfile().also {
-                            com.dsh.mobilebridge.capabilities.ProfilePersistence.save(this, it)
+                    val json = org.json.JSONObject(body)
+                    val channels = ChannelStore.parse(json.optJSONArray("channels")?.toString())
+                    val lanBase = ChannelStore.normalize(json.optString("lanBase"))
+                    val currentBase = ChannelStore.normalize(authStore.publicBase)
+                    val ok = json.optBoolean("ok", false)
+                    val changed = json.optBoolean("changed", false)
+                    val reachable = json.optBoolean("reachable", false)
+                    val detail =
+                        when {
+                            reachable && changed -> getString(R.string.topbar_repair_ok)
+                            reachable -> getString(R.string.topbar_repair_reachable)
+                            else -> getString(R.string.topbar_repair_fail)
                         }
-                    p.toJson().toString()
-                }.getOrNull()
-            }
-        )
-        AccessibilityServiceImpl.eventSender = { event -> wsManager?.sendEvent(event) }
-        // P2-6：前台服务保活，WS 不再随 Activity onStop 断开。
-        try {
-            ContextCompat.startForegroundService(this, Intent(this, ConnectionService::class.java))
-        } catch (_: Exception) {
-            // 部分定制 ROM 拒绝后台启动前台服务；Activity 内连接仍可工作。
-        }
-        wsManager?.connect()
-        // 网络切换（Wi-Fi ↔ 4G/5G）立即重连：默认网络就绪时强制 WS 重建，
-        // 避免等 20s×2 心跳超时（约 40s）才恢复。WebView SSE 由浏览器自行重连。
-        if (networkMonitor == null) {
-            networkMonitor = com.dsh.mobilebridge.control.NetworkMonitor(this) { transport ->
-                if (!localUnbound && transport != "lost") {
-                    wsManager?.forceReconnect("network-$transport")
+                    val shouldSwitch =
+                        lanBase != null && lanBase != currentBase &&
+                            ChannelStore.isAllowed(channels, lanBase) &&
+                            (!reachable || ChannelStore.parse(channels.toString()).none { it.base == currentBase })
+                    withContext(Dispatchers.Main) {
+                        if (channels.isNotEmpty()) authStore.channelsJson = ChannelStore.serialize(channels)
+                        if (shouldSwitch) {
+                            switchToChannel(lanBase!!, ChannelLabel.shortLabel("lan"))
+                        } else {
+                            renderChannelChip()
+                        }
+                    }
+                    RefreshRepairResult(shouldSwitch, ok, detail)
                 }
+            } catch (e: Exception) {
+                Log.w("MainActivity", "repair on refresh failed: ${e.message}")
+                RefreshRepairResult(false, false, getString(R.string.topbar_repair_fail))
             }
-            networkMonitor?.start()
         }
-        // 关键：审批卡走 Web UI 的 SSE(/events, withCredentials)，需要 dmb 设备 cookie。
-        // 配对是 OkHttp 完成的，其 cookie 不会自动进 WebView；必须显式同步，否则
-        // Web UI 停在"绑定手机"页、SSE 401、宿主判定无在线设备 → 审批 fail-closed。
-        // 注意：此处可能被每轮 WS 重连再次调用；是否真的 loadUrl 由 WebUiLoadPolicy 决定。
-        loadWebUi()
+
+    /** 建立控制连接：全部委托进程级 ConnectionController（WS/服务/网络选路都在那里）。 */
+    private fun connectNow() {
+        ConnectionController.connect(this)
     }
 
     /**
@@ -1468,20 +1714,22 @@ class MainActivity : AppCompatActivity() {
     private fun loadWebUi(force: Boolean = false) {
         val base = authStoreSafeBase() ?: return
         val token = authStore.deviceToken ?: return
-        val decision = WebUiLoadPolicy.decide(
-            base = base,
-            lastLoadedBase = webUiLastLoadedBase,
-            lastLoadAt = webUiLastLoadAt,
-            now = android.os.SystemClock.elapsedRealtime(),
-            force = force,
-        )
+        val decision =
+            WebUiLoadPolicy.decide(
+                base = base,
+                lastLoadedBase = webUiLastLoadedBase,
+                lastLoadAt = webUiLastLoadAt,
+                now = android.os.SystemClock.elapsedRealtime(),
+                force = force,
+            )
         if (!decision.loadNow && decision.reloadDelayMs <= 0L) return
         webView.visibility = View.VISIBLE
         if (decision.showOverlay) showWebLoading()
-        val doLoad = Runnable {
-            webUiReloadRunnable = null
-            performWebUiLoad(base, token)
-        }
+        val doLoad =
+            Runnable {
+                webUiReloadRunnable = null
+                performWebUiLoad(base, token)
+            }
         cancelWebUiReload()
         if (decision.loadNow) {
             doLoad.run()
@@ -1491,26 +1739,42 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun performWebUiLoad(base: String, token: String) {
-        val cookie = buildString {
-            append("$DEVICE_COOKIE=$token; Path=/; HttpOnly; SameSite=Lax")
-            if (base.startsWith("https://")) append("; Secure")
-        }
-        try {
-            CookieManager.getInstance().apply {
-                setCookie(base, cookie)
-                flush()
+    private fun performWebUiLoad(
+        base: String,
+        token: String,
+    ) {
+        val generation = ++webUiLoadGeneration
+        val cookie =
+            buildString {
+                append("$DEVICE_COOKIE=$token; Path=/; HttpOnly; SameSite=Lax")
+                if (base.startsWith("https://")) append("; Secure")
             }
-        } catch (_: Exception) {
-            // 部分 ROM 的 CookieManager 可能拒绝；WS 控制通道仍可用。
-        }
+
         cancelWebLoadTimers()
         webLoadFailed = false
         webUiLastLoadedBase = base
         webUiLastLoadAt = android.os.SystemClock.elapsedRealtime()
         webView.visibility = View.VISIBLE
-        webView.stopLoading()
-        webView.loadUrl(base)
+        StartupInstrument.mark("webui.cookie.set.start[$generation]")
+
+        fun startLoad() {
+            if (generation != webUiLoadGeneration || webUiLoadStartedGeneration == generation) return
+            webUiLoadStartedGeneration = generation
+            StartupInstrument.mark("webui.loadUrl[$generation]")
+            webView.stopLoading()
+            webView.loadUrl(base)
+        }
+
+        try {
+            // 必须在 loadUrl 前同步写入 cookie：回调版 setCookie 不保证先于 250ms
+            // 兜底触发，切到公网等新域名时可能无凭证加载出 401 空白页。
+            // 这里不再 flush()，下次冷启动仍会在 loadUrl 前重新 setCookie。
+            CookieManager.getInstance().setCookie(base, cookie)
+        } catch (_: Exception) {
+            Log.w(TAG, "setCookie failed for web UI base")
+            // 部分 ROM 的 CookieManager 可能拒绝；WS 控制通道仍可用。
+        }
+        startLoad()
     }
 
     private fun cancelWebUiReload() {
@@ -1525,17 +1789,18 @@ class MainActivity : AppCompatActivity() {
      * 发现工具全失败。所以连接成功时再看无障碍：开了才是绿「可操作手机」，
      * 没开是黄「无障碍未开启」，让用户在顶栏就知道差哪一步。
      */
-    private fun topBarStatusOf(status: WebSocketManager.ConnectionStatus): Pair<Int, Int> = when {
-        status == WebSocketManager.ConnectionStatus.CONNECTED && isAccessibilityServiceEnabled() ->
-            R.string.status_operable to R.color.success
-        status == WebSocketManager.ConnectionStatus.CONNECTED ->
-            R.string.status_connected_no_a11y to R.color.warning
-        status == WebSocketManager.ConnectionStatus.DISCONNECTED ->
-            R.string.status_disconnected to R.color.error
-        status == WebSocketManager.ConnectionStatus.CONNECTING ->
-            R.string.status_connecting to R.color.warning
-        else -> R.string.status_reconnecting to R.color.warning
-    }
+    private fun topBarStatusOf(status: WebSocketManager.ConnectionStatus): Pair<Int, Int> =
+        when {
+            status == WebSocketManager.ConnectionStatus.CONNECTED && isAccessibilityServiceEnabled() ->
+                R.string.status_operable to R.color.success
+            status == WebSocketManager.ConnectionStatus.CONNECTED ->
+                R.string.status_connected_no_a11y to R.color.warning
+            status == WebSocketManager.ConnectionStatus.DISCONNECTED ->
+                R.string.status_disconnected to R.color.error
+            status == WebSocketManager.ConnectionStatus.CONNECTING ->
+                R.string.status_connecting to R.color.warning
+            else -> R.string.status_reconnecting to R.color.warning
+        }
 
     private fun renderTopBarStatus(status: WebSocketManager.ConnectionStatus) {
         lastConnectionStatus = status
@@ -1554,10 +1819,11 @@ class MainActivity : AppCompatActivity() {
             return
         }
         channelChip.visibility = View.VISIBLE
-        channelChip.text = ChannelLabel.forCurrent(
-            ChannelStore.parse(authStore.channelsJson),
-            authStore.publicBase,
-        )
+        channelChip.text =
+            ChannelLabel.forCurrent(
+                ChannelStore.parse(authStore.channelsJson),
+                authStore.publicBase,
+            )
         topBarRefresh.isEnabled = !topBarRefreshRunning
     }
 
@@ -1572,14 +1838,18 @@ class MainActivity : AppCompatActivity() {
         topBarRefresh.isEnabled = false
         topBarRefreshNote = null
         statusText.text = getString(R.string.topbar_refresh_running)
-        topBarRefreshAnimation = RotateAnimation(
-            0f, 360f,
-            Animation.RELATIVE_TO_SELF, 0.5f,
-            Animation.RELATIVE_TO_SELF, 0.5f,
-        ).apply {
-            duration = 900
-            repeatCount = Animation.INFINITE
-        }
+        topBarRefreshAnimation =
+            RotateAnimation(
+                0f,
+                360f,
+                Animation.RELATIVE_TO_SELF,
+                0.5f,
+                Animation.RELATIVE_TO_SELF,
+                0.5f,
+            ).apply {
+                duration = 900
+                repeatCount = Animation.INFINITE
+            }
         topBarRefresh.startAnimation(topBarRefreshAnimation)
 
         // 00 先让 PC 自愈（修隧道 + 刷新通道）；无论成功与否都继续软恢复四步。
@@ -1590,9 +1860,9 @@ class MainActivity : AppCompatActivity() {
             val repaired = repairConnectionOnRefresh()
             withContext(Dispatchers.Main) {
                 topBarRefreshNote = repaired.detail
-                // 自愈若未切通道，仍按原逻辑拉一次最新通道列表。
-                if (!repaired.switched) refreshChannels()
-                wsManager?.forceReconnect("user-refresh")
+                // 自愈若未切通道，仍拉一次最新通道列表（Controller 内部会评估选路）。
+                if (!repaired.switched) ConnectionController.refreshChannelsNow()
+                ConnectionController.forceReconnect("user-refresh")
                 loadWebUi(force = true)
                 refreshNativeSessions(force = true)
                 finishTopBarRefresh()
@@ -1612,7 +1882,14 @@ class MainActivity : AppCompatActivity() {
         if (!localUnbound && hasPairing()) {
             renderTopBarStatus(lastConnectionStatus)
             val note = topBarRefreshNote
-            val text = if (note.isNullOrEmpty()) getString(R.string.topbar_refresh_done) else "$note · ${getString(R.string.topbar_refresh_done)}"
+            val text =
+                if (note.isNullOrEmpty()) {
+                    getString(
+                        R.string.topbar_refresh_done,
+                    )
+                } else {
+                    "$note · ${getString(R.string.topbar_refresh_done)}"
+                }
             Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
         }
         topBarRefreshNote = null
@@ -1632,25 +1909,93 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Controller 推送连接状态（进程级持有后状态回调统一走这里）。 */
+    internal fun applyConnectionStatus(status: WebSocketManager.ConnectionStatus) {
+        lastConnectionStatus = status
+        updateStatus(status)
+    }
+
+    /** Controller 推送 Web UI 重载：force=true 表示通道 base 变了必须重载。 */
+    internal fun applyWebUiBaseChanged(forceReload: Boolean) {
+        if (localUnbound) return
+        loadWebUi(force = forceReload)
+    }
+
+    internal fun applyChannelSwitchRejected() {
+        Toast.makeText(this, R.string.channel_switch_rejected, Toast.LENGTH_SHORT).show()
+    }
+
+    internal fun applyChannelSwitchOk(label: String) {
+        renderChannelChip()
+        Toast.makeText(this, getString(R.string.channel_switch_ok, label), Toast.LENGTH_SHORT).show()
+    }
+
+    /** 通道列表更新（连接成功后拉取）：刷新顶栏胶囊，蜂窝下可能触发最优网络重选。 */
+    internal fun applyChannelsUpdated() {
+        renderChannelChip()
+    }
+
     override fun onStart() {
         super.onStart()
-        if (!localUnbound && prefs.getBoolean(KEY_CONSENT_GIVEN, false) && hasPairing() && wsManager == null) {
-            connectNow()
+        if (!firstOnStartSeen) {
+            // 首次 onStart 紧接 onCreate；把绑定也挪到首帧之后，给首帧让路。
+            firstOnStartSeen = true
+            pendingControllerBind = true
+        } else {
+            ConnectionController.bind(this)
+            maybeRequestIgnoreBatteryOptimizations()
         }
     }
 
-    // P2-6：不在 onStop 断开——连接由前台服务持有，退到后台仍保持 WSS。
+    /** 首帧已经绘制后再做连接绑定/建连，避免 FGS/WS/NetworkMonitor 抢冷启动主线程。 */
+    private fun runDeferredStartupAfterFirstFrame() {
+        StartupInstrument.mark("deferredStartup.start")
+        if (pendingControllerBind) {
+            pendingControllerBind = false
+            ConnectionController.bind(this)
+        }
+        if (pendingConnectionStart) {
+            pendingConnectionStart = false
+            initializeConnection()
+        }
+        maybeRequestIgnoreBatteryOptimizations()
+        StartupInstrument.mark("deferredStartup.done")
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // 只摘观察者，不断连接：后台保活由 ConnectionService + ConnectionController 负责。
+        ConnectionController.unbind(this)
+    }
+
     override fun onDestroy() {
         // 页面销毁时若有未消费的文件选择请求，必须给一次 null，避免调用方永久挂起。
         filePathCallback?.onReceiveValue(null)
         filePathCallback = null
-        AccessibilityServiceImpl.eventSender = null
-        networkMonitor?.stop()
-        networkMonitor = null
-        wsManager?.disconnect()
+        ConnectionController.unbind(this)
         scope.cancel()
         if (::webView.isInitialized) webView.destroy()
         super.onDestroy()
+    }
+
+    /**
+     * 后台保活第一步：首次进入后台前征询「忽略电池优化」。
+     * 用户拒绝后不再反复弹（KEY_BG_BATTERY_PROMPT_SHOWN），设置页 Banner 仍可手动开启。
+     */
+    private fun maybeRequestIgnoreBatteryOptimizations() {
+        if (prefs.getBoolean(KEY_BG_BATTERY_PROMPT_SHOWN, false)) return
+        if (isIgnoringBatteryOptimizations()) return
+        prefs.edit().putBoolean(KEY_BG_BATTERY_PROMPT_SHOWN, true).apply()
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:$packageName"),
+                ),
+            )
+        } catch (_: Exception) {
+            // ROM 不支持直达页时静默跳过：Banner 里仍保留手动入口。
+        }
     }
 
     override fun onResume() {

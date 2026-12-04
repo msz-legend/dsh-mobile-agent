@@ -50,7 +50,15 @@ class ConnectionService : Service() {
                 startForeground(NOTIFICATION_ID, buildNotification())
             }
         }
+        // 前台服务只保活；连接本体由进程级 Controller 持有。服务重启后由这里补一次恢复。
+        ConnectionController.ensureFromService(applicationContext)
         return START_STICKY
+    }
+
+    override fun onDestroy() {
+        // 服务被系统/ROM 杀掉时不要主动断 WS：进程存活期间由 ConnectionController 持有连接，
+        // 进程真被杀掉时 OS 会回收 socket；START_STICKY 重启后 Controller 自行恢复。
+        super.onDestroy()
     }
 
     private fun buildNotification(): Notification {

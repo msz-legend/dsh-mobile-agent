@@ -1,10 +1,11 @@
 package com.dsh.mobilebridge.control
 
-/** 顶栏通道胶囊的短文案（原型 DMB-025）：只有这三类可靠标签 + 未识别/未绑定兜底。 */
+/** 顶栏通道胶囊的短文案：公网/Tailscale/备用公网/局域网四类可靠标签 + 未识别兜底；不再显示“主通道”。 */
 object ChannelLabel {
     fun shortLabel(kind: String?): String = when (kind?.trim()?.lowercase()) {
-        "primary" -> "主通道"
+        "primary" -> "公网"
         "tailscale" -> "Tailscale"
+        "public-backup" -> "备用公网"
         "lan" -> "局域网"
         else -> "未知通道"
     }

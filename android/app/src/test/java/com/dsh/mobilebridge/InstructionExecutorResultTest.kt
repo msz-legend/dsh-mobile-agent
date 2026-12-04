@@ -46,6 +46,22 @@ class InstructionExecutorResultTest {
     }
 
     @Test
+    fun `binary screenshot bytes are stripped from result JSON`() {
+        val result = ActionResult.Ok(mapOf(
+            "instructionId" to "ins-1",
+            "imageBytes" to byteArrayOf(1, 2, 3),
+            "width" to 720,
+            "height" to 1280,
+            "format" to "JPEG"
+        ))
+        val data = prepareResultData("screenshot", result)!!
+        assertTrue(data.getBoolean("screenshotFollows"))
+        assertFalse(data.has("imageBytes"))
+        assertEquals(720, data.getInt("width"))
+        assertEquals("ins-1", data.getString("instructionId"))
+    }
+
+    @Test
     fun `other actions keep imageBase64 and do not mark binary frame`() {
         val data = prepareResultData("get_ui_tree", okResult())!!
         assertFalse(data.has("screenshotFollows"))

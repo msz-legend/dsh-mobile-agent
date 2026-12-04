@@ -49,6 +49,41 @@ window.__ModuleLoader__.load({
       argsUnknown: ZH ? '（参数不可得，仅按工具名记忆）' : '(args unavailable; remembers tool only)',
       seconds: ZH ? '秒' : 's',
       settingsTitle: 'Mobile Agent',
+      settingsEyebrow: ZH ? 'Personal Agent · 设置' : 'Personal Agent · Settings',
+      settingsLead: ZH
+        ? '连接、权限、网络、学习与通知都在同一页完成。手机端离线时这里会显示最后在线时间，不会静默失败。'
+        : 'Connection, permissions, network, learning and notifications all live on this page. When the phone is offline the last-seen time is shown instead of failing silently.',
+      paRulesTitle: ZH ? '事件规则' : 'Event rules',
+      paRulesHelp: ZH
+        ? '规则决定「什么时候触发、触发后做什么」。动作只在本机渲染，执行前重新检查屏幕状态、冷却与授权。'
+        : 'Rules decide when to trigger and what to do. Actions are rendered locally; screen state, cooldown and authorization are re-checked before executing.',
+      paRulesEmpty: ZH ? '还没有规则。规则文件在 ' : 'No rules yet. Rules file: ',
+      paRulesLoadError: ZH ? '规则加载失败，稍后重试。' : 'Failed to load rules, try again later.',
+      paRuleOn: ZH ? '停用' : 'Disable',
+      paRuleOff: ZH ? '启用' : 'Enable',
+      paRuleDelete: ZH ? '删除' : 'Delete',
+      paSkillsTitle: ZH ? 'Skill 库' : 'Skill library',
+      paSkillsEmpty: ZH ? '还没有 Skill。验证过的 Recipe 可以迁移成 Skill。' : 'No skills yet. Verified recipes can be migrated into skills.',
+      paSkillVerify: ZH ? '验证' : 'Verify',
+      paSkillExport: ZH ? '导出' : 'Export',
+      paSkillReplayNote: ZH ? '由事件触发重放，零模型路由' : 'Replayed by events, no model routing',
+      paWhitelistTitle: ZH ? '通知正文白名单' : 'Notification content allowlist',
+      paWhitelistHelp: ZH
+        ? '只有白名单内的包会携带标题与正文进入本机规则。这份名单在 PC 侧由 DSH_PERSONAL_AGENT_CONTENT_PACKAGES 决定，手机侧对应 NotificationEventService，两边需同步。'
+        : 'Only allowlisted packages carry title and body into local rules. On the PC side this list comes from DSH_PERSONAL_AGENT_CONTENT_PACKAGES; the phone uses NotificationEventService — keep both in sync.',
+      paWhitelistEmpty: ZH ? '未配置白名单：所有通知只保留元数据。' : 'No allowlist configured: notifications keep metadata only.',
+      paDecisionsTitle: ZH ? '最近决策' : 'Recent decisions',
+      paDecisionsHelp: ZH ? '回答「为什么触发 / 为什么没触发」。只读，最多保留最近 50 条，不落盘。' : 'Answers "why it fired / why it did not". Read-only, last 50 entries, never written to disk.',
+      paDecisionsEmpty: ZH ? '还没有决策记录。' : 'No decisions yet.',
+      paFilterAll: ZH ? '全部' : 'All',
+      paFilterExecuted: ZH ? '已执行' : 'Executed',
+      paFilterBlocked: ZH ? '已拦截' : 'Blocked',
+      paFilterSkipped: ZH ? '跳过' : 'Skipped',
+      paExport: ZH ? '导出 JSON' : 'Export JSON',
+      paRefresh: ZH ? '刷新' : 'Refresh',
+      paLoading: ZH ? '加载中…' : 'Loading…',
+      paLoadError: ZH ? '加载失败，稍后重试。' : 'Failed to load, try again later.',
+      paDesktopOnly: ZH ? 'Personal Agent 控制台只在桌面端可用。' : 'The Personal Agent console is desktop-only.',
       paired: ZH ? '已配对设备' : 'Paired devices',
       online: ZH ? '在线设备数' : 'Online devices',
       pending: ZH ? '待审批请求数' : 'Pending approvals',
@@ -84,6 +119,9 @@ window.__ModuleLoader__.load({
       desktopOnly: ZH
         ? '绑定密码、外网接入与设备管理仅可在桌面端（本机）操作。'
         : 'Binding password, tunnel settings and device management are desktop-only.',
+      deviceDesktopOnly: ZH
+        ? '设备管理仅可在桌面端（本机）操作。'
+        : 'Device management is only available on the desktop.',
       devicesTitle: ZH ? '设备管理' : 'Device management',
       deviceOnline: ZH ? '在线' : 'Online',
       deviceOffline: ZH ? '离线' : 'Offline',
@@ -103,9 +141,6 @@ window.__ModuleLoader__.load({
         ? '清除全部已撤销记录？此操作不可撤销（不影响当前在用设备）。'
         : 'Clear all revoked records? This cannot be undone (active devices unaffected).',
       noDevices: ZH ? '暂无已绑定设备。' : 'No bound devices yet.',
-      deviceDesktopOnly: ZH
-        ? '设备管理仅可在桌面端（本机）操作。'
-        : 'Device management is only available on the desktop.',
       devicesLoadError: ZH
         ? '设备列表加载失败：请刷新页面；若仍失败，说明桌面插件未加载最新版本，请重启 DSH Desktop 后再试。'
         : 'Failed to load devices. Refresh; if it persists, restart DSH Desktop so the plugin loads the latest version.',
@@ -947,6 +982,28 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
   .dmb-welcome-list li{background:rgba(127,127,127,.16);border-color:rgba(127,127,127,.3)}
 }
 @media (prefers-reduced-motion:reduce){.dmb-welcome-scrim,.dmb-welcome{animation:none}}
+
+/* Personal Agent: compact layout using host theme and existing controls. */
+.dmb-pa-row{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px 10px;padding:9px 0;border-bottom:1px solid rgba(127,127,127,.18);min-width:0}
+.dmb-pa-row>div:first-child{min-width:0;flex:1 1 180px}
+.dmb-pa-name{font-weight:600;overflow-wrap:anywhere}
+.dmb-pa-meta{display:flex;flex-wrap:wrap;gap:4px 8px;margin-top:4px;min-width:0}
+.dmb-tag{font-size:11px;color:var(--dsw-alias-label-tertiary,#666);overflow-wrap:anywhere}
+.dmb-pa-actions{display:flex;flex-wrap:wrap;gap:6px}
+.dmb-settings .dmb-pa-actions .dmb-btn{width:auto;min-height:32px;margin:0;padding:5px 10px;font-size:12px}
+.dmb-pa-note{display:flex;gap:6px;margin-top:10px;font-size:12px;color:var(--dsw-alias-label-tertiary,#666);line-height:1.5}
+.dmb-pa-note svg{width:14px;height:14px;flex:none;margin-top:2px}
+.dmb-filter{display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin-bottom:10px}
+.dmb-filter button{font:inherit;font-size:12px;color:inherit;background:var(--dsw-specific-input-major,transparent);border:1px solid rgba(127,127,127,.35);border-radius:6px;padding:5px 8px;cursor:pointer}
+.dmb-filter button[aria-pressed="true"]{font-weight:600;border-color:currentColor}
+.dmb-decision{padding:8px 0;border-bottom:1px solid rgba(127,127,127,.18)}
+.dmb-decision-top{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline}
+.dmb-decision-time,.dmb-decision-rule{font-size:11px;color:var(--dsw-alias-label-tertiary,#666);overflow-wrap:anywhere}
+.dmb-decision-kind{font-weight:600}.dmb-decision-kind.blocked{color:#b91c1c}
+.dmb-pa-empty{padding:10px 0;color:var(--dsw-alias-label-tertiary,#666);font-size:12px;overflow-wrap:anywhere}
+@media(max-width:420px){.dmb-settings{padding:10px}.dmb-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.dmb-group-body{padding:10px}.dmb-pa-actions{justify-content:flex-start}}
+
+/* ===== 窄屏 UI 补丁结束 ===== */
 `
 
     function ensureStyle() {
@@ -3132,6 +3189,366 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       )
     }
 
+    /* ---------------- Personal Agent 控制台 ---------------- */
+
+    /**
+     * 控制台数据源：规则、决策留痕、正文白名单。
+     * 三条路由都是 loopback-only，因此只在桌面端拉取；手机端不请求，避免无意义的 401。
+     */
+    function usePersonalAgent(enabled) {
+      const [state, setState] = react.useState(undefined) // undefined=加载中, null=失败
+      const reload = react.useCallback(() => {
+        if (enabled !== true) return
+        fetch(BASE + '/personal-agent/state.json', { credentials: 'same-origin' })
+          .then((response) => (response.ok ? response.json() : undefined))
+          .then((json) => setState(json ?? null))
+          .catch(() => setState(null))
+      }, [enabled])
+      react.useEffect(reload, [reload])
+      return [state, reload]
+    }
+
+    /** 控制台某一组崩溃时不连坐整个设置页（规则文件被手改成畸形结构也能降级显示）。 */
+    class PaBoundary extends react.Component {
+      constructor(props) {
+        super(props)
+        this.state = { failed: false }
+      }
+
+      static getDerivedStateFromError() {
+        return { failed: true }
+      }
+
+      componentDidCatch(error) {
+        console.warn('[mobile-agent] personal agent panel failed:', error)
+      }
+
+      render() {
+        return this.state.failed === true ? h('div', { className: 'dmb-pa-empty' }, T.paLoadError) : this.props.children
+      }
+    }
+
+    function PaNote(props) {      return h(
+        'div',
+        { className: 'dmb-pa-note' },
+        h(
+          'svg',
+          {
+            viewBox: '0 0 24 24',
+            fill: 'none',
+            stroke: 'currentColor',
+            strokeWidth: '1.7',
+            strokeLinecap: 'round',
+            strokeLinejoin: 'round',
+            'aria-hidden': 'true',
+          },
+          h('circle', { cx: '12', cy: '12', r: '9' }),
+          h('path', { d: 'M12 11v5M12 8h.01' }),
+        ),
+        h('span', null, props.children),
+      )
+    }
+
+    function CooldownTag(props) {
+      const ms = Number(props.ms)
+      const text = Number.isFinite(ms) && ms > 0 ? `${Math.round(ms / 1000)}s` : '—'
+      return h('span', { className: 'dmb-tag' }, `cooldown ${text}`)
+    }
+
+    /** 事件规则：只做「启用/停用/删除」，规则内容仍以文件为准，避免两套编辑器。 */
+    function PersonalRulesCard(props) {
+      const [busy, setBusy] = react.useState(false)
+      const state = props.state
+      const rules = Array.isArray(state?.rules) ? state.rules : null
+
+      const patch = (rule, nextEnabled) => {
+        if (busy) return
+        setBusy(true)
+        fetch(BASE + '/personal-agent/rules', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ rule: { ...rule, enabled: nextEnabled } }),
+        })
+          .then(() => props.reload())
+          .catch(() => undefined)
+          .finally(() => setBusy(false))
+      }
+
+      const drop = (rule) => {
+        if (busy) return
+        if (window.confirm(`${T.paRuleDelete}：${rule.id}？`) !== true) return
+        setBusy(true)
+        fetch(BASE + '/personal-agent/rules/delete', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ id: rule.id }),
+        })
+          .then(() => props.reload())
+          .catch(() => undefined)
+          .finally(() => setBusy(false))
+      }
+
+      return h(
+        'div',
+        null,
+        state === null ? h('div', { className: 'dmb-muted' }, T.paLoadError) : null,
+        state === undefined ? h('div', { className: 'dmb-muted' }, T.paLoading) : null,
+        rules !== null && rules.length === 0
+          ? h('div', { className: 'dmb-pa-empty' }, `${T.paRulesEmpty}${state?.rulesPath ?? ''}`)
+          : null,
+        rules !== null
+          ? rules.map((rule) =>
+              h(
+                'div',
+                { className: 'dmb-pa-row', key: rule.id },
+                h(
+                  'div',
+                  null,
+                  h('div', { className: 'dmb-pa-name' }, rule.id),
+                  h(
+                    'div',
+                    { className: 'dmb-pa-meta' },
+                    h('span', { className: `dmb-tag${rule.enabled ? ' ok' : ''}` }, rule.enabled ? 'ON' : 'OFF'),
+                    h('span', { className: 'dmb-tag' }, rule.trigger?.event ?? '—'),
+                    rule.trigger?.packageName
+                      ? h('span', { className: 'dmb-tag' }, rule.trigger.packageName)
+                      : null,
+                    h('span', { className: 'dmb-tag' }, rule.mode ?? 'shadow'),
+                    rule.action?.type === 'plan'
+                      ? h('span', { className: 'dmb-tag' }, `${rule.action.steps?.length ?? 0} steps`)
+                      : null,
+                    h(CooldownTag, { ms: rule.cooldownMs }),
+                  ),
+                ),
+                h(
+                  'div',
+                  { className: 'dmb-pa-actions' },
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'dmb-btn small',
+                      disabled: busy,
+                      onClick: () => patch(rule, rule.enabled !== true),
+                    },
+                    rule.enabled ? T.paRuleOn : T.paRuleOff,
+                  ),
+                  h(
+                    'button',
+                    { type: 'button', className: 'dmb-btn small danger', disabled: busy, onClick: () => drop(rule) },
+                    T.paRuleDelete,
+                  ),
+                ),
+              ),
+            )
+          : null,
+        h(PaNote, null, T.paRulesHelp),
+      )
+    }
+
+    /** Skill 库：只列与「验证」，重放仍由事件触发；不在 UI 上伪造一次没有上下文的运行。 */
+    function PersonalSkillsCard() {
+      const [payload, setPayload] = react.useState(undefined)
+      const [busyId, setBusyId] = react.useState(undefined)
+
+      const reload = react.useCallback(() => {
+        fetch(BASE + '/skills.json', { credentials: 'same-origin' })
+          .then((response) => (response.ok ? response.json() : undefined))
+          .then((json) => setPayload(json ?? null))
+          .catch(() => setPayload(null))
+      }, [])
+      react.useEffect(reload, [reload])
+
+      const promote = (skill) => {
+        if (busyId !== undefined) return
+        if (window.confirm(`${T.paSkillVerify}：${skill.id} v${skill.version}？`) !== true) return
+        setBusyId(skill.id)
+        fetch(BASE + '/skills/promote', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ id: skill.id, status: 'verified' }),
+        })
+          .then(() => reload())
+          .catch(() => undefined)
+          .finally(() => setBusyId(undefined))
+      }
+
+      const skills = Array.isArray(payload?.skills) ? payload.skills : null
+      return h(
+        'div',
+        null,
+        payload === null ? h('div', { className: 'dmb-muted' }, T.paLoadError) : null,
+        payload === undefined ? h('div', { className: 'dmb-muted' }, T.paLoading) : null,
+        skills !== null && skills.length === 0 ? h('div', { className: 'dmb-pa-empty' }, T.paSkillsEmpty) : null,
+        skills !== null
+          ? skills.map((skill) =>
+              h(
+                'div',
+                { className: 'dmb-pa-row', key: `${skill.id}@${skill.version}` },
+                h(
+                  'div',
+                  null,
+                  h('div', { className: 'dmb-pa-name' }, skill.description || skill.id),
+                  h(
+                    'div',
+                    { className: 'dmb-pa-meta' },
+                    h(
+                      'span',
+                      { className: `dmb-tag${skill.status === 'verified' ? ' ok' : ' warn'}` },
+                      skill.status,
+                    ),
+                    h('span', { className: 'dmb-tag' }, `id ${skill.id}`),
+                    h('span', { className: 'dmb-tag' }, `v${skill.version}`),
+                    h('span', { className: 'dmb-tag' }, skill.package ?? '—'),
+                    h('span', { className: 'dmb-tag' }, `${skill.plan?.steps?.length ?? 0} steps`),
+                  ),
+                ),
+                h(
+                  'div',
+                  { className: 'dmb-pa-actions' },
+                  skill.status === 'verified'
+                    ? null
+                    : h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'dmb-btn small',
+                          disabled: busyId !== undefined,
+                          onClick: () => promote(skill),
+                        },
+                        T.paSkillVerify,
+                      ),
+                ),
+              ),
+            )
+          : null,
+        h(PaNote, null, T.paSkillReplayNote),
+      )
+    }
+
+    /** 正文白名单：只读。采集白名单在手机端 Kotlin 常量里，改这里不会生效，必须双端同步。 */
+    function PersonalWhitelistCard(props) {
+      const list = Array.isArray(props.state?.whitelist) ? props.state.whitelist : null
+      return h(
+        'div',
+        null,
+        props.state === undefined ? h('div', { className: 'dmb-muted' }, T.paLoading) : null,
+        props.state === null ? h('div', { className: 'dmb-muted' }, T.paLoadError) : null,
+        list === null || list.length === 0
+          ? h('div', { className: 'dmb-pa-empty' }, T.paWhitelistEmpty)
+          : h(
+              'div',
+              { className: 'dmb-pa-meta' },
+              list.map((pkg) => h('span', { className: 'dmb-tag ok', key: pkg }, pkg)),
+            ),
+        h(PaNote, null, T.paWhitelistHelp),
+      )
+    }
+
+    const PA_OUTCOME_TEXT = {
+      matched: ZH ? '事件已匹配' : 'Matched',
+      executing: ZH ? '进入执行' : 'Executing',
+      released: ZH ? '步骤已释放' : 'Released',
+      'shadow-released': ZH ? '影子放行' : 'Shadow released',
+      shadow: ZH ? '影子模式' : 'Shadow',
+      blocked: ZH ? '已拦截' : 'Blocked',
+      'skipped-cooldown': ZH ? '冷却跳过' : 'Cooldown skip',
+      'skipped-screen-state': ZH ? '屏幕状态不符' : 'Screen state skip',
+      'deferred-screen-off': ZH ? '熄屏排队' : 'Deferred (screen off)',
+      'deferred-expired': ZH ? '排队超时' : 'Deferred expired',
+      'deferred-skipped-screen-state': ZH ? '排队作废' : 'Deferred dropped',
+    }
+    const PA_EXECUTED = new Set(['matched', 'executing', 'released', 'shadow', 'shadow-released'])
+    const PA_FILTERS = [
+      ['all', () => true],
+      ['executed', (outcome) => PA_EXECUTED.has(outcome)],
+      ['blocked', (outcome) => outcome === 'blocked'],
+      ['skipped', (outcome) => !PA_EXECUTED.has(outcome) && outcome !== 'blocked'],
+    ]
+
+    /** 最近决策：只读留痕 + 按结果筛选 + 导出 JSON（回答「为什么触发/为什么没触发」）。 */
+    function PersonalDecisionsCard(props) {
+      const [filter, setFilter] = react.useState('all')
+      const all = Array.isArray(props.state?.decisions) ? props.state.decisions : null
+      const rows = all === null ? null : all.filter((entry) => PA_FILTERS.find(([id]) => id === filter)[1](entry.outcome))
+      const label = (outcome) => PA_OUTCOME_TEXT[outcome] ?? outcome
+
+      const exportJson = () => {
+        try {
+          const blob = new Blob([JSON.stringify(all ?? [], null, 2)], { type: 'application/json' })
+          const url = URL.createObjectURL(blob)
+          const anchor = document.createElement('a')
+          anchor.href = url
+          anchor.download = `personal-agent-decisions-${Date.now()}.json`
+          anchor.click()
+          setTimeout(() => URL.revokeObjectURL(url), 2000)
+        } catch {
+          /* 导出是增强，失败不打断面板 */
+        }
+      }
+
+      return h(
+        'div',
+        null,
+        h(
+          'div',
+          { className: 'dmb-filter' },
+          PA_FILTERS.map(([id]) => {
+            const count = all === null ? 0 : all.filter((entry) => PA_FILTERS.find(([key]) => key === id)[1](entry.outcome)).length
+            return h(
+              'button',
+              {
+                type: 'button',
+                key: id,
+                'aria-pressed': filter === id ? 'true' : 'false',
+                onClick: () => setFilter(id),
+              },
+              `${id === 'all' ? T.paFilterAll : id === 'executed' ? T.paFilterExecuted : id === 'blocked' ? T.paFilterBlocked : T.paFilterSkipped} ${count}`,
+            )
+          }),
+          h(
+            'button',
+            { type: 'button', style: { marginLeft: 'auto' }, disabled: all === null, onClick: exportJson },
+            T.paExport,
+          ),
+        ),
+        props.state === null ? h('div', { className: 'dmb-muted' }, T.paLoadError) : null,
+        rows !== null && rows.length === 0 ? h('div', { className: 'dmb-pa-empty' }, T.paDecisionsEmpty) : null,
+        rows !== null
+          ? rows.map((entry, index) =>
+              h(
+                'div',
+                { className: 'dmb-decision', key: `${entry.ruleId ?? 'rule'}-${entry.at ?? index}-${index}` },
+                h(
+                  'div',
+                  { className: 'dmb-decision-top' },
+                  h('span', { className: 'dmb-decision-time' }, shortTime(entry.at)),
+                  h(
+                    'span',
+                    { className: `dmb-decision-kind${entry.outcome === 'blocked' ? ' blocked' : ''}` },
+                    label(entry.outcome),
+                  ),
+                  entry.waitedMs !== undefined
+                    ? h('span', { className: 'dmb-tag' }, `${Math.round(entry.waitedMs / 1000)}s`)
+                    : null,
+                ),
+                h(
+                  'div',
+                  { className: 'dmb-decision-rule' },
+                  [entry.ruleId, entry.reason, entry.phase ? `phase=${entry.phase}` : undefined]
+                    .filter((part) => typeof part === 'string' && part !== '')
+                    .join(' · ') || '—',
+                ),
+              ),
+            )
+          : null,
+        h(PaNote, null, T.paDecisionsHelp),
+      )
+    }
+
     function SettingsPanel() {
       ensureStyle()
       const data = useOverview()
@@ -3151,6 +3568,8 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       const countText = (value) => (value === undefined ? '—' : String(value))
 
       const desktop = data?.loopback === true
+      // Personal Agent 控制台与连接状态共用一次轮询：桌面端才拉，手机端跳过。
+      const [agentState, reloadAgent] = usePersonalAgent(desktop)
       // 面板按「用户要完成的事」分组，而不是按实现模块：状态 → 连接 → 权限 → 网络 → 学习 → 通知。
       const group = (title, open, ...children) => h(
         'details',
@@ -3210,6 +3629,10 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
               group(T.groupNetwork, false, h(TailscaleCard, null), h(CloudflareCard, null), h(SakuraCard, null), h(ChannelSwitchCard, null)),
               group(T.groupLearn, false, h(AppLearningCard, null)),
               group(T.groupNotify, false, h(PushChannelCard, null)),
+              group(T.paRulesTitle, false, h(PaBoundary, null, h(PersonalRulesCard, { state: agentState, reload: reloadAgent }))),
+              group(T.paSkillsTitle, false, h(PaBoundary, null, h(PersonalSkillsCard, null))),
+              group(T.paWhitelistTitle, false, h(PaBoundary, null, h(PersonalWhitelistCard, { state: agentState }))),
+              group(T.paDecisionsTitle, false, h(PaBoundary, null, h(PersonalDecisionsCard, { state: agentState }))),
             )
           : h(
               'div',
@@ -3443,7 +3866,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       }
       const closeButtonOf = (dom) => {
         if (dom === null) return undefined
-        const { card, header } = dom
+        const { header } = dom
         // 现网：header 内 [class*="wnLwla_headerActions"] 里的按钮；旧宿主：header 的最后一个含 button 的 div。
         const actions = (header && byClass(header, 'wnLwla_headerActions')) ||
           (header && [...header.children].reverse().find((child) =>

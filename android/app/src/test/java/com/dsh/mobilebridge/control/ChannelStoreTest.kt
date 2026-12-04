@@ -16,6 +16,7 @@ class ChannelStoreTest {
         Channel("primary", "主通道", "primary", "https://dsh.example"),
         Channel("tailscale-funnel", "Funnel", "tailscale", "https://funnel.example.ts.net"),
         Channel("tailscale-ip", "TS IP", "tailscale", "http://100.95.186.9:8787"),
+        Channel("public-backup", "备用公网", "public-backup", "https://backup.example"),
         Channel("lan", "局域网", "lan", "http://192.168.0.109:8787"),
     )
 
@@ -47,5 +48,19 @@ class ChannelStoreTest {
             lastFailedBase = null,
         )
         assertEquals("https://dsh.example", next?.base)
+    }
+
+    @Test
+    fun `failover prefers public backup over lan when primary is current`() {
+        val next = ChannelStore.nextFailover(
+            channels = listOf(
+                Channel("primary", "主通道", "primary", "https://dsh.example"),
+                Channel("public-backup", "备用公网", "public-backup", "https://backup.example"),
+                Channel("lan", "局域网", "lan", "http://192.168.0.109:8787"),
+            ),
+            currentBase = "https://dsh.example",
+            lastFailedBase = null,
+        )
+        assertEquals("https://backup.example", next?.base)
     }
 }

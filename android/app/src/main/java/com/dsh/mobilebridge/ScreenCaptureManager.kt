@@ -27,7 +27,7 @@ import java.io.ByteArrayOutputStream
  * Uses MediaProjection (API 21+) with a user-granted capture intent. The token
  * is held in memory for the lifetime of the process; an authorization dialog is
  * required once per process start. The resulting bitmap is compressed to JPEG/PNG
- * and returned as imageBase64, matching the wire contract of takeScreenshot so
+ * and returned as raw bytes, matching the wire contract of takeScreenshot so
  * the existing binary-frame (0x01) delivery path is unchanged.
  *
  * Security: MediaProjection data is never persisted to disk; no auto-authorization.
@@ -89,7 +89,7 @@ object ScreenCaptureManager {
     }
 
     /**
-     * Capture the current display once and return a compressed bitmap as base64.
+     * Capture the current display once and return compressed bitmap bytes.
      * Returns null when not authorized or capture fails; caller maps null to a
      * structured ActionResult.Fail (screenshot_unavailable / screenshot_failed).
      */
@@ -108,7 +108,7 @@ object ScreenCaptureManager {
         val reader = ImageReader.newInstance(width, height, android.graphics.PixelFormat.RGBA_8888, 2)
         val deferred = CompletableDeferred<CaptureResult?>()
         // Dedicated worker thread keeps acquire + pixel copy + bitmap scaling/compression
-        // + Base64 entirely off the main thread; the caller only suspends on await().
+        // entirely off the main thread; the caller only suspends on await().
         val worker = android.os.HandlerThread("dsh-capture")
         worker.start()
         val listenerHandler = android.os.Handler(worker.looper)
@@ -154,7 +154,7 @@ object ScreenCaptureManager {
                 val stream = ByteArrayOutputStream()
                 scaled.compress(compressFormat, 85, stream)
                 CaptureResult(
-                    base64 = android.util.Base64.encodeToString(stream.toByteArray(), android.util.Base64.NO_WRAP),
+                    bytes = stream.toByteArray(),
                     width = scaled.width,
                     height = scaled.height,
                     format = compressFormat.name
@@ -187,5 +187,5 @@ object ScreenCaptureManager {
         }
     }
 
-    data class CaptureResult(val base64: String, val width: Int, val height: Int, val format: String)
+    data class CaptureResult(val bytes: ByteArray, val width: Int, val height: Int, val format: String)
 }

@@ -5,8 +5,10 @@ package com.dsh.mobilebridge
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.util.Log
+import android.view.Display
 import com.dsh.mobilebridge.capabilities.CapabilityCatalog
 import com.dsh.mobilebridge.capabilities.CapResult
 import com.dsh.mobilebridge.capabilities.ExecContext
@@ -75,7 +77,7 @@ fun prepareResultData(action: String, result: ActionResult): JSONObject? {
     // 若缺失，PC 会在 result 分支立即 resolve，二进制帧到达时 pending 已删除 → 图像丢失。
     if (action in SCREENSHOT_ACTIONS) data.put("screenshotFollows", true)
     result.data.forEach { (key, value) ->
-        if (action in SCREENSHOT_ACTIONS && key == "imageBase64") return@forEach
+        if (action in SCREENSHOT_ACTIONS && (key == "imageBase64" || key == "imageBytes")) return@forEach
         when (value) {
             null -> data.put(key, JSONObject.NULL)
             is Map<*, *> -> data.put(key, JSONObject(value))
@@ -163,6 +165,12 @@ class AccessibilityInstructionExecutor(
         //  (b) A full plan wrapped as { plan: { steps, on_failure, max_steps } }.
         // Accept either so graded-approval groups execute without a nested wrapper.
         val planObj = payload.optJSONObject("plan") ?: payload
+        if (payload.has("verification")) {
+            when (val verified = SkillReplayPrecheck.verify(svc, payload.optJSONObject("verification"))) {
+                is ActionResult.Ok -> Unit
+                is ActionResult.Fail -> return verified
+            }
+        }
         val profileCtx = svc ?: PowerManagerHolder.context
         val profile = if (profileCtx != null) runCatching {
             com.dsh.mobilebridge.capabilities.ProfilePersistence.load(profileCtx)
@@ -298,11 +306,12 @@ class AccessibilityInstructionExecutor(
     private suspend fun executeGetState(svc: AccessibilityServiceImpl?): ActionResult {
         val accessibilityOn = svc != null && svc.isServiceConnected()
         val canScreenshot = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && accessibilityOn
-        val screenOn = PowerManagerHolder.isScreenOn()
+        val screenState = PowerManagerHolder.screenState()
         return ActionResult.Ok(mapOf(
             "accessibilityOn" to accessibilityOn,
             "canScreenshot" to canScreenshot,
-            "screenOn" to screenOn
+            "screenOn" to (screenState == "on"),
+            "screenState" to screenState
         ))
     }
 
@@ -436,5 +445,22 @@ object PowerManagerHolder {
     fun isScreenOn(): Boolean {
         val pm = context?.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
         return pm?.isInteractive ?: true
+    }
+
+    /**
+     * 真实屏幕状态：isInteractive 不等于屏幕点亮（官方 PowerManager 文档明确说明），
+     * 这里按官方建议用 Display.getState()。无上下文时返回 unknown，不猜。
+     */
+    fun screenState(): String {
+        val ctx = context ?: return "unknown"
+        val dm = ctx.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return "unknown"
+        val display = dm.getDisplay(Display.DEFAULT_DISPLAY) ?: return "unknown"
+        return when (display.state) {
+            Display.STATE_ON -> "on"
+            Display.STATE_OFF -> "off"
+            // Display.STATE_DOZING = 4（AOSP Display.java）；该常量在部分编译配置下不可直接引用。
+            4 -> "dozing"
+            else -> "unknown"
+        }
     }
 }
