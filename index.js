@@ -1773,3 +1773,29 @@ export function apply(ctx, raw) {
   ) {
     merged.backupPublicBase = localTunnel.backupPublicBase.trim()
   }
+import { createPersonalAgent } from './lib/personal-agent.js'
+  /**
+   * Personal Agent（MVP）：默认空规则 + shadow 模式。规则只存本机 PC。
+   * 事件入口挂在 controlPlane 的 type:'event' 分支；执行复用 planRunner 的审批门。
+   */
+  const personalAgent = createPersonalAgent({
+    log,
+    notify: (payload) => {
+      hub.broadcast(payload)
+    },
+    executePlan: async (plan) => {
+      // 手机模式是会话级的；Personal Agent 必须借用当前已开启手机模式的会话 id，
+      // 否则 planRunner 的审批卡会走手机端人工确认，而不是本会话的自动放行。
+      const sessionId = process.env.DSH_SESSION_ID || phoneModeStore.enabledSessions().find((id) => id !== '') || ''
+      return planRunner.run({
+        plan: { steps: plan.instructions },
+        callId: `personal-agent-${plan.ruleId ?? 'rule'}`,
+        deviceId: null,
+        sessionId,
+      })
+    },
+  })
+
+  if (typeof ctx.provide === 'function') ctx.provide('dshMobileBridgePersonalAgent', personalAgent)
+
+    personalAgent,
