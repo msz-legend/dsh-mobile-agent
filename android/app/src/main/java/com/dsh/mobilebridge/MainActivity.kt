@@ -365,10 +365,15 @@ class MainActivity : AppCompatActivity() {
         if (nativeSessionsShown && !force) return
         if (sessionFetchInFlight && !force) return
         nativeSessionsShown = true
-        nativeFirstFrame.visibility = View.VISIBLE
         nativeSessionsRetry.visibility = View.GONE
-        nativeSessionsHint.text = getString(R.string.native_sessions_loading)
-        renderNativeSessions(SessionCache.recent(SessionCache.load(prefs), System.currentTimeMillis()))
+        // 只有本地缓存确实有会话时才亮出首屏；无缓存时保持 GONE，
+        // 未连接时不再短暂闪出空的缓存会话页，改由加载 Logo 正常兜底。
+        val cachedNow = SessionCache.recent(SessionCache.load(prefs), System.currentTimeMillis())
+        if (cachedNow.isNotEmpty()) {
+            nativeFirstFrame.visibility = View.VISIBLE
+            nativeSessionsHint.text = getString(R.string.native_sessions_loading)
+            renderNativeSessions(cachedNow)
+        }
         val base = authStoreSafeBase() ?: return
         val token = authStore.deviceToken ?: return
         sessionFetchInFlight = true
@@ -379,8 +384,15 @@ class MainActivity : AppCompatActivity() {
                 SessionCache.save(prefs, items)
                 val shown = SessionCache.recent(items, System.currentTimeMillis())
                 withContext(Dispatchers.Main) {
-                    renderNativeSessions(shown)
-                    nativeSessionsHint.text = getString(R.string.native_sessions_offline_count, shown.size)
+                    if (shown.isEmpty()) {
+                        // 拉取结果为空（缓存也没有了）：收起首屏，交回 WebView / 加载态。
+                        hideNativeFirstFrame()
+                    } else {
+                        nativeFirstFrame.visibility = View.VISIBLE
+                        renderNativeSessions(shown)
+                        nativeSessionsHint.text =
+                            getString(R.string.native_sessions_offline_count, shown.size)
+                    }
                     StartupInstrument.mark("native.sessions.fetched")
                     StartupInstrument.logMilestone(
                         "native sessions fetched",
@@ -393,11 +405,12 @@ class MainActivity : AppCompatActivity() {
                     // 有缓存就继续展示缓存，只在完全没有内容时才提示空态 + 重试，
                     // 避免一次网络抖动把已经画出来的会话列表清掉。
                     val cached = SessionCache.recent(SessionCache.load(prefs), System.currentTimeMillis())
-                    renderNativeSessions(cached)
                     if (cached.isEmpty()) {
-                        nativeSessionsHint.text = getString(R.string.native_sessions_empty)
-                        nativeSessionsRetry.visibility = View.VISIBLE
+                        // 无缓存且拉取失败：不亮出空首屏（消除闪现），保持加载态 / 兜底页。
+                        hideNativeFirstFrame()
                     } else {
+                        nativeFirstFrame.visibility = View.VISIBLE
+                        renderNativeSessions(cached)
                         nativeSessionsHint.text =
                             getString(R.string.native_sessions_offline_count, cached.size)
                         nativeSessionsRetry.visibility = View.GONE
@@ -556,7 +569,13 @@ class MainActivity : AppCompatActivity() {
                     StartupInstrument.mark("webview.pageStarted")
                     // 新的一次导航：先认为 Web 未就绪，避免把跳转命令写进旧页面。
                     if (!isPairUrl(url)) webUiReady = false
-                    if (isPairUrl(url)) hideWebLoading() else showWebLoading()
+                    if (isPairUrl(url)) {
+                        hideWebLoading()
+                    } else {
+                        // 新导航开始即收起旧的首屏内容，避免旧会话列表盖在加载态上方。
+                        hideNativeFirstFrame()
+                        showWebLoading()
+                    }
                 }
 
                 override fun onPageCommitVisible(
@@ -798,6 +817,8 @@ class MainActivity : AppCompatActivity() {
         // 隐藏 WebView、显示持久空态页（含扫码入口），不再 loadWebUi。
         webView.visibility = View.GONE
         hideWebLoading()
+        // 配对失效即“未连接”：同时收起缓存会话首屏，避免它盖在空态页上。
+        hideNativeFirstFrame()
         emptyState.visibility = View.VISIBLE
         refreshBanners()
         Toast.makeText(this, "配对已失效，请重新扫码连接", Toast.LENGTH_LONG).show()
@@ -812,8 +833,9 @@ class MainActivity : AppCompatActivity() {
             hideWebLoading()
             return
         }
-        // 原生首屏已经顶上来了就不要再盖全屏遮罩，否则用户看到的是转圈而不是会话列表。
-        if (nativeFirstFrame.visibility == View.VISIBLE) {
+        // 仅当首屏确有会话数据可看时才让位；空首屏不再拦截加载遮罩，
+        // 未连接时用户看到的是加载 Logo 而不是短暂闪现的缓存会话页。
+        if (nativeFirstFrame.visibility == View.VISIBLE && nativeSessionList.childCount > 0) {
             hideWebLoading()
             return
         }
