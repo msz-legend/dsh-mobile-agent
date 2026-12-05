@@ -24,19 +24,19 @@ class CapabilityContractTest {
     @Test
     fun `risk grading matches spec`() {
         val c = catalog()
-        val high = setOf("tap", "input_text", "swipe", "make_call", "send_sms", "set_brightness", "set_volume")
+        val high = setOf("tap", "input_text", "swipe", "make_call", "send_sms", "set_brightness", "set_volume", "collect_list")
         val low = setOf("get_ui_tree", "get_state", "wait_ui", "screenshot", "observe", "back", "home", "recents", "launch_app")
         high.forEach { assertEquals(RiskLevel.HIGH, c.get(it)?.riskLevel, "$it must be HIGH") }
         low.forEach { assertEquals(RiskLevel.LOW, c.get(it)?.riskLevel, "$it must be LOW") }
     }
 
     @Test
-    fun `catalog registers all 16 action ids`() {
+    fun `catalog registers all 17 action ids`() {
         val c = catalog()
         val expected = setOf(
             "tap", "input_text", "swipe", "launch_app", "back", "home", "recents",
             "wait_ui", "get_ui_tree", "screenshot", "observe", "get_state",
-            "set_brightness", "set_volume", "make_call", "send_sms"
+            "set_brightness", "set_volume", "make_call", "send_sms", "collect_list"
         )
         assertEquals(expected, c.ids().toSet())
         assertTrue(CapabilityMapping.isKnown("observe"))
@@ -98,7 +98,8 @@ class CapabilityContractTest {
             SwipeCapability() to JSONObject(),                           // missing coords
             LaunchAppCapability() to JSONObject(),                       // missing package
             MakeCallCapability() to JSONObject(),                        // missing number
-            SendSmsCapability() to JSONObject()                          // missing number
+            SendSmsCapability() to JSONObject(),                          // missing number
+            CollectListCapability() to JSONObject(),                      // missing fields
         )
         cases.forEach { (cap, args) ->
             val res = cap.execute(args, ctxNoService)

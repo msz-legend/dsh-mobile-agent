@@ -355,7 +355,7 @@ function observationRender(_args, value) {
   const text = value?.status === 'c2-blocked' || value?.data?.c2Blocked
     ? `C2 已拦截：${value?.data?.c2?.reason ?? 'c2-blocked'}；截图未写入磁盘、未附加到模型上下文，也未执行 OCR/SoM。`
     : value?.status === 'ok'
-      ? `手机操作完成：${summarizeObservationData(value?.data)}`
+      ? `手机操作完成：${JSON.stringify(summarizeObservationData(value?.data))}`
       : `手机操作未完成：${value?.error?.message ?? '未知原因'}（需人工确认的操作若被拒绝不会执行）`
   const blocks = [{ type: 'text', text }]
   const attachment = value?.data?.attachment
@@ -837,7 +837,7 @@ function registerPhoneControlAgentTool(ctx, phoneControlTool, log) {
   const PHONE_ACTIONS = [
     'tap', 'input_text', 'swipe', 'launch_app', 'back', 'home', 'recents', 'wait_ui',
     'get_ui_tree', 'screenshot', 'observe', 'get_state', 'set_brightness', 'set_volume',
-    'make_call', 'send_sms', 'show_notification', 'run_plan',
+    'make_call', 'send_sms', 'collect_list', 'show_notification', 'run_plan',
   ]
   const outputSchema = {
     type: 'object',
@@ -864,7 +864,7 @@ function registerPhoneControlAgentTool(ctx, phoneControlTool, log) {
             type: 'object',
             additionalProperties: true,
             description:
-              'Operation arguments. tap/input_text use selector {by,value,matchIndex?} or x/y; swipe uses fromX/fromY/toX/toY; launch_app uses package; show_notification uses title/message (notificationId/ongoing optional); observe accepts withOcr/withSom/ocrLanguage/maxDepth/compact and defaults to PNG; run_plan uses plan {steps:[{cap,args}],on_failure?}.',
+              'Operation arguments. tap/input_text use selector {by,value,matchIndex?} or x/y; swipe uses fromX/fromY/toX/toY; launch_app uses package; show_notification uses title/message (notificationId/ongoing optional); observe accepts withOcr/withSom/ocrLanguage/maxDepth/compact and defaults to PNG; run_plan uses plan {steps:[{cap,args}],on_failure?}; collect_list uses fields/guardText/swipe/maxScreens to scroll and collect a list page.',
           },
           deviceId: { type: 'string' },
           timeoutMs: { type: 'number' },

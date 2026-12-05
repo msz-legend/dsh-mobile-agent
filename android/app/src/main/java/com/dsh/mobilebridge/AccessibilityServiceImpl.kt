@@ -378,9 +378,10 @@ class AccessibilityServiceImpl : AccessibilityService() {
     fun getUiTree(maxDepth: Int, compact: Boolean): ActionResult {
         val roots = rootCandidates()
         if (roots.isEmpty()) return ActionResult.Fail("permission_lost", "No accessibility window; accessibility may be restricted")
-        // 硬上限：默认 400 节点，深度上限收紧到 12（原 50），避免递归爆炸。
-        val budget = NodeBudget(400)
-        val depthLimit = maxDepth.coerceIn(1, 12)
+        // 硬上限：默认 600 节点，深度上限 20，兼容复杂列表页（如新浪邮箱收件箱）
+        // 且与 SkillReplayPrecheck 的页面签名遍历保持一致。
+        val budget = NodeBudget(600)
+        val depthLimit = maxDepth.coerceIn(1, 20)
         // 单窗口保持原 root 对象形状；多窗口用合成父节点承载各 root，避免改变既有消费方。
         val tree = if (roots.size == 1) {
             serializeNode(roots[0], 0, depthLimit, compact, budget)

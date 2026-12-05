@@ -7,9 +7,9 @@ import android.accessibilityservice.AccessibilityService
 import com.dsh.mobilebridge.capabilities.actions.*
 
 /**
- * Single assembly point for the 16 atomic capabilities (spec §2).
+ * Single assembly point for the 17 atomic capabilities (spec §2).
  * The registry here is the canonical set; PC-side JS mirror (phone-plan-schema.js)
- * must keep the same 16 ids (static test in Task 6).
+ * must keep the same 17 ids (static test in Task 6).
  */
 object CapabilityCatalog {
     fun create(): CapabilityRegistry {
@@ -30,12 +30,13 @@ object CapabilityCatalog {
         reg.register(SetVolumeCapability())
         reg.register(MakeCallCapability())
         reg.register(SendSmsCapability())
+        reg.register(CollectListCapability())
         return reg
     }
 }
 
 /**
- * Old action name → capability id. Identity mapping for all 16 — retained so the
+ * Old action name → capability id. Identity mapping for all 17 — retained so the
  * legacy single-action path (phone_control invoke) keeps working unchanged (Task 10
  * retirement trigger).
  */
@@ -43,7 +44,7 @@ object CapabilityMapping {
     private val IDS = setOf(
         "tap", "input_text", "swipe", "launch_app", "back", "home", "recents",
         "wait_ui", "get_ui_tree", "screenshot", "observe", "get_state",
-        "set_brightness", "set_volume", "make_call", "send_sms"
+        "set_brightness", "set_volume", "make_call", "send_sms", "collect_list"
     )
 
     fun toCapabilityId(action: String): String? = if (action in IDS) action else null

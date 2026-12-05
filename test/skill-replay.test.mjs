@@ -118,6 +118,48 @@ test('renderSkillVariables only replaces whole-string placeholders', () => {
   assert.equal(renderSkillVariables('$missing', {}).ok, false)
 })
 
+test('anchor: fingerprints downgrade device check to resource-id anchors and require anchors', async () => {
+  const anchorSkill = {
+    ...baseSkill,
+    id: 'notes-anchor',
+    pageSignature: { fingerprint: 'anchor:notes-inbox', resourceIds: ['com.example.notes:id/list'] },
+    plan: { ...baseSkill.plan, intent: '锚点校验' },
+  }
+  const checked = validateSkill(anchorSkill)
+  assert.equal(checked.ok, true, checked.error)
+  assert.equal(checked.skill.pageSignature.fingerprint, 'anchor:notes-inbox')
+
+  // anchor: 模式必须携带非空 resourceIds，否则拒绝（不能退化成无校验放行）。
+  const missingAnchors = validateSkill({
+    ...anchorSkill,
+    id: 'notes-anchor-empty',
+    pageSignature: { fingerprint: 'anchor:notes-inbox', resourceIds: [] },
+  })
+  assert.equal(missingAnchors.ok, false)
+  assert.match(missingAnchors.error, /anchor: fingerprint requires non-empty pageSignature.resourceIds/)
+
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-skills-anchor-'))
+  const store = createSkillStore({ filePath: path.join(dir, 'skills.json') })
+  const saved = await store.save(checked.skill)
+  assert.equal(saved.ok, true)
+  const dispatches = []
+  const runner = createSkillRunner({
+    skillStore: store,
+    flowRunner: { run: async (req) => { dispatches.push(req); return { status: 'ok', result: { steps: 0, results: [] } } } },
+  })
+  const result = await runner.run({
+    skillId: 'notes-anchor',
+    version: 1,
+    contentHash: saved.skill.contentHash,
+    variables: { note_text: 'x' },
+    context: { packageName: 'com.example.notes', fingerprint: 'anchor:notes-inbox' },
+    deviceId: 'phone-A',
+  })
+  assert.equal(result.status, 'ok', JSON.stringify(result))
+  // 设备端 verification 携带锚点列表，跳过全页指纹比对。
+  assert.deepEqual(dispatches[0].verification.expectedResourceIds, ['com.example.notes:id/list'])
+})
+
 test('recipe migration creates candidate skill with placeholders, never concrete input text', async () => {
   const recipe = {
     version: 2,

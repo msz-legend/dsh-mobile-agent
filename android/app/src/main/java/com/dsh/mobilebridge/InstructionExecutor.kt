@@ -15,6 +15,7 @@ import com.dsh.mobilebridge.capabilities.ExecContext
 import com.dsh.mobilebridge.capabilities.PlanJsonAdapter
 import com.dsh.mobilebridge.capabilities.PlanResult
 import com.dsh.mobilebridge.capabilities.PlanRouter
+import com.dsh.mobilebridge.capabilities.actions.CollectListCapability
 import com.dsh.mobilebridge.capabilities.actions.ObserveCapability
 import com.dsh.mobilebridge.control.ActionResult
 import com.dsh.mobilebridge.control.InstructionFrame
@@ -114,7 +115,7 @@ class AccessibilityInstructionExecutor(
             if (ActionBlacklist.isBlocked(frame.action, frame.payload)) {
                 return@withContext ActionResult.Fail("action_blocked", "高危 action 被安全策略拦截: ${frame.action}")
             }
-            // 任务 10 迁移适配层（CapabilityMapping 恒等映射，16 action ↔ 16 capability id）：
+            // 任务 10 迁移适配层（CapabilityMapping 恒等映射，17 action ↔ 17 capability id）：
             // run_plan 已在 executePlan 内走 Registry/PlanRouter；16 个单动作仍走下面的薄 handler，
             // 二者行为一致并共享黑名单/执行语义。旧 handler 保留兼容，待真机 E2E 全绿后按计划退休
             // （见 docs/qa/CAPABILITY-ARCH-E2E-REPORT.md）。
@@ -135,6 +136,7 @@ class AccessibilityInstructionExecutor(
                 "set_volume" -> executeSetVolume(frame.payload)
                 "make_call" -> executeMakeCall(frame.payload)
                 "send_sms" -> executeSendSms(frame.payload)
+                "collect_list" -> executeCollectList(svc, frame.payload)
                 "show_notification" -> executeShowNotification(frame.payload, frame.sessionId)
                 "run_plan" -> executePlan(svc, frame.payload)
                 "record_start" -> {
@@ -425,6 +427,23 @@ class AccessibilityInstructionExecutor(
             }
         } catch (e: Exception) {
             ActionResult.Fail("execution_error", e.message ?: "发送提醒失败")
+        }
+    }
+
+    private suspend fun executeCollectList(svc: AccessibilityServiceImpl?, payload: JSONObject): ActionResult {
+        val profileCtx = svc ?: PowerManagerHolder.context
+        val profile = if (profileCtx != null) runCatching {
+            com.dsh.mobilebridge.capabilities.ProfilePersistence.load(profileCtx)
+        }.getOrNull() else null
+        val ctx = ExecContext(
+            androidContext = svc,
+            service = svc,
+            deviceSdk = Build.VERSION.SDK_INT,
+            profile = profile,
+        )
+        return when (val result = CollectListCapability().execute(payload, ctx)) {
+            is CapResult.Ok -> ActionResult.Ok(result.data)
+            is CapResult.Fail -> ActionResult.Fail(result.code, result.message)
         }
     }
 

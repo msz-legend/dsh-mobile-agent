@@ -54,9 +54,9 @@ class ListCollectionTest {
     @Test
     fun `pairs resource id fields in traversal order`() = runBlocking {
         val t = tree(item("HR", "12月4日16:22", "面试邀请"), item("快手招聘", "12月3日13:39", "面试安排"))
-        val r = ListCollection.collect({ t }, { false }, config(), {})
+        val r = ListCollection.collect({ t }, { true }, config(maxScreens = 1), {})
         assertTrue(r is ListCollection.Result.Ok)
-        val ok = r as ListCollection.Result.Ok
+        val ok = r
         assertEquals(2, ok.items.size)
         assertEquals("HR", ok.items[0]["sender"])
         assertEquals("12月4日16:22", ok.items[0]["date"])
@@ -70,7 +70,7 @@ class ListCollectionTest {
         var swipes = 0
         val r = ListCollection.collect({ node("桌面") }, { swipes++; true }, config(), {})
         assertTrue(r is ListCollection.Result.Fail)
-        assertEquals("page_changed", (r as ListCollection.Result.Fail).code)
+        assertEquals("page_changed", r.code)
         assertEquals(0, swipes)
     }
 
@@ -90,7 +90,7 @@ class ListCollectionTest {
             {},
         )
         assertTrue(r is ListCollection.Result.Ok)
-        val ok = r as ListCollection.Result.Ok
+        val ok = r
         assertEquals(2, ok.items.size)
         assertEquals(3, ok.screens)
         assertEquals(2, swipes)
@@ -111,7 +111,7 @@ class ListCollectionTest {
             {},
         )
         assertTrue(r is ListCollection.Result.Ok)
-        val ok = r as ListCollection.Result.Ok
+        val ok = r
         assertEquals(2, ok.items.size)
         assertEquals("stopDate", ok.stoppedBy)
     }
@@ -127,20 +127,20 @@ class ListCollectionTest {
         )
         assertTrue(r is ListCollection.Result.Ok)
         assertEquals(2, swipes)
-        assertEquals("max-screens", (r as ListCollection.Result.Ok).stoppedBy)
+        assertEquals("max-screens", r.stoppedBy)
     }
 
     @Test
     fun `empty first screen fails instead of reporting success`() = runBlocking {
         val r = ListCollection.collect({ tree() }, { true }, config(), {})
         assertTrue(r is ListCollection.Result.Fail)
-        assertEquals("no-items", (r as ListCollection.Result.Fail).code)
+        assertEquals("no-items", r.code)
     }
 
     @Test
     fun `missing ui tree fails with a reason`() = runBlocking {
         val r = ListCollection.collect({ null }, { true }, config(), {})
         assertTrue(r is ListCollection.Result.Fail)
-        assertEquals("ui-tree-unavailable", (r as ListCollection.Result.Fail).code)
+        assertEquals("ui-tree-unavailable", r.code)
     }
 }
