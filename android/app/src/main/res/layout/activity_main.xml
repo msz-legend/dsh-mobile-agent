@@ -280,7 +280,7 @@
                     android:layout_height="72dp"
                     android:layout_gravity="center"
                     android:contentDescription="@string/web_loading"
-                    android:src="@drawable/ic_launcher_foreground" />
+                    android:src="@drawable/ic_webload_logo" />
             </FrameLayout>
 
             <com.google.android.material.progressindicator.LinearProgressIndicator

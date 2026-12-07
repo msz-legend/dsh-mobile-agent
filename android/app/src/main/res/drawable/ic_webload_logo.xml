@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 加载 Logo 专用：裁掉 ic_launcher_fg_art 的透明边距（原图形只占 38.7%×41.4%），
+     让同样尺寸的 ImageView 里鲸鱼图形视觉上放大约 2.5 倍。启动器图标仍用原 inset 版本。 -->
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+    android:src="@drawable/webload_logo_art"
+    android:gravity="center" />
