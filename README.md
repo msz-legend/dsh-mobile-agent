@@ -27,7 +27,7 @@ DSH Desktop 的 Web 界面只监听 `127.0.0.1`，手机无法直连。本项目
 
 ## 📥 下载安卓 APP
 
-**[下载 APK（v0.8.3 正式签名版）](https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.8.3/dsh-mobile-agent-v0.8.3.apk)** · Android 10+ · 14 MB · [历史版本](https://github.com/msz-legend/dsh-mobile-agent/releases)
+**[下载 APK（v0.8.4 正式签名版）](https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.8.4/dsh-mobile-agent-v0.8.4.apk)** · Android 10+ · 14 MB · [历史版本](https://github.com/msz-legend/dsh-mobile-agent/releases)
 
 1. 手机下载 APK 并安装；提示「未知来源」时选**允许**（首次需在设置里开启「安装未知应用」权限）。
 2. 打开 APP，勾选知情同意，并**手动开启无障碍服务**（系统不允许程序代开）。

@@ -17,9 +17,9 @@
 
 ---
 
-## 📥 Android APP をダウンロード（v0.8.3 正式署名版）
+## 📥 Android APP をダウンロード（v0.8.4 正式署名版）
 
-**[⬇️ APK をダウンロード](https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.8.3/dsh-mobile-agent-v0.8.3.apk)**（Android 10+ 対応、14 MB）
+**[⬇️ APK をダウンロード](https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.8.4/dsh-mobile-agent-v0.8.4.apk)**（Android 10+ 対応、14 MB）
 
 インストール手順：
 1. APK をスマホにダウンロードしてタップしてインストールします。「提供元不明」の警告が出たら**許可**を選択してください（初回は設定で「不明なアプリのインストール」を有効にする必要があります）。
@@ -33,7 +33,7 @@
 > 🤖 **Agent がスマホを操作**：16 の原子ケーパビリティ + 計画実行 + 必須の承認ゲートで、DSH の AI が安全にスマホを操作します。
 > 🧠 **一度教えれば永続利用**：デモを記録 → 検証 → 学習したアプリのレシピを再利用。
 > 🔐 **安全可控**：すべての操作に承認が必要で、高リスク操作は自動放行されません。
-> 🆕 **v0.8.3**：ネットワーク切替時の秒級再接続（実機で 0.7 秒 LAN 復帰を確認）、cloudflared の QUIC 側卒時は http2 へ自動降格、PC 側から `channels_changed` を能動通知、承認/タスク通知は APP のシステム通知へ直送（外部プッシュ通道は削除）、待機 UI を刷新（呼吸ロゴ + プログレスバー + セッションカードのフォールバック画面）。
+> 🆕 **v0.8.4**：設定可能な Agent ルーティング表と `agent_route` ツール、ローディングロゴの専用 drawable 化。**v0.8.3**：ネットワーク切替時の秒級再接続（実機で 0.7 秒 LAN 復帰を確認）、cloudflared の QUIC 側卒時は http2 へ自動降格、PC 側から `channels_changed` を能動通知、承認/タスク通知は APP のシステム通知へ直送（外部プッシュ通道は削除）、待機 UI を刷新（呼吸ロゴ + プログレスバー + セッションカードのフォールバック画面）。
 
 このプロジェクトが役に立ったら、⭐ [Star](https://github.com/msz-legend/dsh-mobile-agent) をお願いします — 継続メンテナの原動力です。
 
