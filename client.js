@@ -169,6 +169,42 @@ window.__ModuleLoader__.load({
       channelsSwitch: ZH ? '切到这条' : 'Switch',
       channelsSwitched: ZH ? '已通知手机切换（{n} 台在线）' : 'Switch sent to phone ({n} online)',
       channelsRefresh: ZH ? '刷新通道' : 'Refresh channels',
+      groupAgents: ZH ? 'Agent 路由表（委派前选人）' : 'Agent routing (pick before delegating)',
+      agentsHint: ZH
+        ? '会话 Agent 委派子任务前先查这张表：规则按任务关键词选出首选协作者，停用则退备选；也可给 Agent 直接配关键词（如新增自定义 Agent）。表由 agent_route 工具消费，保存后生效。'
+        : 'Before delegating a subtask the session agent consults this table: rules pick a preferred collaborator by task keywords, falling back when disabled; agents can also carry their own keywords (handy for new custom agents). Consumed by the agent_route tool; applies after saving.',
+      agentsSave: ZH ? '保存路由表' : 'Save routing table',
+      agentsSaved: ZH ? '路由表已保存，agent_route 下次查询即生效。' : 'Routing table saved — next agent_route lookup uses it.',
+      agentsSaveFail: ZH ? '保存失败：{err}' : 'Save failed: {err}',
+      agentsLoadFail: ZH ? '加载失败：{err}' : 'Load failed: {err}',
+      agentsReload: ZH ? '重新加载' : 'Reload',
+      agentsTry: ZH ? '试路由' : 'Try route',
+      agentsTryTask: ZH ? '输入任务文本试一下命中谁…' : 'Task text to test the routing…',
+      agentsTryResult: ZH ? '命中规则：{rule} → 首选 {agent}（备选 {fallback}）' : 'Rule matched: {rule} → pick {agent} (fallback {fallback})',
+      agentsTryNone: ZH ? '没有命中规则，走兜底。' : 'No rule matched — fallback applies.',
+      agentsTrySaved: ZH ? '试路由基于已保存配置；未保存的修改不会参与。' : 'Try route uses the saved table; unsaved edits are not included.',
+      agentsDirty: ZH ? '有未保存修改' : 'Unsaved changes',
+      agentsUnspecified: ZH ? '（不指定）' : '(none)',
+      agentsReset: ZH ? '恢复出厂默认' : 'Reset to defaults',
+      agentsResetConfirm: ZH ? '确定恢复出厂默认？当前全部修改会丢失。' : 'Reset to factory defaults? All current edits will be lost.',
+      agentsResetDone: ZH ? '已恢复出厂默认路由表。' : 'Defaults restored.',
+      agentsName: ZH ? '名称' : 'Name',
+      agentsKind: ZH ? '接入方式' : 'Kind',
+      agentsKeywords: ZH ? '任务关键词（逗号分隔）' : 'Task keywords (comma-separated)',
+      agentsNote: ZH ? '接入说明' : 'Note',
+      agentsEnabled: ZH ? '启用' : 'Enabled',
+      agentsKindSubagent: ZH ? 'DSH 内置 subagent' : 'DSH built-in subagent',
+      agentsKindCli: ZH ? 'CLI（Codex/Claude Code/OpenCode…）' : 'CLI (Codex/Claude Code/OpenCode…)',
+      agentsKindCustom: ZH ? '自定义（桥接/MCP/其他）' : 'Custom (bridge/MCP/other)',
+      agentsAdd: ZH ? '新增 Agent' : 'Add agent',
+      agentsRemove: ZH ? '删除' : 'Remove',
+      agentsRoutesTitle: ZH ? '任务路由规则（关键词 → 首选/备选）' : 'Routing rules (keywords → preferred/fallback)',
+      agentsRouteLabel: ZH ? '规则名称' : 'Rule name',
+      agentsRouteKeywords: ZH ? '任务关键词（逗号分隔）' : 'Task keywords (comma-separated)',
+      agentsRoutePreferred: ZH ? '首选' : 'Preferred',
+      agentsRouteFallback: ZH ? '备选' : 'Fallback',
+      agentsRouteDefault: ZH ? '兜底规则（不可删）' : 'Fallback rule (cannot be removed)',
+      agentsRouteAdd: ZH ? '新增规则' : 'Add rule',
       learnTitle: ZH ? '教 AI 学会操作手机应用' : 'Teach AI to operate phone apps',
       learnHint: ZH
         ? '在对话里说「教我在某应用里做某件事」，AI 会引导你录制一次操作示范，之后遇到同类任务就能自动复用。学习过程全程可见，每一步都要审批。'
@@ -535,6 +571,13 @@ window.__ModuleLoader__.load({
 .dmb-learn-head .dmb-btn{width:auto;max-width:none;margin:0;min-height:30px;padding:5px 10px;font-size:12px}
 .dmb-learn-list{margin:8px 0;display:flex;flex-direction:column;gap:6px}
 .dmb-learn-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border:1px solid rgba(127,127,127,.18);border-radius:8px;font-size:12px}
+.dmb-agent-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 8px;border:1px solid rgba(127,127,127,.18);border-radius:8px;font-size:12px}
+.dmb-agent-row .dmb-input{width:auto;max-width:none;margin:0;min-height:28px;padding:4px 6px;font-size:12px;flex:0 1 130px}
+.dmb-agent-row .dmb-agent-kw{flex:1 1 200px}
+.dmb-agent-row .dmb-agent-note{flex:1 1 160px}
+.dmb-agent-row .dmb-input[type=checkbox]{flex:0 0 auto;width:auto;min-height:0}
+.dmb-agent-try{flex:1 1 240px}
+.dmb-agent-try{flex:1 1 260px;width:auto;max-width:none;margin:0;min-height:28px;padding:4px 8px;font-size:12px}
 .dmb-learn-row .dmb-btn{width:auto;max-width:none;margin:0;min-height:28px;padding:4px 8px;font-size:12px}
 .dmb-learn-app{font-weight:600}
 .dmb-learn-status{color:var(--dsw-alias-label-tertiary,#666);font-size:11px}
@@ -2902,6 +2945,230 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
     }
 
     /**
+     * Agent 路由表卡片（PC 设置页）：可视化编辑协作者注册表 + 路由规则，
+     * 支持新增自定义 Agent（kind: builtin | cli | custom），试路由基于已保存表验证。
+     */
+    function AgentRouteCard() {
+      const [data, setData] = react.useState(undefined)
+      const [draft, setDraft] = react.useState(undefined)
+      const [note, setNote] = react.useState(undefined)
+      const [busy, setBusy] = react.useState(false)
+      const [tryTask, setTryTask] = react.useState('')
+      const [tryNote, setTryNote] = react.useState(undefined)
+      const apply = (j) => {
+        setData(j)
+        setDraft({
+          agents: Array.isArray(j?.agents) ? j.agents.map((a) => ({ ...a })) : [],
+          routes: Array.isArray(j?.routes) ? j.routes.map((r) => ({ ...r })) : [],
+        })
+        setNote(undefined)
+        setTryNote(undefined)
+      }
+      const load = () => {
+        fetch(BASE + '/agent-router.json', { credentials: 'same-origin' })
+          .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+          .then(apply)
+          .catch((e) => setNote(T.agentsLoadFail.replace('{err}', String(e?.message ?? e))))
+      }
+      react.useEffect(() => {
+        load()
+      }, [])
+      const post = (path, body, done) => {
+        if (busy) return
+        setBusy(true)
+        setNote(undefined)
+        fetch(BASE + path, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+          .then((r) => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + String(r.status)))))
+          .then((j) => {
+            if (j.ok === false) return Promise.reject(new Error(String(j.error ?? 'rejected')))
+            done?.(j)
+          })
+          .catch((e) => setNote(T.agentsSaveFail.replace('{err}', String(e?.message ?? e))))
+          .finally(() => setBusy(false))
+      }
+      const save = () =>
+        post('/agent-router/all', { agents: draft?.agents ?? [], routes: draft?.routes ?? [] }, (j) => {
+          apply(j)
+          setNote(T.agentsSaved)
+        })
+      const reset = () => {
+        if (typeof window.confirm === 'function' && !window.confirm(T.agentsResetConfirm)) return
+        post('/agent-router/reset', {}, (j) => {
+          apply(j)
+          setNote(T.agentsResetDone)
+        })
+      }
+      const tryRoute = () =>
+        post('/agent-router/try', { task: tryTask }, (j) => {
+          setTryNote(j.agent === null ? T.agentsTryNone : T.agentsTryResult.replace('{rule}', String(j.matched ?? '')).replace('{agent}', String(j.agent ?? '')).replace('{fallback}', String(j.fallback ?? '')))
+        })
+      const patchAgent = (i, patch) =>
+        setDraft((d) => ({ ...d, agents: d.agents.map((a, idx) => (idx === i ? { ...a, ...patch } : a)) }))
+      const patchRoute = (i, patch) =>
+        setDraft((d) => ({ ...d, routes: d.routes.map((r, idx) => (idx === i ? { ...r, ...patch } : r)) }))
+      const addAgent = () =>
+        setDraft((d) => ({
+          ...d,
+          agents: [
+            ...d.agents,
+            { id: 'custom-' + String(Date.now()).slice(-6), name: 'New agent', kind: 'custom', enabled: false, description: '' },
+          ],
+        }))
+      const removeAgent = (i) => setDraft((d) => ({ ...d, agents: d.agents.filter((_, idx) => idx !== i) }))
+      const addRoute = () =>
+        setDraft((d) => ({
+          ...d,
+          routes: [
+            ...d.routes,
+            { id: 'custom-' + String(Date.now()).slice(-6), label: 'New rule', keywords: [], preferred: d.agents[0]?.id ?? '', fallback: '', note: '' },
+          ],
+        }))
+      const removeRoute = (i) => setDraft((d) => ({ ...d, routes: d.routes.filter((_, idx) => idx !== i) }))
+      const changed = data !== undefined && draft !== undefined
+        && (JSON.stringify(data.agents) !== JSON.stringify(draft.agents) || JSON.stringify(data.routes) !== JSON.stringify(draft.routes))
+      if (data === undefined || draft === undefined) {
+        return h(
+          'div',
+          { className: 'dmb-learn' },
+          h('div', { className: 'dmb-muted' }, T.agentsHint),
+          note ? h('div', { className: 'dmb-muted', role: 'status' }, note, h('button', { type: 'button', className: 'dmb-btn', onClick: load }, T.agentsReload)) : null,
+        )
+      }
+      // 关键词是字符串草稿（避免逐字输入被 split 吞掉分隔符），失焦/保存时解析。
+      const kwValue = (list) => Array.isArray(list) ? list.join(', ') : ''
+      const parseKw = (text) => String(text).split(/[,，]/).map((s) => s.trim()).filter(Boolean)
+      const agentOptions = (selected) => [
+        h('option', { value: '' }, T.agentsUnspecified),
+        ...draft.agents.map((a) => h('option', { value: a.id, key: a.id }, a.name)),
+      ]
+      return h(
+        'div',
+        { className: 'dmb-learn' },
+        h('div', { className: 'dmb-muted' }, T.agentsHint),
+        h(
+          'div',
+          { className: 'dmb-learn-head' },
+          h('button', { type: 'button', className: 'dmb-btn', onClick: load, disabled: busy }, T.agentsReload),
+          h('button', { type: 'button', className: 'dmb-btn', onClick: addAgent, disabled: busy, 'aria-label': T.agentsAdd }, '+'),
+          h('button', { type: 'button', className: 'dmb-btn', onClick: save, disabled: busy }, T.agentsSave),
+          changed ? h('span', { className: 'dmb-muted' }, T.agentsDirty) : null,
+          h('button', { type: 'button', className: 'dmb-btn', onClick: reset, disabled: busy }, T.agentsReset),
+        ),
+        h('div', { className: 'dmb-muted' }, T.agentsName + ' · ' + T.agentsKind + ' · ' + T.agentsKeywords + ' · ' + T.agentsNote),
+        h(
+          'div',
+          { className: 'dmb-learn-list' },
+          draft.agents.map((a, i) =>
+            h(
+              'div',
+              { className: 'dmb-agent-row', key: a.id ?? String(i) },
+              h('input', {
+                className: 'dmb-input',
+                value: a.name,
+                'aria-label': T.agentsName,
+                onChange: (e) => patchAgent(i, { name: e.target.value }),
+              }),
+              h(
+                'select',
+                { className: 'dmb-input', value: a.kind === 'subagent' ? 'builtin' : a.kind, 'aria-label': T.agentsKind, onChange: (e) => patchAgent(i, { kind: e.target.value }) },
+                h('option', { value: 'builtin' }, T.agentsKindSubagent),
+                h('option', { value: 'cli' }, T.agentsKindCli),
+                h('option', { value: 'custom' }, T.agentsKindCustom),
+              ),
+              h('input', {
+                className: 'dmb-input dmb-agent-kw',
+                defaultValue: kwValue(a.keywords),
+                key: `kw-${a.id ?? i}`,
+                placeholder: T.agentsKeywords,
+                'aria-label': T.agentsKeywords,
+                onChange: (e) => {
+                  const el = e.target
+                  el.dataset.dirty = '1'
+                },
+                onBlur: (e) => patchAgent(i, { keywords: parseKw(e.target.value) }),
+              }),
+              h('input', {
+                className: 'dmb-input dmb-agent-note',
+                value: a.description ?? '',
+                placeholder: T.agentsNote,
+                'aria-label': T.agentsNote,
+                onChange: (e) => patchAgent(i, { description: e.target.value }),
+              }),
+              h(
+                'label',
+                { className: 'dmb-muted' },
+                h('input', { type: 'checkbox', checked: a.enabled !== false, onChange: (e) => patchAgent(i, { enabled: e.target.checked }) }),
+                T.agentsEnabled,
+              ),
+              h('button', { type: 'button', className: 'dmb-btn', disabled: busy, 'aria-label': T.agentsRemove + ' ' + a.name, onClick: () => removeAgent(i) }, '×'),
+            ),
+          ),
+        ),
+        h('div', { className: 'dmb-muted' }, T.agentsRoutesTitle),
+        h(
+          'div',
+          { className: 'dmb-learn-head' },
+          h('button', { type: 'button', className: 'dmb-btn', onClick: addRoute, disabled: busy, 'aria-label': T.agentsRouteAdd }, '+'),
+        ),
+        h(
+          'div',
+          { className: 'dmb-learn-list' },
+          draft.routes.map((r, i) =>
+            h(
+              'div',
+              { className: 'dmb-agent-row', key: r.id ?? String(i) },
+              h('input', {
+                className: 'dmb-input',
+                value: r.label,
+                'aria-label': T.agentsRouteLabel,
+                onChange: (e) => patchRoute(i, { label: e.target.value, id: e.target.value.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || r.id }),
+              }),
+              h('input', {
+                className: 'dmb-input dmb-agent-kw',
+                defaultValue: kwValue(r.keywords),
+                key: `rkw-${r.id ?? i}`,
+                placeholder: T.agentsRouteKeywords,
+                'aria-label': T.agentsRouteKeywords,
+                onBlur: (e) => patchRoute(i, { keywords: parseKw(e.target.value) }),
+              }),
+              h(
+                'select',
+                { className: 'dmb-input', value: r.preferred ?? '', 'aria-label': T.agentsRoutePreferred, onChange: (e) => patchRoute(i, { preferred: e.target.value }) },
+                ...agentOptions(r.preferred),
+              ),
+              h(
+                'select',
+                { className: 'dmb-input', value: r.fallback ?? '', 'aria-label': T.agentsRouteFallback, onChange: (e) => patchRoute(i, { fallback: e.target.value }) },
+                ...agentOptions(r.fallback),
+              ),
+              r.default === true ? h('span', { className: 'dmb-muted' }, T.agentsRouteDefault) : h('button', { type: 'button', className: 'dmb-btn', disabled: busy, 'aria-label': T.agentsRemove + ' ' + r.label, onClick: () => removeRoute(i) }, '×'),
+            ),
+          ),
+        ),
+        h('div', { className: 'dmb-muted' }, T.agentsTrySaved),
+        h(
+          'div',
+          { className: 'dmb-learn-head' },
+          h('input', {
+            className: 'dmb-input dmb-agent-try',
+            value: tryTask,
+            placeholder: T.agentsTryTask,
+            'aria-label': T.agentsTryTask,
+            onChange: (e) => setTryTask(e.target.value),
+          }),
+          h('button', { type: 'button', className: 'dmb-btn', disabled: busy || tryTask.trim() === '', onClick: tryRoute }, T.agentsTry),
+        ),
+        tryNote ? h('div', { className: 'dmb-muted', role: 'status' }, tryNote) : null,
+        note ? h('div', { className: 'dmb-muted', role: 'status' }, note) : null,
+      )
+    }
+
+    /**
      * 配置页顶部的常驻条：要 Star + 提 issue。
      *
      * 为什么不是弹窗：用户已经关了欢迎卡之后，这里是他「想起来了想支持一下」的唯一入口；
@@ -3410,6 +3677,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
               group(T.groupConnect, true, h(BindingCard, null)),
               group(T.groupAccess, false, h(DeviceManager, null), h(RulesCard, null)),
               group(T.groupNetwork, false, h(TailscaleCard, null), h(CloudflareCard, null), h(SakuraCard, null), h(ChannelSwitchCard, null)),
+              group(T.groupAgents, false, h(AgentRouteCard, null)),
               group(T.groupLearn, false, h(AppLearningCard, null)),
               group(T.paRulesTitle, false, h(PaBoundary, null, h(PersonalRulesCard, { state: agentState, reload: reloadAgent }))),
               group(T.paSkillsTitle, false, h(PaBoundary, null, h(PersonalSkillsCard, null))),

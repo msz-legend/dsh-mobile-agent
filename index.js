@@ -18,6 +18,8 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { createStore } from './lib/store.js'
+import { createAgentRouter } from './lib/agent-router.js'
+import { registerAgentRouteTool } from './lib/register-agent-route-tool.js'
 import { createPhoneModeStore } from './lib/phone-mode-store.js'
 import { createStarCadence } from './lib/star-cadence.js'
 import { createEventHub } from './lib/events.js'
@@ -1525,6 +1527,10 @@ export function apply(ctx, raw) {
   const somService = createSomService({ storeDir, log })
 
   const store = createStore(storeDir)
+  // Agent 路由表（六协作者分工 + 可扩展接入）：落盘 <storeDir>/agent-router.json，
+  // agent 经 agent_route 工具查询，PC 设置页可视化编辑。
+  const agentRouter = createAgentRouter({ dir: storeDir, log })
+  if (typeof ctx.provide === 'function') ctx.provide('dshMobileBridgeAgentRouter', agentRouter)
   // 会话级手机模式状态源：必须在 registerPhoneModePrompt / registerPhoneToolGate /
   // createApprovalBridge 之前就位，否则它们拿到的判定全是「关闭」。
   attachPhoneModeStore(createPhoneModeStore({ store, log }))
@@ -1688,6 +1694,10 @@ export function apply(ctx, raw) {
   // AppMemory 配方沉淀注册为 agent 只读/管理工具（本机 PC，不含凭证，不绕过审批）。
   const disposeAppMemoryTool = registerAppMemoryTool(ctx, appMemory, log)
   if (disposeAppMemoryTool) ctx.effect(() => () => disposeAppMemoryTool())
+
+  // Agent 路由查询工具：委派前按任务文本选人（只读决策，不代执行）。
+  const disposeAgentRouteTool = registerAgentRouteTool(ctx, agentRouter, log)
+  if (disposeAgentRouteTool) ctx.effect(() => () => disposeAgentRouteTool())
 
   // Skill 确定性重放入口：list 供模型按 Description 判断，run 不经模型直接下发 plan。
   const disposeSkillTool = registerSkillTool(ctx, { skillStore, skillRunner, appMemory, log })
@@ -1855,6 +1865,7 @@ export function apply(ctx, raw) {
         phoneMode,
         setPhoneMode,
         isPhoneModeOn,
+        agentRouter,
         starCadence,
         phoneProfile,
         phoneControlTool,
