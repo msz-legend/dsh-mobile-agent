@@ -14,7 +14,7 @@
   <a href="https://github.com/msz-legend/dsh-mobile-agent/releases/latest"><img alt="Android 10+" src="https://img.shields.io/badge/Android-10%2B-4B67B4?style=flat-square&logo=android&logoColor=white&labelColor=2B3245"></a>
   <a href="https://nodejs.org"><img alt="Node v22+" src="https://img.shields.io/badge/Node-v22%2B-4B67B4?style=flat-square&logo=node.js&logoColor=white&labelColor=2B3245"></a>
   <a href="./LICENSE"><img alt="License Apache-2.0" src="https://img.shields.io/badge/License-Apache--2.0-4B67B4?style=flat-square&labelColor=2B3245"></a>
-  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases"><img alt="Version v0.8.4" src="https://img.shields.io/badge/Version-v0.8.4-4B67B4?style=flat-square&labelColor=2B3245"></a>
+  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases"><img alt="Version v0.8.5" src="https://img.shields.io/badge/Version-v0.8.5-4B67B4?style=flat-square&labelColor=2B3245"></a>
 </p>
 
 <p align="center">
@@ -26,10 +26,10 @@
 <a id="download"></a>
 <h3 align="center">Download the Android APP</h3>
 
-<p align="center">Get the latest APK from GitHub Releases (v0.8.4, about 14 MB, Android 10+).</p>
+<p align="center">Get the latest APK from GitHub Releases (v0.8.5, about 14 MB, Android 10+).</p>
 
 <p align="center">
-  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.8.4/dsh-mobile-agent-v0.8.4.apk"><img alt="Download from GitHub Releases" src="https://img.shields.io/badge/GitHub%20Releases-Download%20APK-4B67B4?style=for-the-badge&logo=github&logoColor=white&labelColor=2B3245"></a>
+  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.8.5/dsh-mobile-agent-v0.8.5.apk"><img alt="Download from GitHub Releases" src="https://img.shields.io/badge/GitHub%20Releases-Download%20APK-4B67B4?style=for-the-badge&logo=github&logoColor=white&labelColor=2B3245"></a>
 </p>
 
 <p align="center">
