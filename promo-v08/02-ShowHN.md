@@ -1,6 +1,6 @@
 # Hacker News · Show HN
 
-Title：Show HN: DSH Mobile Agent – teach an AI agent a phone workflow once, then it replays it
+Title：Show HN: DSH Mobile Agent - teach an AI agent a phone workflow once, replay it
 
 Body：
 

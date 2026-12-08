@@ -5,7 +5,7 @@ Frontmatter：
     ---
     title: "Teaching an AI Agent to Operate an Android Phone, Safely"
     description: "How DSH Mobile Agent combines a PC edge gateway, Android accessibility, one-approval multi-step flows and verified deterministic replay."
-    tags: ai, android, agents, opensource, selfhosted
+    tags: ai, android, agents, opensource
     ---
 
 正文：
