@@ -726,6 +726,7 @@ html[data-dmb-narrow="1"][data-dmb-sidebar-open="1"] [class*="_sidebarCol"]{
    [data-question-scroll] 单独上下滚动；标题和选项描述取消裁剪动画、完整换行。
    结构钩子用 frame 上的 data-question-key 及其直接子元素，不依赖 CSS-module
    hash 前缀；PlanReviewPanel 用的是 data-plan-review-key，不会被误伤。 */
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item,
 html[data-dmb-narrow="1"] [data-question-key]{
   position:fixed!important;inset:var(--dmb-q-top,0px) 0 0 0!important;z-index:2147482300!important;
   box-sizing:border-box!important;display:flex!important;align-items:stretch!important;
@@ -734,37 +735,45 @@ html[data-dmb-narrow="1"] [data-question-key]{
   background:var(--dsw-specific-input-major,var(--dsw-alias-bg-module-platform,#fff))!important;
   overflow:hidden!important}
 /* 点宿主自带的收起钮时不能只剩一张空白全屏页：收起态改成底部小条。 */
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item[data-dmb-question-minimized="1"],
 html[data-dmb-narrow="1"] [data-question-key][data-dmb-question-minimized="1"]{
   inset:auto 8px calc(env(safe-area-inset-bottom) + 8px) 8px!important;
   width:auto!important;max-width:none!important;height:auto!important;
   max-height:min(40dvh,320px)!important;border-radius:16px!important;
   background:transparent!important;overflow:visible!important}
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item[data-dmb-question-minimized="1"] > section,
 html[data-dmb-narrow="1"] [data-question-key][data-dmb-question-minimized="1"] > section{
   height:auto!important;max-height:min(40dvh,320px)!important;border-radius:16px!important;
   border:1px solid rgba(127,127,127,.16)!important;
   box-shadow:0 12px 32px rgba(0,0,0,.22)!important;
   background:var(--dsw-specific-input-major,var(--dsw-alias-bg-module-platform,#fff))!important;
   overflow:hidden!important}
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item[data-dmb-question-minimized="1"] > section > header,
 html[data-dmb-narrow="1"] [data-question-key][data-dmb-question-minimized="1"] > section > header{
   min-height:0!important;padding:10px 12px 10px 8px!important;border-bottom:0!important}
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item > section,
 html[data-dmb-narrow="1"] [data-question-key] > section{
   box-sizing:border-box!important;display:flex!important;flex-direction:column!important;
   width:100%!important;max-width:100%!important;height:100%!important;max-height:none!important;
   margin:0!important;padding:0!important;border:0!important;border-radius:0!important;
   box-shadow:none!important;background:transparent!important;overflow:hidden!important}
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item > section > header,
 html[data-dmb-narrow="1"] [data-question-key] > section > header{
   flex:0 0 auto!important;box-sizing:border-box!important;display:flex!important;
   align-items:flex-start!important;justify-content:space-between!important;gap:8px!important;
   min-height:56px!important;padding:calc(env(safe-area-inset-top) + 12px) 12px 10px 8px!important;
   border-bottom:1px solid rgba(127,127,127,.16)!important;
   background:var(--dsw-specific-input-major,var(--dsw-alias-bg-module-platform,#fff))!important}
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item > section > header > div:last-child,
 html[data-dmb-narrow="1"] [data-question-key] > section > header > div:last-child{
   flex:0 1 auto!important;min-width:0!important;display:flex!important;align-items:center!important;
   justify-content:flex-end!important;flex-wrap:wrap!important;gap:4px 2px!important;margin-left:auto!important}
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item > section > [data-question-scroll],
 html[data-dmb-narrow="1"] [data-question-key] > section > [data-question-scroll]{
   flex:1 1 auto!important;min-height:0!important;overflow-y:auto!important;overflow-x:hidden!important;
   -webkit-overflow-scrolling:touch!important;overscroll-behavior:contain!important;
   padding-bottom:12px!important}
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item > section > footer,
 html[data-dmb-narrow="1"] [data-question-key] > section > footer{
   flex:0 0 auto!important;box-sizing:border-box!important;display:flex!important;
   align-items:center!important;justify-content:space-between!important;flex-wrap:wrap!important;
@@ -772,6 +781,7 @@ html[data-dmb-narrow="1"] [data-question-key] > section > footer{
   padding:8px 12px calc(env(safe-area-inset-bottom) + 12px)!important;
   border-top:1px solid rgba(127,127,127,.16)!important;
   background:var(--dsw-specific-input-major,var(--dsw-alias-bg-module-platform,#fff))!important}
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item > section > footer button,
 html[data-dmb-narrow="1"] [data-question-key] > section > footer button{flex:0 0 auto!important}
 /* 全屏后右侧的收起/关闭仍可用；返回按钮复用宿主的关闭动作，放在 header 最左侧。 */
 .dmb-question-back{flex:0 0 auto!important;display:inline-flex!important;align-items:center!important;
@@ -781,56 +791,98 @@ html[data-dmb-narrow="1"] [data-question-key] > section > footer button{flex:0 0
   font:400 30px/1 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif!important;
   cursor:pointer!important;-webkit-tap-highlight-color:transparent!important}
 .dmb-question-back:active{background:rgba(127,127,127,.14)!important}
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item [class*="_eyebrow"],
 html[data-dmb-narrow="1"] [data-question-key] [class*="_eyebrow"]{
   margin:0 0 4px!important;font-size:12px!important;line-height:1.4!important;
   white-space:normal!important;overflow-wrap:anywhere!important}
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item [class*="_headingBlock"],
 html[data-dmb-narrow="1"] [data-question-key] [class*="_headingBlock"]{
   flex:1 1 auto!important;min-width:0!important}
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item [class*="_questionTitle"],
 html[data-dmb-narrow="1"] [data-question-key] [class*="_questionTitle"]{
   margin:8px 16px 0!important;padding:0!important}
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item [class*="_questionTitle"][data-expanded],
 html[data-dmb-narrow="1"] [data-question-key] [class*="_questionTitle"][data-expanded]{
   padding-bottom:0!important}
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item h2,
 html[data-dmb-narrow="1"] [data-question-key] h2{
   margin:0!important;font-size:16px!important;line-height:1.5!important;font-weight:600!important;
   white-space:normal!important;overflow:visible!important;text-overflow:clip!important;
   overflow-wrap:anywhere!important;word-break:break-word!important}
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item [class*="_detail"],
 html[data-dmb-narrow="1"] [data-question-key] [class*="_detail"]{
   margin:0 16px 8px!important;overflow-wrap:anywhere!important}
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item [class*="_options"],
 html[data-dmb-narrow="1"] [data-question-key] [class*="_options"]{
   padding:4px 8px!important}
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item [data-option-row],
 html[data-dmb-narrow="1"] [data-question-key] [data-option-row]{
   min-height:0!important}
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item [data-option-row] > button,
 html[data-dmb-narrow="1"] [data-question-key] [data-option-row] > button{
   box-sizing:border-box!important;width:100%!important;min-height:44px!important;
   align-items:flex-start!important;gap:10px!important;padding:10px 8px!important;text-align:left!important}
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item [data-option-line],
 html[data-dmb-narrow="1"] [data-question-key] [data-option-line]{
   display:flex!important;align-items:baseline!important;flex-wrap:wrap!important;
   gap:2px 6px!important;min-width:0!important;max-width:100%!important}
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item [data-option-line] > span,
 html[data-dmb-narrow="1"] [data-question-key] [data-option-line] > span{
   white-space:normal!important;overflow-wrap:anywhere!important;word-break:break-word!important}
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item [data-option-row] > button > span:nth-child(2),
 html[data-dmb-narrow="1"] [data-question-key] [data-option-row] > button > span:nth-child(2){
   flex:1 1 auto!important;min-width:0!important;display:block!important}
 /* 宿主用负 margin + clip-path/mask 制造“收起一行”的假象；全屏页直接显示全文，
    否则这些动画会在窄屏把标题和选项描述压到下一行上。 */
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item [class*="_titlePreview"],
 html[data-dmb-narrow="1"] [data-question-key] [class*="_titlePreview"],
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item [data-option-description],
 html[data-dmb-narrow="1"] [data-question-key] [data-option-description]{
   max-height:none!important;width:auto!important;max-width:100%!important;
   margin:0!important;padding:0!important;overflow:visible!important;
   animation:none!important;scroll-timeline:none!important;clip-path:none!important;
   -webkit-mask-image:none!important;mask-image:none!important;
   white-space:pre-wrap!important;overflow-wrap:anywhere!important;word-break:break-word!important}
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item [data-option-description],
 html[data-dmb-narrow="1"] [data-question-key] [data-option-description]{
   display:block!important;margin-top:2px!important;line-height:1.45!important}
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item [data-option-row][data-expanded] > button,
 html[data-dmb-narrow="1"] [data-question-key] [data-option-row][data-expanded] > button{
   padding-bottom:10px!important}
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item [class*="_copyToggle"],
 html[data-dmb-narrow="1"] [data-question-key] [class*="_copyToggle"]{
   display:none!important}
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item [class*="_progress"],
 html[data-dmb-narrow="1"] [data-question-key] [class*="_progress"],
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item [class*="_waitStatus"],
 html[data-dmb-narrow="1"] [data-question-key] [class*="_waitStatus"],
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item [class*="_waitButton"],
 html[data-dmb-narrow="1"] [data-question-key] [class*="_waitButton"]{
   white-space:normal!important;max-width:100%!important}
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item [class*="_footerActions"],
 html[data-dmb-narrow="1"] [data-question-key] [class*="_footerActions"]{
   flex-wrap:wrap!important;gap:8px!important}
+/* DMB-025：第三方 dsh-claude-style 的「重绘提问卡片」（pref questionCard）会把
+   section 从 frame 里搬到对话流末尾的 .dsh-claude-question-flow-item，frame 上留
+   data-dsh-claude-question-relocated。插件自己的 [data-dsh-claude-question-relocated]
+   {display:none} 不带 !important，压不过上面全屏规则的 !important → 空 frame 仍被
+   铺成整屏白底，真卡片压在它下面，表现就是「一提问就白屏」。
+   这里按 3 属性特异性（与书写顺序无关地）压过上面 [data-question-key] /
+   [class*="wnLwla_frame"] / .wnLwla_frame 三条同元素规则，把搬空的 frame 彻底藏掉；
+   全屏改由上面每条规则新增的 .dsh-claude-question-flow-item 双胞胎选择器接管。 */
+html[data-dmb-narrow="1"] [data-question-key][data-dsh-claude-question-relocated],
+html[data-dmb-narrow="1"] [class*="wnLwla_frame"][data-dsh-claude-question-relocated],
+html[data-dmb-narrow="1"] .wnLwla_frame[data-dsh-claude-question-relocated]{
+  display:none!important;position:static!important;inset:auto!important;z-index:auto!important;
+  width:0!important;height:0!important;max-width:0!important;max-height:0!important;
+  margin:0!important;padding:0!important;border:0!important;border-radius:0!important;
+  background:transparent!important;box-shadow:none!important;overflow:visible!important}
+/* 插件把宿主 header 整块 display:none，另把 body 首块当自己的小标题（表头底色 +
+   下边框）。全屏页需要 header 里的返回/收起/关闭钮，上面已强制显示，这里抹平那份
+   重复标题条的装饰，避免出现两条标题。 */
+html[data-dmb-narrow="1"] .dsh-claude-question-flow-item [data-question-scroll] > div:first-child{
+  padding:0!important;border-bottom:0!important;background:transparent!important;
+  box-shadow:none!important}
 /* 宿主现网提问卡片改用 CSS-module 类名 wnLwla_*（div 结构：
    [class*="wnLwla_frame"] > [class*="wnLwla_card"] > header/body/footer），
    旧的 [data-question-key] 选择器在新宿主上全部落空：卡片被卡在 60vh 的会话列里、
@@ -3892,15 +3944,25 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       // 现网宿主：[class*="wnLwla_frame"] > [class*="wnLwla_card"] > header/body/footer
       // 同时兼容两套，返回 { root, card, header, scroll }；任何一套缺失即回退另一套。
       const questionDom = () => {
-        const legacyRoot = document.querySelector('[data-question-key]')
-        if (legacyRoot !== null) {
-          const card = childByTag(legacyRoot, 'SECTION')
-          if (card !== undefined) {
-            const header = childByTag(card, 'HEADER')
-            const scroll = byClass(card, '_question-scroll') ??
-              [...card.children].find((child) => child.tagName !== 'HEADER' && child.tagName !== 'FOOTER')
-            return { root: legacyRoot, card, header, scroll }
-          }
+        const wrap = (root, card) => {
+          const header = childByTag(card, 'HEADER')
+          const scroll = byClass(card, '_question-scroll') ??
+            [...card.children].find((child) => child.tagName !== 'HEADER' && child.tagName !== 'FOOTER')
+          return { root, card, header, scroll }
+        }
+        // DMB-025：只有「真的装着 section」的根才算卡片。dsh-claude-style 的
+        // 重绘提问卡片会把 section 搬进 .dsh-claude-question-flow-item，原 frame
+        // 变成空壳但仍带 data-question-key；旧写法拿第一个 [data-question-key]
+        // 当 root，就会对着空壳写状态、CSS 再把它铺成一整屏白底。
+        const frames = document.querySelectorAll('[data-question-key]')
+        for (let n = 0; n < frames.length; n++) {
+          const card = childByTag(frames[n], 'SECTION')
+          if (card !== undefined) return wrap(frames[n], card)
+        }
+        const flowItem = document.querySelector('.dsh-claude-question-flow-item')
+        if (flowItem !== null) {
+          const card = childByTag(flowItem, 'SECTION')
+          if (card !== undefined) return wrap(flowItem, card)
         }
         const modernRoot = document.querySelector('[class*="wnLwla_frame"]')
         if (modernRoot !== null) {
@@ -3939,7 +4001,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       function cleanup() {
         document.documentElement.removeAttribute('data-dmb-question')
         document.documentElement.style.removeProperty('--dmb-q-top')
-        document.querySelectorAll('[data-question-key],[class*="wnLwla_frame"]').forEach((node) => {
+        document.querySelectorAll('[data-question-key],[class*="wnLwla_frame"],.dsh-claude-question-flow-item').forEach((node) => {
           node.removeAttribute('data-dmb-question-minimized')
         })
         document.querySelectorAll('.dmb-question-back').forEach((button) => button.remove())
