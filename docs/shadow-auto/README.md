@@ -34,11 +34,15 @@ cd android && ./gradlew --offline :app:shellDaemonJar
 # 1. 推送 daemon 产物
 adb push app/build/outputs/shell-daemon/dsh-shell-daemon.jar /data/local/tmp/dsh-shell-daemon.jar
 
-# 2. 以 shell 权限拉起守护进程
-adb shell "CLASSPATH=/data/local/tmp/dsh-shell-daemon.jar app_process /system/bin \
-  com.dsh.mobilebridge.shelldaemon.ShellDaemonMain --port 43110 --debug"
+# 2. 生成鉴权 token（32-128 位小写 hex；由 PC 保存，手机侧只经指令 payload 收到）
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 
-# 3. 把设备端口转发到本机
+# 3. 以 shell 权限拉起守护进程（token 必填，否则 main() fail-closed 退出码 2）
+TOKEN=<上一步的 hex>
+adb shell "CLASSPATH=/data/local/tmp/dsh-shell-daemon.jar app_process /system/bin \
+  com.dsh.mobilebridge.shelldaemon.ShellDaemonMain --port 43110 --token $TOKEN --log-requests"
+
+# 4. 把设备端口转发到本机
 adb forward tcp:43110 tcp:43110
 ```
 
@@ -50,6 +54,10 @@ adb forward tcp:43110 tcp:43110
 | `--proto N` | `1` | 支持的协议版本，客户端 `params.proto` 高于此值即拒绝 |
 | `--max-connections N` | `8` | 并发连接上限，超出直接关闭新连接 |
 | `--debug` | 关闭 | 打印 `shell-daemon:` 前缀日志 |
+| `--token <hex>` | — | 鉴权密钥（32-128 位小写 hex）；与 `--allow-anonymous` 都没有时 **拒绝启动**（退出码 2） |
+| `--allow-anonymous` | 关闭 | 显式关闭鉴权（仅调试用，等于本机任意进程可注入/截屏） |
+| `--log-requests` | 关闭 | 每个 RPC 打印一行 `shell-daemon: rpc <method> -> <ok|error>`（不落参数，避免泄漏输入内容） |
+| `--idle-timeout-ms N` | `30000` | 连接空闲超时；`0` 表示不限（默认值防止半开连接长期占位） |
 | `--help` / `-h` | — | 打印用法后退出 |
 
 > `app_process` 启动后进程会阻塞在 accept 循环中；用 `Ctrl+C` 或结束 adb shell 会话即可停止。守护进程不监听局域网地址。
@@ -124,7 +132,21 @@ adb forward tcp:43110 tcp:43110
 printf '{"jsonrpc":"2.0","id":1,"method":"ping"}\n' | nc 127.0.0.1 43110
 ```
 
+## 鉴权（HMAC-SHA256 握手，可选开启）
+
+`--token` 模式下，任何 RPC 之前必须先在同一连接上完成两段握手（帧格式与正常 RPC 相同）：
+
+1. client → `hello` `{nonce: 16-64 位 hex}`；
+2. server → `{scheme:'hmac-sha256', nonce: 32 位 hex(serverNonce), proof: HMAC(key=token, "s|"+serverNonce+"|"+clientNonce)}`；
+3. client 校验 server proof（防本机冒名监听）→ `auth` `{proof: HMAC(key=token, "c|"+clientNonce+"|"+serverNonce)}`；
+4. server → `{ok:true, proto:1}`，此后连接进入 OPEN 态。
+
+约束：握手完成前调用其它方法 → `-32005 auth_required`；proof 不匹配 → `-32006 auth_failed` 且服务端立即关闭连接。两个实现的编码用固定 KAT 钉死（Node `test/shell-daemon.test.mjs` 与 Kotlin `DaemonAuthTest.proofMatchesCrossLanguageKnownAnswerVectors` 断言同一组向量），任一侧改动都会立刻失败。
+
+token 的流转：PC 生成 → `--token` 传给设备守护 → PC 侧 `rpc()` 用 `options.token` 握手；手机 App 侧由指令 payload 的 `authToken` 字段带给 `InstructionExecutor.executeShellRpc`，再透传给 `ShellDaemonBridge.call(method, params, authToken)`。
 ## PC 侧调用（Node）
+
+> 手工跑任何脚本前，先确认 token 一致：守护用 `--token X` 启动，脚本就必须 `--token X`（或 `DSH_DAEMON_TOKEN=X`）；token 不一致会得到 `-32006 auth_failed` 并断连。
 
 手动三步等价于 `lib/shell-daemon.js` 的 `ensureShellDaemon()`：构建（可选）→ push → `app_process` 拉起 → `adb forward` → 轮询 ping。
 
@@ -135,11 +157,12 @@ const daemon = await ensureShellDaemon({
   serial: 'adb-5HCIT48PHU498T55-OKVLFQ._adb-tls-connect._tcp',
   androidDir: 'android',       // 用于定位 jar 产物
   port: 43110,
+  token,                        // 省略则自动生成；handle.token 是最终生效值，必须留存复用
 })
 
 try {
-  console.log(await rpc(daemon.port, 'display_list'))
-  await rpc(daemon.port, 'tap', { x: 360, y: 365 })
+  console.log(await rpc(daemon.port, 'display_list', undefined, { token: daemon.token }))
+  await rpc(daemon.port, 'tap', { x: 360, y: 365 }, { token: daemon.token })
 } finally {
   await daemon.stop()          // 撤 forward + pkill 守护
 }
@@ -173,6 +196,43 @@ swipe:  {"ok":true,"steps":19,"displayId":4}
 ```bash
 node test/manual/daemon-call.mjs 43110 display_list
 node test/manual/daemon-call.mjs 43110 tap '{"x":360,"y":365}'
+
+# 守护带 --token 时：--token 或环境变量 DSH_DAEMON_TOKEN 二选一
+node test/manual/daemon-call.mjs 43110 ping --token <hex>
+DSH_DAEMON_TOKEN=<hex> node test/manual/daemon-smoke.mjs 43111
+```
+
+## PC 侧存活看门狗（掉线自愈）
+
+`app_process` 守护的已知风险是**无声消失**：ColorOS 等 ROM 的后台管控会在设备休眠或长时间运行后杀掉 uid 2000 的子进程，此时 `adb forward` 还在但端口 `ECONNREFUSED`（OPPO / Android 17 上实测过）。`lib/daemon-watchdog.js` 把「探活 → 重启 → 复测」收成一个 supervisor，手工脚本与后续网关共用：
+
+```js
+import { createDaemonSupervisor } from './lib/daemon-watchdog.js'
+
+const supervisor = createDaemonSupervisor({
+  serial: 'adb-5HCIT48PHU498T55-OKVLFQ._adb-tls-connect._tcp',
+  port: 43110,
+  build: false,          // 重启时是否先构建 jar
+  logger: (line) => console.log('[watchdog]', line),
+})
+
+const result = await supervisor.ensureAlive()
+// result: {alive, restarted, proto, error?}；token 跨重启固定复用（supervisor.token）
+supervisor.startPolling(15000)   // 每 15s 探活一次，挂了就自动 ensureShellDaemon 重建
+// ...用 supervisor.token 走 rpc...
+await supervisor.stop()          // 只代管自己拉起的守护；外部已启动的不动
+```
+
+单飞：并发调用 `ensureAlive()` 共享同一次恢复流程，不会出现两个 adb push 互相踩。轮询用 `setTimeout` 链并 `unref`，不会吊住进程退出。
+
+等价 CLI（手工验收推荐先跑它，再跑 `device-verify.mjs`）：
+
+```bash
+node test/manual/daemon-ensure.mjs --serial <serial> --port 43110 --interval 15000
+# 输出：daemon ready port=43110 proto=1 token=<hex> restarted=false
+# Ctrl-C 默认不杀守护（保留 forward 供后续脚本用）；--stop-on-exit 才撤 forward + pkill
+
+node test/manual/device-verify.mjs --serial <serial> --port 43110 --token <上面的 hex> --stay-awake
 ```
 
 真机五件套一键复验（唤醒 → 启动应用 → 迁移到虚拟屏 → tap / type / press_key / swipe / screenshot，截图落 `.tmp-device-verify/`）：

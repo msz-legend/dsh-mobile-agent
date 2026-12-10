@@ -3,7 +3,9 @@
 // 真机五件套验收脚本：唤醒 → 启动目标应用 → 迁移到虚拟屏 → tap / type / press_key / swipe / screenshot。
 // 用法：
 //   node test/manual/device-verify.mjs --serial 192.168.0.111:39169 --port 43111 [--out DIR] [--app activity] [--stay-awake]
-// 前置：daemon 已在设备上运行，且 adb forward tcp:<port> 已建立。
+//        [--token <hex> | 环境变量 DSH_DAEMON_TOKEN]
+// 前置：daemon 已在设备上运行（带 --token 启动的守护必须传同一个 token；用 daemon-ensure.mjs 拉起会自动打印），
+//       且 adb forward tcp:<port> 已建立。
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -37,7 +39,9 @@ const adb = (args, { allowFail = false } = {}) => {
   }
   return (r.stdout || "") + (r.stderr || "");
 };
-const call = (method, params) => rpc(port, method, params);
+// 守护启动时带 --token 就必须握手；token 缺省时 rpc 走匿名通道（守护启动时用了 --allow-anonymous 才通）。
+const token = opt("token", process.env.DSH_DAEMON_TOKEN) || undefined;
+const call = (method, params) => rpc(port, method, params, { token });
 
 // 画面指纹：注入类接口返回 {"ok":true} 只代表 RPC 成功，不代表事件真的落地。
 // 必须用帧哈希做前后对比，否则会出现「全绿但界面没动」的假阳性（OPPO/Android 17 上就踩过）。

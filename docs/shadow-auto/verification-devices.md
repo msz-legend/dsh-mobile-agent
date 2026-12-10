@@ -151,7 +151,7 @@ PASS swipe 上滑  {"ok":true,"steps":19,"displayId":7}  frame 49edeafc3f470e0b 
 
 ### 4.6 遗留风险（不阻塞验收）
 
-- 无线 adb 下 ColorOS 省电策略仍可能杀 daemon / 掉线（见 4.3），USB 下未复现；产品化仍需守护存活策略。
+- 无线 adb 下 ColorOS 省电策略仍可能杀 daemon / 掉线（见 4.3），USB 下未复现；**PC 侧已补自愈策略**：`lib/daemon-watchdog.js`（探活 → 自动 ensureShellDaemon 重启 → 周期轮询，token 跨重启固定）+ CLI `test/manual/daemon-ensure.mjs`，见 README「PC 侧存活看门狗」。设备侧重启策略（前台服务/ROM 白名单）仍未做。
 - `pm disable-user com.oplus.pantanal.ums` 返回 `default` 未生效（需 root），但本轮未观察到该包干扰，暂不处理。
 - `ui_tree` 仍返回空（MVP 无 AccessibilityService，见 5.x）；tap/type/swipe/press_key/screenshot 五件套全部可用。
 
