@@ -20,10 +20,12 @@ import com.dsh.mobilebridge.capabilities.actions.ObserveCapability
 import com.dsh.mobilebridge.control.ActionResult
 import com.dsh.mobilebridge.control.InstructionFrame
 import com.dsh.mobilebridge.control.Selector
+import com.dsh.mobilebridge.shelldaemon.ShellDaemonException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.util.concurrent.atomic.AtomicReference
 
 /** Interface as defined in docs/design/TECH-DESIGN.md §8.3 */
@@ -139,6 +141,8 @@ class AccessibilityInstructionExecutor(
                 "collect_list" -> executeCollectList(svc, frame.payload)
                 "show_notification" -> executeShowNotification(frame.payload, frame.sessionId)
                 "run_plan" -> executePlan(svc, frame.payload)
+                // A3：PC 经 WS 下发的守护调用，App 只做转发（守护由 PC 经 ADB 拉起，见 docs/shadow-auto/）。
+                "shell_rpc" -> executeShellRpc(frame.payload)
                 "record_start" -> {
                     DemonstrationRecorder.start()
                     ActionResult.Ok(mapOf("recording" to true))
@@ -155,6 +159,32 @@ class AccessibilityInstructionExecutor(
         }
     }
 
+    /**
+     * 守护转发（A3）。payload: { method: string, params?: object|array|string }
+     *
+     * 结果放进 data.result，保持守护返回的 JSON 结构（对象/数组/标量都按 JSON 原样透传），
+     * 这样 PC 侧不必为每个守护方法再定义一套 schema。链路失败（daemon_unavailable）与
+     * 守护的结构化错误都转 ActionResult.Fail，交给 PC 现有重试策略处理。
+     */
+    private fun executeShellRpc(payload: JSONObject): ActionResult {
+        val method = payload.optString("method", "").trim()
+        if (method.isEmpty()) return ActionResult.Fail("invalid_params", "shell_rpc 需要 method")
+        val paramsJson = when (val raw = payload.opt("params")) {
+            null, JSONObject.NULL -> null
+            is JSONObject -> raw.toString()
+            is JSONArray -> raw.toString()
+            is String -> raw.ifBlank { null }
+            else -> raw.toString()
+        }
+        return try {
+            val text = ShellDaemonBridge.call(method, paramsJson)
+            val value = runCatching { JSONTokener(text).nextValue() }.getOrNull() ?: text
+            ActionResult.Ok(mapOf("result" to value))
+        } catch (e: ShellDaemonException) {
+            Log.w(TAG, "shell_rpc " + method + " failed: " + e.name, e)
+            ActionResult.Fail(e.name, e.message ?: e.name)
+        }
+    }
     /**
      * 声明式计划执行（spec §5/任务 7）：把 payload.plan 交给本地 PlanRouter，
      * 由它按 CapabilityRegistry 再校验并执行每一步。审批已在 PC 侧按风险分级完成，
