@@ -121,7 +121,9 @@ class ShellDaemonClient(
         val fresh = socketFactory()
         try {
             fresh.tcpNoDelay = true
+            val ct0 = System.currentTimeMillis()
             fresh.connect(InetSocketAddress(host, port), connectTimeoutMs)
+            android.util.Log.i("ShellDaemonClient", "connect " + host + ":" + port + " +" + (System.currentTimeMillis() - ct0) + "ms")
             fresh.soTimeout = readTimeoutMs
         } catch (error: IOException) {
             try {
@@ -141,7 +143,9 @@ class ShellDaemonClient(
         input = freshInput
         output = freshOutput
         if (token != null && !authed) {
+            val at0 = System.currentTimeMillis()
             performAuthHandshake(freshInput, freshOutput)
+            android.util.Log.i("ShellDaemonClient", "authHandshake done +" + (System.currentTimeMillis() - at0) + "ms")
         }
         return freshInput to freshOutput
     }

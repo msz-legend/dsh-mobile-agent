@@ -7,10 +7,6 @@ import android.content.Context
 import android.os.Build
 import android.util.Log
 import com.dsh.mobilebridge.SecurePrefsProvider
-import org.bouncycastle.asn1.x500.X500Name
-import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
-import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
-import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 import java.io.ByteArrayInputStream
 import java.math.BigInteger
 import java.security.KeyFactory
@@ -31,10 +27,12 @@ import java.util.concurrent.TimeUnit
  * - 明文 TCP（legacy 自启）只需要密钥对：adbd 拿公钥验 nonce 签名，不碰证书 DER。
  * - TLS 配对（A11+ 无线调试）才必须要证书，且必须与私钥配对（公钥从证书里取）。
  *
- * 证书用 BouncyCastle 生成，但部分平台（EMUI 10 等）的 boot classpath 内嵌旧版 BC，
- * 会遮蔽 APK 自带的新版并让 JcaContentSignerBuilder 初始化失败（NoClassDefFoundError）。
- * 因此证书生成失败时降级为 certificate=null，由 [LibAdbTransport] 用 [PublicKeyOnlyCertificate]
- * 兜底走明文路径；这类设备本就没有系统级无线调试，TLS 路径不可达是平台限制而非缺陷。
+ * 证书用 [X509SelfSigner]（纯 JDK 手写 DER）生成。不能用 BouncyCastle：Android boot classpath
+ * 自带的精简版 org.bouncycastle 会遮蔽 APK 里的新版，bcpkix 的 JcaContentSignerBuilder 初始化
+ * 要解析 EdECObjectIdentifiers，在 ColorOS/Android 17 上直接 NoClassDefFoundError（实测），
+ * 证书做不出来 → TLS 配对必然失败。
+ * 证书生成若仍失败（极老平台），降级为 certificate=null，由 [LibAdbTransport] 用
+ * [PublicKeyOnlyCertificate] 兜底走明文路径。
  *
  * 密钥一旦换新，已保存的授权（adb_keys 里的公钥）作废，所以必须长期存储在同一
  * EncryptedSharedPreferences 里。
@@ -94,15 +92,8 @@ class AdbIdentityStore(context: Context) {
         return Identity(pair.private, pair.public, certificate, deviceName())
     }
 
-    private fun selfSign(pair: KeyPair): Certificate {
-        val subject = X500Name("CN=dsh-mobile-bridge")
-        val notBefore = Date(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(1))
-        val notAfter = Date(System.currentTimeMillis() + TimeUnit.DAYS.toMillis(3650))
-        val serial = BigInteger(160, java.security.SecureRandom()).abs()
-        val builder = JcaX509v3CertificateBuilder(subject, serial, notBefore, notAfter, subject, pair.public)
-        val signer = JcaContentSignerBuilder("SHA256withRSA").build(pair.private)
-        return JcaX509CertificateConverter().getCertificate(builder.build(signer))
-    }
+    private fun selfSign(pair: KeyPair): Certificate =
+        X509SelfSigner.create(pair.public, pair.private, commonName = "CN=dsh-mobile-bridge".removePrefix("CN="))
 
     /** ADB 里显示的名字；限制长度避免超出 adb 端 64 字节的 label。 */
     private fun deviceName(): String {

@@ -172,6 +172,45 @@ PASS swipe 上滑  {"ok":true,"steps":19,"displayId":7}  frame 49edeafc3f470e0b 
 - `pm disable-user com.oplus.pantanal.ums` 返回 `default` 未生效（需 root），但本轮未观察到该包干扰，暂不处理。
 - `ui_tree` 仍返回空（MVP 无 AccessibilityService，见 5.x）；tap/type/swipe/press_key/screenshot 五件套全部可用。
 
+### 4.7 App 自启 token 持久化 P0：cgroup freezer 根因与修复（2026-12-10）
+
+**症状**：App 自启 daemon 后 token 不落盘——`prefs.xml` mtime 停在 18:02，重启后 `readToken()` 读不到，握手失败。
+
+**根因链（实验证实）**：
+
+1. `DebugSelfStartReceiver` 用 `goAsync()` 跑配对，但广播宽限期仅 **~10s**；超时后 ColorOS 把进程降为 cached（oom adj 706 / procState CEM），并通过 **cgroup v2 freezer 冻结整个进程**（直接证据：`/sys/fs/cgroup/apps/uid_10556/pid_<pid>/cgroup.freeze` = `1`，线程 State=S 挂死）。
+2. 冻结点在 `launchDaemon` 的 `done.await(15_000)`：daemon 用 setsid 成功脱离后 shell 流不 EOF，launch 等满 15s → 在第 ~10s 被冻结，probe 与 save 全部胎死腹中。反证：daemon 启动失败（EADDRINUSE）时崩溃输出立即到达，launch +774ms 就返回——失败反而「更快」。
+3. 排除项：SecurePrefs/Keystore 初始化仅 117-140ms（分段日志 `prefs-warm-done +117ms` / `identity-done +130ms`），非阻塞点；daemon 本身完全健康（PC `adb forward` 握手 hello→auth→ping 全通）。
+
+**已落地修复**（`node --test` 237/237 + Android 单测通过）：
+
+| 文件 | 修复 |
+|---|---|
+| `LibAdbTransport.kt` | `launchTimeoutMs` 15s → **2.5s**（关键：全流程贴进 10s 窗口）；launch 不再把非空输出当失败（EADDRINUSE 乱码消除，存活交给 probe）；`probeDaemon` 用 500ms connect / 1.5s read 快参数 |
+| `DaemonTokenStore.kt` | `save()` 改 `commit()` + `save commit=<bool>` 日志 |
+| `DebugSelfStartReceiver.kt` | 分段计时日志；`probeAttempts=8, probeIntervalMs=300`；`stage=probe` 失败时冻结前 last-chance 探活兜底 save |
+| `ShellDaemonClient.kt` | connect / authHandshake 计时日志 |
+
+**验证（USB serial 5HCIT48PHU498T55，全流程 2958ms）**：
+
+```
+step=before-run +136ms
+LibAdbTransport: launch read still blocked after 2500ms; force-closed stream, probing anyway
+ShellDaemonClient: connect 127.0.0.1:43110 +4ms → authHandshake done +8ms
+LibAdbTransport: probe ok port=43110 +16ms
+step=after-run +2946ms
+DaemonTokenStore: save commit=true
+tokenSaved=6f5cee4626f033b4fdc0fc04cc1933ae6a15a53bccadc136438277980d3c9ed9
+step=token-saved +2958ms → READY port=43110
+```
+
+- `prefs.xml` mtime 18:02 → **22:07**，大小 5664 → 6024B；daemon cmdline token 与落盘 token **完全一致**。
+- 用落盘 token 在 PC 侧握手：serverProof 校验 ok、auth `{ok:true,proto:1}`、ping `{pong:true,proto:1}` —— 证明 token 可复用。
+- 紧接着全链路 `device-verify.mjs` **15/15 PASS**（`--serial 5HCIT48PHU498T55 --port 14310 --token <落盘token>`）：display id=9、screenshot 119159B、tap 帧 `6cbec79a→747513bc`、type 帧 `298bcacf→f1ac3048`、swipe steps 19 帧 `9fa3d33e→06353458`，截图落 `evidence/oppo/`。
+- 目视确认虚拟屏**真实渲染、非黑帧**（彻底排除晨间「帧卡死」环境性问题）。但受 Settings 任务复用坑（见 4.2）影响，虚拟屏显示的是「无线调试/开发者选项」页而非 Settings 首页，tap/type 的帧变化来自开关高亮与页面切换——注入落地确凿，语义层「搜索框输入 wifi」本轮未严格达成（HONOR 上已达成）。`ui_tree` 仍空（预期）。
+
+**兜底方案（若仍冻结）**：改用前台服务（foreground service）跑 `SelfStartFlow`，彻底免疫 cached 冻结。
+
 ## 4bis. PC 侧模块（`lib/shell-daemon.js`）全链路实测（HONOR）
 
 `ensureShellDaemon()` 一行完成 push → `app_process` 拉起 → `adb forward` → 轮询 ping，实测输出：
@@ -208,4 +247,4 @@ node test/manual/daemon-call.mjs 43110 tap '{"x":360,"y":365}'
 ## 6. 回归基线
 
 - Kotlin：`cd android; .\gradlew.bat --offline :app:testDebugUnitTest --tests "com.dsh.mobilebridge.shelldaemon.*" --console=plain` → BUILD SUCCESSFUL，86 tests / 0 fail。
-- Node：`node --test "test/*.test.mjs"` → 212 pass / 0 fail（含 `test/shell-daemon.test.mjs` 17 例、`test/shell-daemon-protocol.test.mjs` 8 例）。
+- Node：`node --test "test/*.test.mjs"` → 237 pass / 0 fail（含 `test/shell-daemon.test.mjs` 17 例、`test/shell-daemon-protocol.test.mjs` 8 例）。

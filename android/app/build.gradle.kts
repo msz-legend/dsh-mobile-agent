@@ -159,11 +159,14 @@ dependencies {
     implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
     // libadb 在 Android 9+ 上要求 Conscrypt（TLS 1.3 / X25519）
     implementation("org.conscrypt:conscrypt-android:2.5.3")
-    // 自签名客户端证书（ADB TLS 认证需要 X509 证书）
+    // bcprov 是 libadb 的硬依赖（PairingAuthCtx 用它做 SHA256/AES-GCM/HKDF 原语），不能去掉。
     // 用 jdk15to18 变体：jdk18on 是多版本 jar（module-info 为 Java 21 字节码），
     // 会被 AGP 的 Jetifier 拒绝（Unsupported class file major version 65）。
     implementation("org.bouncycastle:bcprov-jdk15to18:1.78.1")
-    implementation("org.bouncycastle:bcpkix-jdk15to18:1.78.1")
+    // 注意：不要加 bcpkix。自签名证书改用 X509SelfSigner（纯 JDK 手写 DER）：
+    // bcpkix 的 JcaContentSignerBuilder 静态初始化引用 org.bouncycastle.asn1.edec.EdECObjectIdentifiers，
+    // 而 Android boot classpath 自带的精简版 BC 会遮蔽 APK 版本，该类在 ColorOS/Android 17 上
+    // 直接 NoClassDefFoundError（实测），导致证书生成失败、TLS 配对必然失败。
 
     // WebView 预热 / Profile 预取（冷启动优化）
     implementation("androidx.webkit:webkit:1.13.0")

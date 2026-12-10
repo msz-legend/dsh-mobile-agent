@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   仅 debug 构建参与的 manifest（debug source set 不会进 release 包）。
-  目的：EMUI/Huawei 的 ActivityStarter 剥夺了 shell 的 START_ANY_ACTIVITY 豁免，
-  adb 无法直接启动非导出页；这里用 exported 的 activity-alias 做测试入口，
-  真机 e2e 用 `am start -n com.dsh.mobilebridge/.debug.DebugWirelessSelfStart` 进入自启页。
-  release 攻击面不受影响（alias 不存在）。
+  目的：
+  1) EMUI/Huawei 的 ActivityStarter 剥夺了 shell 的 START_ANY_ACTIVITY 豁免，
+     adb 无法直接启动非导出页；这里用 exported 的 activity-alias 做测试入口，
+     真机 e2e 用 `am start -n com.dsh.mobilebridge/.debug.DebugWirelessSelfStart` 进入自启页。
+  2) ColorOS 上系统配对对话框失焦即关闭配对端口，App 自启页必须先到前台才能点按钮，
+     两者互斥；DebugSelfStartReceiver 让配对在后台跑、对话框保持前台，用于单独验证 TLS 链路。
+  release 攻击面不受影响（alias 与 receiver 均不存在）。
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
@@ -13,5 +16,13 @@
             android:exported="true"
             android:label="@string/wireless_title"
             android:targetActivity="com.dsh.mobilebridge.WirelessSelfStartActivity" />
+
+        <receiver
+            android:name=".debug.DebugSelfStartReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.dsh.mobilebridge.DEBUG_SELF_START" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

@@ -32,7 +32,11 @@ class LibAdbTransport(
     private val identity: AdbIdentityStore.Identity,
     private val connectTimeoutMs: Long = 8_000,
     private val legacyTimeoutMs: Long = 60_000,
-    private val launchTimeoutMs: Long = 15_000,
+    // 15s 等全量排空在「App 自启」场景致命：BroadcastReceiver.goAsync 宽限期 ~10s，
+    // 超时后进程被 cached + cgroup freezer 冻结（ColorOS 实测 oom adj 706 / procState CEM），
+    // probe 与 token 落盘全部胎死腹中。daemon 用 setsid 脱离，流是否 EOF 不影响其存活，
+    // 这里只等 2.5s 就强制关流进入探活（与 HONOR 实测排空路径一致）。
+    private val launchTimeoutMs: Long = 2_500,
 ) : WirelessAdbTransport {
     private val appContext = context.applicationContext
     private var manager: AdbManager? = null
@@ -143,16 +147,28 @@ class LibAdbTransport(
         val preview = output.toString().trim()
         if (preview.isNotEmpty()) Log.i(TAG, "launch output: " + preview.take(600))
         failure?.let { Log.d(TAG, "launch stream ended: " + it.message) }
-        return if (preview.isEmpty()) null else preview
+        // 不再把任何非空输出当失败：daemon 用 setsid 脱离后 shell 流可能残留零碎输出，
+        // 真正的存活判定交给 probeDaemon；这里只透出日志。
+        return null
     }
 
-    override fun probeDaemon(port: Int, token: String?): Boolean = try {
-        ShellDaemonClient(port = port, token = token).use { it.handshake() }
-        true
-    } catch (e: ShellDaemonException) {
-        false
-    } catch (e: Exception) {
-        false
+    override fun probeDaemon(port: Int, token: String?): Boolean {
+        val t0 = System.currentTimeMillis()
+        return try {
+            // 探活窗口必须短：BroadcastReceiver.goAsync 的宽限期只有 ~10s，超时后进程进 cached/freezer，
+            // probe 线程被内核冻结、token 永远落不了盘（实测 ColorOS 冻结后线程 S 态挂死）。
+            // 500ms connect + 1500ms read 足以确认本地端口存活；真正的业务调用走全局默认超时。
+            ShellDaemonClient(port = port, token = token, connectTimeoutMs = 500, readTimeoutMs = 1_500)
+                .use { it.handshake() }
+            Log.i(TAG, "probe ok port=" + port + " +" + (System.currentTimeMillis() - t0) + "ms")
+            true
+        } catch (e: ShellDaemonException) {
+            Log.i(TAG, "probe fail(SDE) port=" + port + " +" + (System.currentTimeMillis() - t0) + "ms: " + e.message)
+            false
+        } catch (e: Exception) {
+            Log.i(TAG, "probe fail(EX) port=" + port + " +" + (System.currentTimeMillis() - t0) + "ms: " + e.javaClass.simpleName + ": " + e.message)
+            false
+        }
     }
 
     override fun close() {

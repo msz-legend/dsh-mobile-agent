@@ -23,7 +23,10 @@ class DaemonTokenStore(context: Context) {
     fun save(token: String, port: Int) {
         require(DaemonLaunchSpec.isValidToken(token)) { "invalid daemon token" }
         require(port in PairingInput.MIN_PORT..PairingInput.MAX_PORT) { "invalid daemon port" }
-        prefs.edit().putString(KEY_TOKEN, token).putInt(KEY_PORT, port).apply()
+        // 用 commit() 同步落盘：save() 常在后台线程/短生命周期组件里调用，
+        // apply() 的异步写可能在进程被回收前丢失（实测 prefs mtime 不更新、重启后 token 变）。
+        val ok = prefs.edit().putString(KEY_TOKEN, token).putInt(KEY_PORT, port).commit()
+        android.util.Log.i("DaemonTokenStore", "save commit=" + ok)
     }
 
     fun clear() {
