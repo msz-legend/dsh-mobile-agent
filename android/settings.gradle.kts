@@ -14,6 +14,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // libadb-android（无线调试自配对）只在 JitPack 发布
+        maven("https://jitpack.io")
     }
 }
 

@@ -44,6 +44,14 @@
             style="@style/SecondaryButton"
             android:text="@string/profile_capture_auth" />
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/profileWirelessButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            style="@style/SecondaryButton"
+            android:text="@string/profile_wireless_self_start" />
+
         <TextView
             android:id="@+id/profileFields"
             android:layout_width="match_parent"

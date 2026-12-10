@@ -155,6 +155,16 @@ dependencies {
     // OkHttp WebSocket client
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
+    // 无线调试自配对（App 自启 shell daemon）：libadb-android 走 ADB 的 SPAKE2 + TLS 协商
+    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
+    // libadb 在 Android 9+ 上要求 Conscrypt（TLS 1.3 / X25519）
+    implementation("org.conscrypt:conscrypt-android:2.5.3")
+    // 自签名客户端证书（ADB TLS 认证需要 X509 证书）
+    // 用 jdk15to18 变体：jdk18on 是多版本 jar（module-info 为 Java 21 字节码），
+    // 会被 AGP 的 Jetifier 拒绝（Unsupported class file major version 65）。
+    implementation("org.bouncycastle:bcprov-jdk15to18:1.78.1")
+    implementation("org.bouncycastle:bcpkix-jdk15to18:1.78.1")
+
     // WebView 预热 / Profile 预取（冷启动优化）
     implementation("androidx.webkit:webkit:1.13.0")
 

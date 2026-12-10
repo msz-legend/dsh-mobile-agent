@@ -43,6 +43,9 @@ class ProfileActivity : AppCompatActivity() {
         findViewById<MaterialButton>(R.id.profileCloseButton).setOnClickListener { finish() }
         findViewById<MaterialButton>(R.id.profileReprobeButton).setOnClickListener { reprobe() }
         findViewById<MaterialButton>(R.id.profileCaptureAuthButton).setOnClickListener { requestCaptureAuthorization() }
+        findViewById<MaterialButton>(R.id.profileWirelessButton).setOnClickListener {
+            startActivity(Intent(this, WirelessSelfStartActivity::class.java))
+        }
         load()
     }
 

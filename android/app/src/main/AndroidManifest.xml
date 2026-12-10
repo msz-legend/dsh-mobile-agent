@@ -95,6 +95,13 @@
             android:exported="false"
             android:label="@string/profile_title" />
 
+        <!-- Wireless-debug self-start: pair via libadb and launch the shell daemon without a PC -->
+        <activity
+            android:name=".WirelessSelfStartActivity"
+            android:exported="false"
+            android:label="@string/wireless_title"
+            android:screenOrientation="portrait" />
+
         <!-- Foreground service for connection maintenance + MediaProjection screenshot (Path D) -->
         <service
             android:name=".ConnectionService"

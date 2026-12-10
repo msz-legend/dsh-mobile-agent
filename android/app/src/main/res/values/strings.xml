@@ -211,6 +211,22 @@
     <string name="profile_close">返回</string>
     <string name="profile_entry">设备画像</string>
 
+    <!-- Wireless-debug self-start (libadb pairing) -->
+    <string name="profile_wireless_self_start">无线调试自启守护</string>
+    <string name="wireless_title">无线调试自启守护</string>
+    <string name="wireless_hint">先在开发者选项里打开「无线调试 → 使用配对码配对设备」，再把对话框显示的地址端口和 6 位配对码填到下面。App 会完成 SPAKE2 配对、连上本机 adbd，并在 /data/local/tmp 拉起 shell daemon —— 之后 PC 端不再需要 adb。注意：/data/local/tmp 下必须已经存在 dsh-shell-daemon.jar（首次仍要 PC 推一次）。</string>
+    <string name="wireless_endpoint_hint">配对地址（例如 192.168.0.111:37123）</string>
+    <string name="wireless_code_hint">6 位配对码</string>
+    <string name="wireless_port_hint">daemon 端口（默认 43110）</string>
+    <string name="wireless_start">开始自启</string>
+    <string name="wireless_idle">尚未自启。</string>
+    <string name="wireless_running">正在配对并拉起守护…（请保持无线调试对话框不要关闭）</string>
+    <string name="wireless_bad_endpoint">配对地址格式不正确，应为 IP:端口</string>
+    <string name="wireless_bad_code">配对码必须是 6 位数字</string>
+    <string name="wireless_bad_port">daemon 端口必须是 1-65535</string>
+    <string name="wireless_ready">守护已就绪（127.0.0.1:%1$d），token 已加密保存。PC 侧 shell_rpc 用 authToken=\"@local\" 即可。</string>
+    <string name="wireless_failed">自启失败（%1$s）：%2$s</string>
+
     <!-- Path-D MediaProjection screenshot authorization (API 29) -->
     <string name="profile_capture_auth">授权屏幕截图（本机系统较旧，需授权一次）</string>
     <string name="profile_capture_native">本机系统支持原生截图，无需授权</string>

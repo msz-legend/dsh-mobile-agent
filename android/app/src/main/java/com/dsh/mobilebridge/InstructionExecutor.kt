@@ -177,6 +177,7 @@ class AccessibilityInstructionExecutor(
             else -> raw.toString()
         }
         // S1：PC 侧下发的守护握手 token；为空表示匿名守护，透传给桥接层。
+        // "@local" 表示「用 App 自启守护时保存的 token」——那种模式下 PC 并不持有 token。
         val authToken = payload.optString("authToken", "").trim().ifEmpty { null }
         return try {
             val text = ShellDaemonBridge.call(method, paramsJson, authToken)

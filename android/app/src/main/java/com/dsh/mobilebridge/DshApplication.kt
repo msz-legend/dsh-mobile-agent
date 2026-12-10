@@ -29,6 +29,9 @@ class DshApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         StartupInstrument.mark("app.onCreate.start")
+        // 自启守护模式：PC 侧用 authToken="@local" 时由桥接层换成 App 自己保存的 token。
+        // 这里只注入读取器，真正的 EncryptedSharedPreferences 初始化推迟到第一次用到。
+        ShellDaemonBridge.localTokenProvider = { com.dsh.mobilebridge.wireless.DaemonTokenStore(this).readToken() }
         warmUpWebView()
         StartupInstrument.mark("app.onCreate.end")
     }

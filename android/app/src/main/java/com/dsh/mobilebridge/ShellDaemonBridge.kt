@@ -23,6 +23,23 @@ object ShellDaemonBridge {
   /** S1：当前客户端装配时使用的 token；call() 带 token 变化时重建客户端。 */
   private var currentToken: String? = null
 
+  /**
+   * 自启守护模式下 PC 不持有 token：指令里写 [AUTH_TOKEN_LOCAL] 表示「用 App 自己保存的 token」。
+   * 由 DshApplication 注入读取器（懒加载 EncryptedSharedPreferences，避免拖慢冷启动）。
+   */
+  const val AUTH_TOKEN_LOCAL = "@local"
+
+  @Volatile
+  var localTokenProvider: (() -> String?)? = null
+
+  private fun requireLocalToken(): String =
+    localTokenProvider?.invoke()
+      ?: throw ShellDaemonException(
+        ShellDaemonException.CODE_UNREACHABLE,
+        "daemon_unavailable",
+        "本机还没有自启过 shell daemon（没有本地 token），请先在「设备画像 → 无线调试自启守护」中完成一次自启",
+      )
+
   /** 守护协议版本；未握手返回 null（用于状态展示）。 */
   val proto: Int?
     get() = synchronized(lock) { handshakeProto }
@@ -37,8 +54,9 @@ object ShellDaemonBridge {
    * @throws ShellDaemonException 链路失败（code=-1）或守护返回的 JSON-RPC 错误。
    */
   fun call(method: String, paramsJson: String? = null, authToken: String? = null): String = synchronized(lock) {
-    if (authToken != currentToken) {
-      currentToken = authToken
+    val resolvedToken = if (authToken == AUTH_TOKEN_LOCAL) requireLocalToken() else authToken
+    if (resolvedToken != currentToken) {
+      currentToken = resolvedToken
       resetLocked()
     }
     ensureHandshakeLocked()
