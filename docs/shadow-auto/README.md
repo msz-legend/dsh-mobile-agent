@@ -277,6 +277,68 @@ node --test test/shell-daemon-protocol.test.mjs test/shell-daemon.test.mjs
 
 Kotlin 测试均位于 `android/app/src/test/java/com/dsh/mobilebridge/shelldaemon/`。
 
+## App 自启守护（无线调试自配对，不依赖 PC adb）
+
+守护进程通常由 PC 侧 `adb shell` 拉起；本机 App 也可以自己完成「配对 → 连接 → 拉起」，适合「手机单独跑 Agent、PC 只做展示」的场景。
+
+**前置**：`/data/local/tmp/dsh-shell-daemon.jar` 已存在（首次仍要 PC 推一次：`make daemon-jar` + `adb push`）。
+
+**操作**：
+
+1. 开发者选项 → 无线调试 → **使用配对码配对设备**，对话框会给出 `IP:端口` 和 6 位配对码（该对话框关闭后端口/码即失效）；
+2. App → 设备画像 → **无线调试自启守护**，填入配对地址、配对码、daemon 端口（默认 43110），点「开始自启」；
+3. 成功提示 `守护已就绪（127.0.0.1:43110）`，token 已加密保存（EncryptedSharedPreferences）。
+
+**内部流程**（`android/.../wireless/`，纯逻辑全部有 JVM 单测）：
+
+```
+SelfStartFlow.run()
+  → PairingInput.parseEndpoint / isPairingCode 校验（拒绝 IPv6、空白、shell 元字符）
+  → LibAdbTransport.pair()      SPAKE2 + TLS（libadb-android 3.1.1，证书由 AdbIdentityStore 生成并持久化）
+  → LibAdbTransport.connect()   AdbMdns._adb-tls-connect._tcp + TLS 认证
+  → launchDaemon()              openStream("shell:CLASSPATH=... app_process /system/bin ... --port N --token <hex> &")
+  → probeDaemon()               ShellDaemonClient(port, token).handshake() 轮询 10 次 × 400ms
+```
+
+**PC 侧如何用这个守护**：token 只在手机里，PC 端 `shell_rpc` 的参数写 `authToken: "@local"`，由 App 的 `ShellDaemonBridge.localTokenProvider` 换成自己保存的 token。
+
+```json
+{ "tool": "shell_rpc", "payload": { "method": "tap", "params": { "x": 360, "y": 674 }, "authToken": "@local" } }
+```
+
+**限制**：
+
+- 仍需 PC 把 jar 推到 `/data/local/tmp`（一次性）；
+- 从电脑访问守护仍要 `adb forward tcp:<port> tcp:<port>`（守护只绑 `127.0.0.1`，这是安全边界，不要为了省 forward 改成绑 `0.0.0.0`）；
+- 设备重启后无线调试默认关闭，需要重新开启并再点一次「开始自启」（未做开机自启，因为重启后无线调试不可用）；
+- `AbsAdbConnectionManager.close()` 会 `destroy()` 私钥，所以每次自启都用新载入的 identity 实例，不能复用缓存。
+
+## 视觉闭环演示（看图 → 注入 → 用帧哈希验收）
+
+`test/manual/demo-vision-loop.mjs` 把「模型看图决策」拆成两步，避免在脚本里硬编码坐标：
+
+```bash
+# 1) 起守护 + 唤醒 + 启动设置 + 迁虚拟屏 + 截首帧
+node test/manual/demo-vision-loop.mjs prepare --serial <serial> --port 43162 --start
+# 2) 打开 evidence/vision-loop/vision-01-start.png，读出目标（例如「电池」条目 y≈674）
+node test/manual/demo-vision-loop.mjs apply --port 43162 --token <hex> --tap 360,674
+node test/manual/demo-vision-loop.mjs apply --port 43162 --token <hex> --swipe 360,1300,360,700 --tag vision-03-swiped
+node test/manual/demo-vision-loop.mjs apply --port 43162 --token <hex> --key BACK --tag vision-04-back
+```
+
+每次 `apply` 都返回 `frame <before> -> <after>`；只有哈希真的变了才算注入落地（RPC 返回 `ok` 不代表事件到达窗口）。
+
+**HONOR（Android 10，720x1600）实测**：
+
+| 动作 | 帧哈希 | 画面确认 |
+|---|---|---|
+| prepare（设置首页） | `11c56af4439b4320` | 搜索框 + 应用和服务/电池/存储… |
+| tap(360,674) | `11c56af4…` → `78c7ade4…` | 电池页：100% / 电池已充满 / 性能模式… |
+| swipe(360,1300→700) | `78c7ade4…` → `a6bbfe93…` | 滚出「电量百分比显示方式」「更多电池设置」 |
+| key BACK | `…` → `11c56af4439b4320` | 回到设置首页（与首帧哈希一致，证明是回退而非重绘） |
+
+证据图在 [evidence/vision-loop/](evidence/vision-loop/)，每步一张 PNG。
+
 ## 已知限制
 
 - **FLAG_SECURE 应用黑帧**：`screenshot` 对设置了 `FLAG_SECURE` 的窗口只能拿到黑帧或空帧；这是系统安全策略，无 root / LSPosed 时无法绕过。
