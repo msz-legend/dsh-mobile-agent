@@ -13,6 +13,7 @@ import io.github.muntashirakon.adb.AdbPairingRequiredException
 import java.io.IOException
 import java.security.PrivateKey
 import java.security.cert.Certificate
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
@@ -30,6 +31,8 @@ class LibAdbTransport(
     context: Context,
     private val identity: AdbIdentityStore.Identity,
     private val connectTimeoutMs: Long = 8_000,
+    private val legacyTimeoutMs: Long = 60_000,
+    private val launchTimeoutMs: Long = 15_000,
 ) : WirelessAdbTransport {
     private val appContext = context.applicationContext
     private var manager: AdbManager? = null
@@ -37,7 +40,10 @@ class LibAdbTransport(
     private inner class AdbManager : AbsAdbConnectionManager() {
         override fun getPrivateKey(): PrivateKey = identity.privateKey
 
-        override fun getCertificate(): Certificate = identity.certificate
+        // 明文 TCP 只消费 certificate.getPublicKey()；BC 不可用的平台（EMUI 10）降级为公钥占位，
+        // 强走 TLS 会在 getEncoded()/X509 强转处得到明确异常。
+        override fun getCertificate(): Certificate =
+            identity.certificate ?: PublicKeyOnlyCertificate(identity.publicKey)
 
         override fun getDeviceName(): String = identity.deviceName
     }
@@ -75,20 +81,69 @@ class LibAdbTransport(
         "连接无线调试失败：" + (e.message ?: e.javaClass.simpleName)
     }
 
-    override fun launchDaemon(command: String): String? = try {
-        val stream = manager().openStream("shell:" + command)
-        // 命令以 & 结尾，shell 会立即返回；读一小段把可能残留的输出排空，再关流。
-        try {
-            val buffer = ByteArray(4096)
-            runCatching { stream.read(buffer, 0, buffer.size) }
-            runCatching { stream.close() }
-        } catch (e: IOException) {
-            Log.w(TAG, "launch read failed", e)
+    /**
+     * 明文 TCP 连接。未知密钥时 adbd 会让系统弹「允许 USB 调试吗？」授权框，
+     * 这里把超时放宽到 [legacyTimeoutMs] 等用户点允许；勾选"始终允许"后 key 落进 adb_keys，之后连接是静默的。
+     */
+    override fun connectLegacy(host: String, port: Int): String? = try {
+        val m = manager()
+        m.setTimeout(legacyTimeoutMs, TimeUnit.MILLISECONDS)
+        m.connect(host, port)
+        if (m.isConnected) null else "ADB 连接未建立（授权被拒绝或超时）"
+    } catch (e: InterruptedException) {
+        Thread.currentThread().interrupt()
+        "等待授权超时：请在手机上点「允许 USB 调试」后重试"
+    } catch (e: AdbPairingRequiredException) {
+        "该设备要求 TLS 配对，请改用无线调试模式"
+    } catch (e: AdbAuthenticationFailedException) {
+        "ADB 拒绝了本机密钥：请在授权弹窗勾选\"始终允许\"，或在开发者选项里\"撤销 USB 调试授权\"后重试"
+    } catch (e: IOException) {
+        Log.w(TAG, "connectLegacy failed", e)
+        "连接 adb tcp 失败：" + (e.message ?: e.javaClass.simpleName) + "（PC 先执行 adb tcpip " + port + "）"
+    }
+
+    /**
+     * 执行拉起命令并尽量排空输出。后台进程可能占着流上的 fd 让 read 无限阻塞，
+     * 所以读取放到独立线程，[launchTimeoutMs] 后强制关流（close 发 CLSE）继续走探活；
+     * 必须走 v2 raw 服务：v1 下 EMUI 10 adbd 会在 sh 退出瞬间回收整个进程组（实测 CLSE +16ms 守护即死），
+     * v2 与 PC adb CLI 同路径，配合 setsid 脱离后守护可长期存活（HONOR KKG-AN00 实测）。
+     */
+    override fun launchDaemon(command: String): String? {
+        val output = StringBuilder()
+        var failure: Throwable? = null
+        val done = CountDownLatch(1)
+        val stream = try {
+            manager().openStream(SHELL_SERVICE + command)
+        } catch (e: Exception) {
+            Log.w(TAG, "launch failed", e)
+            return "shell 执行失败：" + (e.message ?: e.javaClass.simpleName)
         }
-        null
-    } catch (e: Exception) {
-        Log.w(TAG, "launch failed", e)
-        "shell 执行失败：" + (e.message ?: e.javaClass.simpleName)
+        val reader = Thread({
+            try {
+                val buffer = ByteArray(4096)
+                while (true) {
+                    val count = stream.read(buffer, 0, buffer.size)
+                    if (count < 0) break
+                    if (count > 0) output.append(String(buffer, 0, count))
+                }
+            } catch (e: Throwable) {
+                // 流被对端关闭（Stream closed.）属正常收尾；其余记日志
+                failure = e
+            } finally {
+                runCatching { stream.close() }
+                done.countDown()
+            }
+        }, "dsh-adb-launch-read")
+        reader.isDaemon = true
+        reader.start()
+        if (!done.await(launchTimeoutMs, TimeUnit.MILLISECONDS)) {
+            runCatching { stream.close() }
+            Log.i(TAG, "launch read still blocked after " + launchTimeoutMs + "ms; force-closed stream, probing anyway")
+        }
+        val preview = output.toString().trim()
+        if (preview.isNotEmpty()) Log.i(TAG, "launch output: " + preview.take(600))
+        failure?.let { Log.d(TAG, "launch stream ended: " + it.message) }
+        return if (preview.isEmpty()) null else preview
     }
 
     override fun probeDaemon(port: Int, token: String?): Boolean = try {
@@ -107,5 +162,8 @@ class LibAdbTransport(
 
     companion object {
         private const val TAG = "LibAdbTransport"
+        // Android 8.1+ adbd 支持 v2；v1 旧服务会在 sh 退出的瞬间回收整个进程组，
+        // 后台守护来不及 setsid 脱离就被杀（实测 CLSE 仅 +16ms）。v2 raw 与 PC adb CLI 同路径。
+        private const val SHELL_SERVICE = "shell,v2,raw:"
     }
 }

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  仅 debug 构建参与的 manifest（debug source set 不会进 release 包）。
+  目的：EMUI/Huawei 的 ActivityStarter 剥夺了 shell 的 START_ANY_ACTIVITY 豁免，
+  adb 无法直接启动非导出页；这里用 exported 的 activity-alias 做测试入口，
+  真机 e2e 用 `am start -n com.dsh.mobilebridge/.debug.DebugWirelessSelfStart` 进入自启页。
+  release 攻击面不受影响（alias 不存在）。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity-alias
+            android:name=".debug.DebugWirelessSelfStart"
+            android:exported="true"
+            android:label="@string/wireless_title"
+            android:targetActivity="com.dsh.mobilebridge.WirelessSelfStartActivity" />
+    </application>
+</manifest>

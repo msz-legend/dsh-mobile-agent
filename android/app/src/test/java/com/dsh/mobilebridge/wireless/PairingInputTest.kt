@@ -10,6 +10,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PairingInputTest {
+
+    @Test
+    fun isHostAcceptsIpv4AndHostnameRejectsPortAndShellChars() {
+        assertTrue(PairingInput.isHost("127.0.0.1"))
+        assertTrue(PairingInput.isHost("phone.local"))
+        assertFalse(PairingInput.isHost("127.0.0.1:5555"))
+        assertFalse(PairingInput.isHost("::1"))
+        assertFalse(PairingInput.isHost("a;rm -rf /"))
+        assertFalse(PairingInput.isHost(null))
+    }
     @Test
     fun parsesIpv4WithPort() {
         val ep = PairingInput.parseEndpoint(" 192.168.0.111:37123 ")

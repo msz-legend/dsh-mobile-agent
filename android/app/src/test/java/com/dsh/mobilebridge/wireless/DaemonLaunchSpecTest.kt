@@ -15,11 +15,13 @@ class DaemonLaunchSpecTest {
     fun buildsHttpsLikeLaunchCommand() {
         val cmd = DaemonLaunchSpec.buildShellCommand("/data/local/tmp/dsh-shell-daemon.jar", 43110, token, logRequests = true)
         assertEquals(
-            "CLASSPATH=/data/local/tmp/dsh-shell-daemon.jar app_process /system/bin " +
-                "com.dsh.mobilebridge.shelldaemon.ShellDaemonMain --port 43110 --token $token --log-requests " +
-                ">/dev/null 2>&1 &",
+            "setsid sh -c '" +
+                "CLASSPATH=/data/local/tmp/dsh-shell-daemon.jar app_process /system/bin " +
+                "com.dsh.mobilebridge.shelldaemon.ShellDaemonMain --port 43110 --token $token --log-requests </dev/null >/dev/null 2>&1" +
+                "' &",
             cmd,
         )
+        assertEquals(2, cmd.count { it == '\'' }) // 只有一对单引号，无注入面
     }
 
     @Test

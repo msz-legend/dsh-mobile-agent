@@ -33,6 +33,13 @@ class SelfStartFlowTest {
             return connectError
         }
 
+        var connectLegacyError: String? = null
+
+        override fun connectLegacy(host: String, port: Int): String? {
+            calls += "connectLegacy:$host:$port"
+            return connectLegacyError
+        }
+
         override fun launchDaemon(command: String): String? {
             calls += "launch"
             launchCommand = command
@@ -115,6 +122,38 @@ class SelfStartFlowTest {
     }
 
     @Test
+    fun legacyHappyPathSkipsPairing() {
+        val transport = FakeTransport()
+        val flow = SelfStartFlow(transport, sleepMs = {}, probeAttempts = 3, probeIntervalMs = 0)
+        val result = flow.runLegacy("127.0.0.1", 5555, token = token)
+
+        assertEquals(SelfStartResult.Ready(DaemonLaunchSpec.DEFAULT_DAEMON_PORT, token), result)
+        assertEquals(listOf("connectLegacy:127.0.0.1:5555", "launch", "probe", "probe", "probe"), transport.calls)
+        assertTrue(transport.launchCommand!!.contains("--token $token"))
+        assertTrue(transport.closed)
+    }
+
+    @Test
+    fun legacyInvalidHostFailsBeforeAnyTransportCall() {
+        val transport = FakeTransport()
+        val flow = SelfStartFlow(transport, sleepMs = {})
+        val result = flow.runLegacy("127.0.0.1:5555", 5555, token = token)
+
+        assertEquals(SelfStartResult.Failed("validate", "主机名/IP 非法"), result)
+        assertTrue(transport.calls.isEmpty())
+    }
+
+    @Test
+    fun legacyConnectFailureShortCircuits() {
+        val transport = FakeTransport().apply { connectLegacyError = "connection refused" }
+        val flow = SelfStartFlow(transport, sleepMs = {})
+        val result = flow.runLegacy("127.0.0.1", 5555, token = token)
+
+        assertEquals(SelfStartResult.Failed("connect", "connection refused"), result)
+        assertEquals(listOf("connectLegacy:127.0.0.1:5555"), transport.calls)
+    }
+
+    @Test
     fun probeTimeoutReportsStage() {
         val transport = FakeTransport().apply { probeResults = mutableListOf(false, false, false) }
         val flow = SelfStartFlow(transport, sleepMs = {}, probeAttempts = 3)
@@ -130,6 +169,7 @@ class SelfStartFlowTest {
         val transport = object : WirelessAdbTransport {
             override fun pair(endpoint: PairingEndpoint, pairingCode: String): String? = throw IllegalStateException("boom")
             override fun connect(): String? = null
+            override fun connectLegacy(host: String, port: Int): String? = null
             override fun launchDaemon(command: String): String? = null
             override fun probeDaemon(port: Int, token: String?): Boolean = false
             override fun close() {}

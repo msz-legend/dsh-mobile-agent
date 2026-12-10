@@ -25,6 +25,9 @@ import com.dsh.mobilebridge.wireless.SelfStartResult
  * 交互刻意保持三格输入（配对地址 / 配对码 / daemon 端口），因为系统「使用配对码配对设备」
  * 对话框给的正是前三项；派生出的 token 由 App 生成并加密保存，PC 侧用 authToken="@local" 即可。
  *
+ * 配对码留空则走「明文 TCP（legacy）」模式：Android 10 及以下没有无线调试框架的设备的自启通道，
+ * 地址填 adbd 的 tcp 端点（本机自连填 127.0.0.1:5555），首次连接需要在手机上点「允许 USB 调试」。
+
  * 前置条件（UI 上直接告诉用户）：
  * 1. 开发者选项 → 无线调试 已打开，并且停留在「使用配对码配对设备」对话框（否则端口/配对码会变）；
  * 2. /data/local/tmp 已有 dsh-shell-daemon.jar（首次仍需 PC 推送一次，见 docs/shadow-auto/README.md）。
@@ -113,7 +116,8 @@ class WirelessSelfStartActivity : AppCompatActivity() {
             return
         }
         val code = codeInput.text.toString().trim()
-        if (!PairingInput.isPairingCode(code)) {
+        val legacy = code.isEmpty()
+        if (!legacy && !PairingInput.isPairingCode(code)) {
             statusView.text = getString(R.string.wireless_bad_code)
             return
         }
@@ -134,9 +138,15 @@ class WirelessSelfStartActivity : AppCompatActivity() {
             val result = try {
                 val identity = AdbIdentityStore(this).loadOrCreate()
                 val transport = LibAdbTransport(applicationContext, identity)
-                SelfStartFlow(transport).run(endpoint, code, daemonPort, token)
-            } catch (e: Exception) {
-                SelfStartResult.Failed("transport", e.message ?: e.javaClass.simpleName)
+                if (legacy) {
+                    // 配对码留空 = 明文 TCP 模式：endpoint 是 adbd 的 tcp 地址（如 127.0.0.1:5555）
+                    SelfStartFlow(transport).runLegacy(endpoint.host, endpoint.port, daemonPort, token)
+                } else {
+                    SelfStartFlow(transport).run(endpoint, code, daemonPort, token)
+                }
+            } catch (e: Throwable) {
+                // Error 也要接住（NoClassDefFoundError 等）：后台线程未捕获异常会直接杀掉整个 App 进程
+                SelfStartResult.Failed("transport", e.javaClass.simpleName + ": " + (e.message ?: ""))
             }
             runOnUiThread {
                 running = false
@@ -145,7 +155,8 @@ class WirelessSelfStartActivity : AppCompatActivity() {
                 when (result) {
                     is SelfStartResult.Ready -> {
                         store.save(result.token, result.daemonPort)
-                        statusView.text = getString(R.string.wireless_ready, result.daemonPort)
+                        // 把 token 显示出来：PC 侧要拿它连守护（正式链路走 gateway 上报，见 docs 限制一节）
+                        statusView.text = getString(R.string.wireless_ready, result.daemonPort, result.token)
                     }
                     is SelfStartResult.Failed ->
                         statusView.text = getString(R.string.wireless_failed, result.stage, result.message)

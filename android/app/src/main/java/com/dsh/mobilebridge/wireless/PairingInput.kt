@@ -51,4 +51,7 @@ object PairingInput {
     }
 
     fun isPairingCode(raw: String?): Boolean = CODE_PATTERN.matches(raw?.trim().orEmpty())
+
+    /** 明文 TCP 模式只校验主机名/IP（端口另给），规则与 parseEndpoint 的 host 部分一致。 */
+    fun isHost(raw: String?): Boolean = HOST_PATTERN.matches(raw?.trim().orEmpty())
 }

@@ -32,11 +32,13 @@ object DaemonLaunchSpec {
     }
 
     /**
-     * 构造自启命令。
+     * 构造自启命令：`nohup sh -c '… </dev/null' >/dev/null 2>&1 &`。
      *
-     * 末尾的 `& \` 让 app_process 脱离当前 shell 流，`>/dev/null 2>&1` 保证
-     * adb 流关闭时不会有未读输出把守护进程写阻塞。daemon 只监听 127.0.0.1（见 ShellDaemonMain），
-     * 所以这里不需要额外做网络限制。
+     * 外层 nohup + 单引号包裹与 PC 侧 lib/shell-daemon.js 的已验证命令逐字对齐：
+     * `</dev/null` 断开 app_process 继承的 adb 流 stdin，让 shell 流在命令返回后即 EOF，
+     * 读侧不会被后台进程吊死；`>/dev/null 2>&1` 避免未读输出把守护写阻塞。
+     * daemon 只监听 127.0.0.1（见 ShellDaemonMain），无需额外网络限制。
+     * 内层全部来自白名单校验过的片段（jar 路径无引号/空格、token 纯 hex），单引号包裹安全。
      */
     fun buildShellCommand(
         jarPath: String,
@@ -60,8 +62,11 @@ object DaemonLaunchSpec {
             if (allowAnonymous) add("--allow-anonymous")
             if (logRequests) add("--log-requests")
         }
-        return "CLASSPATH=$jarPath app_process /system/bin $MAIN_CLASS " +
-            args.joinToString(" ") + " >/dev/null 2>&1 &"
+        val inner = "CLASSPATH=$jarPath app_process /system/bin $MAIN_CLASS " +
+            args.joinToString(" ") + " </dev/null >/dev/null 2>&1"
+        // setsid：脱离 adbd shell 的会话/进程组。实测 HONOR(EMUI 10) 会在服务流关闭后
+        // 回收残留的子进程，nohup 只挡 SIGHUP 挡不住组杀；setsid 是唯一免死通道（Android 7+ toybox 自带）。
+        return "setsid sh -c '" + inner + "' &"
     }
 
     /** 由 App 拉起时默认写入 /data/local/tmp，与 PC 侧 pushDaemonJar 的落点一致。 */
