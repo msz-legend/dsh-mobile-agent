@@ -120,6 +120,11 @@
     <string name="pairing_code_expired">连接码无效或已过期，请在桌面重新生成</string>
     <string name="pairing_invalid_url">请输入有效的服务器地址</string>
     <string name="pairing_success">配对成功</string>
+    <!-- P0-1：深链配对必须经用户确认，且明确展示目标主机，防恶意深链静默配对 -->
+    <string name="pairing_confirm_title">确认配对此服务器？</string>
+    <string name="pairing_confirm_message">扫码/深链请求配对到：%1$s\n\n仅在你信任这台电脑时才继续。确认后将以「%2$s」连接。</string>
+    <string name="pairing_confirm_ok">确认配对</string>
+    <string name="pairing_confirm_cancel">取消</string>
     <string name="pairing_failed">配对失败</string>
     
     <!-- Foreground Service Notification -->

@@ -77,6 +77,71 @@ android {
     }
 }
 
+
+// ---------------------------------------------------------------------------
+// shell-daemon 部署件（A1/A2）
+//
+// 两个必须做对的事实：
+// 1) app_process 只能从 jar 里加载 **dex**，不能加载 .class（直接 push class jar 会 SIGABRT）；
+// 2) app_process 没有 Kotlin 运行时，所以 kotlin-stdlib 也要一起 dex 进去。
+// 因此链路是：compileDebugKotlin → classes jar → d8（带 android.jar 作 lib，--min-api 29）→ dex jar。
+// 产物：android/app/build/outputs/shell-daemon/dsh-shell-daemon.jar（单文件，网关 push 它就够）
+// ---------------------------------------------------------------------------
+val shellDaemonClassesJar by tasks.registering(Jar::class) {
+    group = "build"
+    description = "Stage the shell-daemon classes (pre-dex)."
+    dependsOn("compileDebugKotlin")
+    archiveFileName.set("shell-daemon-classes.jar")
+    destinationDirectory.set(layout.buildDirectory.dir("intermediates/shell-daemon"))
+    from(layout.buildDirectory.dir("tmp/kotlin-classes/debug")) {
+        include("com/dsh/mobilebridge/shelldaemon/**")
+    }
+}
+
+val shellDaemonDex by tasks.registering(Exec::class) {
+    group = "build"
+    description = "Dex the shell-daemon classes together with kotlin-stdlib for app_process."
+    dependsOn(shellDaemonClassesJar)
+
+    val dexDir = layout.buildDirectory.dir("intermediates/shell-daemon/dex")
+    val buildTools =
+        file(android.sdkDirectory)
+            .resolve("build-tools")
+            .listFiles()
+            ?.filter { it.isDirectory }
+            ?.maxByOrNull { it.name }
+            ?: error("Android build-tools not found under ${android.sdkDirectory}")
+    val d8 = buildTools.resolve(if (System.getProperty("os.name").startsWith("Windows")) "d8.bat" else "d8")
+    val androidJar = file(android.sdkDirectory).resolve("platforms/android-35/android.jar")
+    val stdlib = configurations.getByName("debugRuntimeClasspath")
+        .filter { it.name.startsWith("kotlin-stdlib-") && it.extension == "jar" }
+
+    inputs.file(shellDaemonClassesJar.flatMap { it.archiveFile })
+    outputs.dir(dexDir)
+    doFirst {
+        val dir = dexDir.get().asFile
+        dir.deleteRecursively()
+        dir.mkdirs()
+        commandLine(
+            d8.absolutePath,
+            "--release",
+            "--min-api", "29",
+            "--lib", androidJar.absolutePath,
+            "--output", dir.absolutePath,
+            shellDaemonClassesJar.get().archiveFile.get().asFile.absolutePath,
+            *stdlib.map { it.absolutePath }.toTypedArray(),
+        )
+    }
+}
+
+val shellDaemonJar by tasks.registering(Jar::class) {
+    group = "build"
+    description = "Package the dexed shell daemon as the single file the gateway pushes to the device."
+    dependsOn(shellDaemonDex)
+    archiveFileName.set("dsh-shell-daemon.jar")
+    destinationDirectory.set(layout.buildDirectory.dir("outputs/shell-daemon"))
+    from(layout.buildDirectory.dir("intermediates/shell-daemon/dex"))
+}
 dependencies {
     // AndroidX Core
     implementation("androidx.core:core-ktx:1.12.0")

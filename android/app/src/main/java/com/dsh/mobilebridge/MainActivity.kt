@@ -1723,7 +1723,34 @@ class MainActivity : AppCompatActivity() {
         if (!prefs.getBoolean(KEY_CONSENT_GIVEN, false)) return
         pendingAutoPair = false
         // 配对本身不依赖无障碍；开启与否只影响后续模拟点击，用 Banner 提醒即可
-        performPairing()
+        // P0-1：深链/扫码配对不再静默执行 —— 即便用户此前已同意使用须知，每次配对
+        // 都必须弹确认框并明确展示目标主机，防恶意深链把手机静默配到攻击者服务器。
+        confirmPairingTarget()
+    }
+
+    /** P0-1：配对前确认目标主机。主机名取不到时拒绝自动配对（fail-closed）。 */
+    private fun confirmPairingTarget() {
+        val base = scannedBase?.let { normalizeBase(it) }
+        if (base == null) {
+            Toast.makeText(this, getString(R.string.pairing_invalid_url), Toast.LENGTH_SHORT).show()
+            return
+        }
+        val host = try {
+            Uri.parse(base).host ?: ""
+        } catch (_: Exception) {
+            ""
+        }
+        if (host.isEmpty()) {
+            Toast.makeText(this, getString(R.string.pairing_invalid_url), Toast.LENGTH_SHORT).show()
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.pairing_confirm_title)
+            .setMessage(getString(R.string.pairing_confirm_message, host, "android-phone"))
+            .setPositiveButton(R.string.pairing_confirm_ok) { _, _ -> performPairing() }
+            .setNegativeButton(R.string.pairing_confirm_cancel, null)
+            .setCancelable(true)
+            .show()
     }
 
     /** 扫码配对：POST /pair（一次性 code），从 303 的 Set-Cookie 提取 dmb 令牌。 */

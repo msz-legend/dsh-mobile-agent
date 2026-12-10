@@ -32,8 +32,14 @@ object PairingLinkValidator {
         val q = text.indexOf('?')
         val head = if (q >= 0) text.substring(0, q) else text
         // 必须是我们认识的三种入口之一，避免把任意链接当成配对请求。
+        // P0-1：dshmobile 深链同样必须携带 pair 头（authority 为 pair 或路径以 /pair 结尾），
+        // 否则任何 dshmobile://<任意内容>?base=..&code=.. 都会被当成配对请求处理。
         val scheme = head.substringBefore(':', "").lowercase()
-        val isDeepScheme = scheme == "dshmobile"
+        val rest = head.substringAfter(':', "")
+        val isDeepScheme =
+            scheme == "dshmobile" &&
+            (rest.trimStart('/').substringBefore('/').substringBefore('?').equals("pair", ignoreCase = true) ||
+                looksLikePairPath(head, decode))
         val isWebPair = (scheme == "http" || scheme == "https") && looksLikePairPath(head, decode)
         if (!isDeepScheme && !isWebPair) return null
         if (q < 0) return null

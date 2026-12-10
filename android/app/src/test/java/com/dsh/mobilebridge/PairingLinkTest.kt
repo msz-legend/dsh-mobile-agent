@@ -54,4 +54,18 @@ class PairingLinkTest {
         assertTrue(PairingLinkValidator.isLegacyPairUrl("https://dsh.example/plugins/dsh-mobile-bridge/pair"))
         assertFalse(PairingLinkValidator.isLegacyPairUrl("dshmobile://pair/?base=https%3A%2F%2Fdsh.example&code=1"))
     }
+
+    // P0-1：dshmobile 深链必须携带 pair 头 —— 任意 authority/path 的深链不是配对请求。
+    @Test
+    fun `deep link with non-pair authority is rejected`() {
+        assertEquals(null, link("dshmobile://evil.example?base=https%3A%2F%2Fattacker.example&code=123456"))
+        assertEquals(null, link("dshmobile://random/path?base=https%3A%2F%2Fattacker.example&code=123456"))
+    }
+
+    @Test
+    fun `deep link with pair authority and pair path still parses`() {
+        assertTrue(link("dshmobile://pair?base=https://dsh.example&code=123456") != null)
+        assertTrue(link("dshmobile://pair/?base=https://dsh.example&code=123456") != null)
+        assertTrue(link("dshmobile://host.example/plugins/dsh-mobile-bridge/pair?base=https://dsh.example&code=123456") != null)
+    }
 }
