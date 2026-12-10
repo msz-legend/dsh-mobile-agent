@@ -103,6 +103,23 @@ PASS swipe 上滑  {"ok":true,"steps":19,"displayId":5}  frame a6ef64ad96ebefd1 
 
 即：tap / type 之后画面哈希确实变了，注入是真落地，不是只有 RPC 返回 ok。
 
+### 3.5 App 自启守护（legacy 明文 TCP）实测（2026-12-10）
+
+HONOR KKG-AN00 的 EMUI 10 开发者选项 124 项里没有任何「无线调试/配对」条目（AOSP 11 才有该框架），SPAKE2 配对路线在此机平台级不可行。落地走 legacy 模式：PC 一次性 `adb tcpip 5555`，App 内地址填 `127.0.0.1:5555`、配对码留空。
+
+- 首次连接弹「允许 USB 调试」，USB adb 自动点允许并勾选「始终允许」；此后密钥落 `adb_keys`，重连全程静默（本次复测无弹窗）。
+- **踩坑 1（根因级）**：libadb 默认 v1 shell 服务（`shell:`）下，EMUI 10 adbd 在 sh 退出瞬间回收整个进程组——守护拉起后 16ms 即死（无 crash 记录，PC CLI 同款命令却存活）。修复：服务串改 `shell,v2,raw:`（与 PC adb CLI 同路径）+ `setsid sh -c '…' &` 脱离会话。见 `LibAdbTransport.kt` SHELL_SERVICE 注释。
+- **踩坑 2**：EMUI 10 无 BouncyCastle，libadb 生成 X.509 证书抛 `NoClassDefFoundError`。降级方案 `PublicKeyOnlyCertificate`（明文 TCP 只用公钥），单测 `PublicKeyOnlyCertificateTest`。
+- **踩坑 3**：后台守护占住 shell 流的 fd，`AdbStream.read` 无限阻塞（源码 `mReadQueue.wait()`）。launchDaemon 改独立 reader 线程 + 15s 封顶强制关流，关流后 v2 下守护不受 CLSE 影响（已验证存活）。
+
+结果（生产 APK，无调试代码）：App 自启守护 43114（pid 8575，ppid 已脱离），UI 显示 `守护已就绪（127.0.0.1:43114）` + token（EncryptedSharedPreferences 持久化，两次自启复用同一 token）；PC `adb forward tcp:43163 tcp:43114` 后：
+
+```
+ping       -> {"pong":true,"proto":1}   # handshake ok (hmac-sha256)
+screenshot -> 720x1600 PNG 4588B（熄屏黑帧，链路正常）
+```
+
+证据：`evidence/honor-selfstart.png`（守护截图）、UI 就绪截图见会话记录。wireless 包 JVM 单测 31 例（DaemonLaunchSpecTest 断言 setsid 命令串与 v2 前缀）。
 ## 4. OPPO PKB110（Android 17 / SDK 37 / ColorOS V17.0.0）
 
 ### 4.1 已验证

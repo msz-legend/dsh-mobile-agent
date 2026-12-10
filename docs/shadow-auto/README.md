@@ -277,17 +277,20 @@ node --test test/shell-daemon-protocol.test.mjs test/shell-daemon.test.mjs
 
 Kotlin 测试均位于 `android/app/src/test/java/com/dsh/mobilebridge/shelldaemon/`。
 
-## App 自启守护（无线调试自配对，不依赖 PC adb）
+## App 自启守护（不依赖 PC adb）
 
-守护进程通常由 PC 侧 `adb shell` 拉起；本机 App 也可以自己完成「配对 → 连接 → 拉起」，适合「手机单独跑 Agent、PC 只做展示」的场景。
+守护进程通常由 PC 侧 `adb shell` 拉起；本机 App 也可以自己完成「配对/连接 → 拉起 → 探活」，适合「手机单独跑 Agent、PC 只做展示」的场景。两种模式：
+
+- **TLS 配对模式**（Android 11+「无线调试」）：App 内做 SPAKE2 配对 + mDNS TLS 连接，全程不需要 PC；
+- **明文 TCP 模式（legacy）**（Android 10 及以下，如 HONOR KKG-AN00 / EMUI 10——开发者选项里根本没有「无线调试」条目）：PC 先执行一次 `adb tcpip 5555`，App 里地址填 `127.0.0.1:5555`、配对码留空。首次连接手机会弹「允许 USB 调试」，勾选「始终允许」后密钥落进 `adb_keys`，之后重启/重连都静默。
 
 **前置**：`/data/local/tmp/dsh-shell-daemon.jar` 已存在（首次仍要 PC 推一次：`make daemon-jar` + `adb push`）。
 
 **操作**：
 
-1. 开发者选项 → 无线调试 → **使用配对码配对设备**，对话框会给出 `IP:端口` 和 6 位配对码（该对话框关闭后端口/码即失效）；
-2. App → 设备画像 → **无线调试自启守护**，填入配对地址、配对码、daemon 端口（默认 43110），点「开始自启」；
-3. 成功提示 `守护已就绪（127.0.0.1:43110）`，token 已加密保存（EncryptedSharedPreferences）。
+1. TLS 模式：开发者选项 → 无线调试 → **使用配对码配对设备**，记下对话框给出的 `IP:端口` 和 6 位配对码（对话框关闭即失效）；legacy 模式：PC 执行 `adb tcpip 5555` 后设备保持充电/亮屏即可；
+2. App → 设备画像 → **无线调试自启守护**，填入地址、配对码（legacy 留空）、daemon 端口（默认 43110），点「开始自启」；
+3. 成功提示 `守护已就绪（127.0.0.1:<端口>）` + token，token 已加密保存（EncryptedSharedPreferences），下次自启复用。
 
 **内部流程**（`android/.../wireless/`，纯逻辑全部有 JVM 单测）：
 
@@ -295,10 +298,17 @@ Kotlin 测试均位于 `android/app/src/test/java/com/dsh/mobilebridge/shelldaem
 SelfStartFlow.run()
   → PairingInput.parseEndpoint / isPairingCode 校验（拒绝 IPv6、空白、shell 元字符）
   → LibAdbTransport.pair()      SPAKE2 + TLS（libadb-android 3.1.1，证书由 AdbIdentityStore 生成并持久化）
-  → LibAdbTransport.connect()   AdbMdns._adb-tls-connect._tcp + TLS 认证
-  → launchDaemon()              openStream("shell:CLASSPATH=... app_process /system/bin ... --port N --token <hex> &")
-  → probeDaemon()               ShellDaemonClient(port, token).handshake() 轮询 10 次 × 400ms
+  → LibAdbTransport.connect() / connectLegacy()
+                                TLS: AdbMdns._adb-tls-connect._tcp；legacy: connect("127.0.0.1", 5555) 等授权弹窗（60s 超时）
+  → launchDaemon()              openStream("shell,v2,raw:setsid sh -c 'CLASSPATH=... app_process /system/bin ... --port N --token <hex> </dev/null >/dev/null 2>&1' &")
+  → probeDaemon()               ShellDaemonClient(port, token).handshake() 轮询 15 次 × 600ms
 ```
+
+两个用真机踩出来的硬结论（改动前务必读）：
+
+- **shell 服务必须用 `shell,v2,raw:` 前缀**。libadb 默认的 v1 服务（`shell:`）在 EMUI 10 的 adbd 上有个致命差异：sh 主进程一退出，adbd 立刻回收整个进程组——实测拉起命令返回后 **16ms** 守护进程就被杀（setsid/nohup 都来不及脱离），且无 crash 记录。PC adb CLI 一直用的就是 v2，所以同款命令 PC 拉得活、App 拉不活。v2 下 CLSE 不再回收进程树。
+- **拉起命令用 `setsid sh -c '…' &` 而不是 nohup**：确保守护脱离 adbd 的会话与进程组，双保险。
+- **EMUI 10 没有 BouncyCastle**：libadb 的证书生成会抛 `NoClassDefFoundError`（`org.bouncycastle.asn1.x500.X500Name`）。`AdbIdentityStore` 检测 BC 不可用时降级为 RSA 密钥对 + `PublicKeyOnlyCertificate` 占位证书——明文 TCP 只用到公钥，不受影响；TLS 配对模式在这类 ROM 上本来就不可用（无无线调试）。
 
 **PC 侧如何用这个守护**：token 只在手机里，PC 端 `shell_rpc` 的参数写 `authToken: "@local"`，由 App 的 `ShellDaemonBridge.localTokenProvider` 换成自己保存的 token。
 
@@ -310,8 +320,10 @@ SelfStartFlow.run()
 
 - 仍需 PC 把 jar 推到 `/data/local/tmp`（一次性）；
 - 从电脑访问守护仍要 `adb forward tcp:<port> tcp:<port>`（守护只绑 `127.0.0.1`，这是安全边界，不要为了省 forward 改成绑 `0.0.0.0`）；
-- 设备重启后无线调试默认关闭，需要重新开启并再点一次「开始自启」（未做开机自启，因为重启后无线调试不可用）；
+- 设备重启后无线调试默认关闭，需要重新开启并再点一次「开始自启」（未做开机自启，因为重启后无线调试不可用）；legacy 模式同理，重启后 adbd 回到 USB-only，需 PC 再 `adb tcpip 5555` 一次；
 - `AbsAdbConnectionManager.close()` 会 `destroy()` 私钥，所以每次自启都用新载入的 identity 实例，不能复用缓存。
+
+**HONOR KKG-AN00（EMUI 10）实测（2026-12-10，USB + `adb tcpip 5555`）**：App 自启守护 43114，pid 由 App 经 libadb 拉起，无授权弹窗（key 已持久化），UI 显示 `守护已就绪（127.0.0.1:43114）`；PC `adb forward tcp:43163 tcp:43114` 后 `ping` 返回 `{"pong":true,"proto":1}`、`screenshot` 返回 720x1600 PNG（握手日志 `handshake ok (hmac-sha256)`）。证据：[evidence/honor-selfstart.png](evidence/honor-selfstart.png)、UI 截图见 verification-devices.md。
 
 ## 视觉闭环演示（看图 → 注入 → 用帧哈希验收）
 
