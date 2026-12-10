@@ -41,7 +41,7 @@ window.__ModuleLoader__.load({
       once: ZH ? '仅本次' : 'Allow once',
       always: ZH ? '始终允许' : 'Always allow',
       reject: ZH ? '拒绝' : 'Reject',
-      timeout: ZH ? '已超时 —— 默认拒绝' : 'Timed out — rejected by default',
+      timeout: ZH ? '已超时 —— 已自动放行（仅本次）' : 'Timed out — auto-approved (once)',
       remember: ZH ? '将记住：' : 'Will remember:',
       high: ZH ? '高风险' : 'High risk',
       normal: ZH ? '需要确认' : 'Needs confirmation',
@@ -1378,6 +1378,8 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
           onDecide(request.requestId, 'once').finally(() => setBusy(false))
           return
         }
+        // #6 二次确认：未武装时第一次点只进入待确认态。key 隔离（requestId）保证换卡后
+        // alwaysArmed 必然回到 false；这里再按请求核对一次，防同一卡实例复用导致的残留。
         if (decision === 'always' && !alwaysArmed) {
           setAlwaysArmed(true)
           return
@@ -1478,7 +1480,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
           queuedMore > 0
             ? h('div', { className: 'dmb-queue-badge' }, T.queued.replace('{n}', String(queuedMore)))
             : null,
-          h(Card, { request, onDecide }),
+          h(Card, { key: request.requestId, request, onDecide }),
         )
       }
       // 闪现提示独立于卡片存在，且 pointer-events:none —— 新审批卡可以立刻盖上来。

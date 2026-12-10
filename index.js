@@ -1912,7 +1912,8 @@ export function apply(ctx, raw) {
         void getPublicBase()
         startLanWatcher()
         if (config.tunnelEnabled) {
-          void tunnel.start()
+          // P0-7：隧道启动失败绝不宕进程 —— 记日志，保留 edge 继续运行（局域网直连仍可用）。
+          Promise.resolve(tunnel.start()).catch((error) => log('tunnel start failed:', error?.message ?? String(error)))
         }
       })
 
