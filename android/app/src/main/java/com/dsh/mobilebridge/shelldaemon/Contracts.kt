@@ -100,6 +100,9 @@ object PngSize {
 
 /** JSON-RPC params 校验：失败一律 RpcException(-32602 invalid_params)。 */
 object Params {
+  /** S7：坐标绝对值上限。 */
+  const val MAX_COORDINATE = 100_000f
+
   fun of(params: JsonValue?): JsonValue.Obj? = params as? JsonValue.Obj
 
   fun requireObj(params: JsonValue?): JsonValue.Obj =
@@ -116,6 +119,22 @@ object Params {
   fun requireString(params: JsonValue.Obj?, name: String): String =
     (params?.get(name) as? JsonValue.Str)?.value
       ?: throw RpcException(RpcErrors.INVALID_PARAMS, "invalid_params", "missing or non-string param: " + name)
+
+  /**
+   * S7：坐标必须在有限范围内（NaN/Infinity/超界值会让 InputDispatcher 注入异常坐标）。
+   * 复用 [requireNumber]，非数字同样按 invalid_params 抛出。
+   */
+  fun requireCoordinate(params: JsonValue.Obj?, name: String): Float {
+    val value = requireNumber(params, name)
+    if (!value.isFinite() || kotlin.math.abs(value) > MAX_COORDINATE) {
+      throw RpcException(
+        RpcErrors.INVALID_PARAMS,
+        "invalid_params",
+        "coordinate out of range: " + name,
+      )
+    }
+    return value
+  }
 
   /** displayId 缺省时返回 null，由调用方回落到默认屏。 */
   fun optionalDisplayId(params: JsonValue.Obj?): Int? {

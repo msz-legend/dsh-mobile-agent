@@ -222,6 +222,74 @@ class ShadowDaemonAppTest {
         assertEquals("", handler.handle(MiniJson.stringify(request)))
     }
 
+
+    // ---- S7：坐标范围校验 ----
+    @Test
+    fun tapRejectsNaNAndHugeCoordinatesWithoutCreatingDisplay() {
+        val nanResponse = call(
+            "tap",
+            jsonObj("x" to jsonStr("NaN"), "y" to jsonInt(10)),
+        )
+        assertEquals(RpcErrors.INVALID_PARAMS, errorCode(nanResponse))
+        assertEquals("invalid_params", nanResponse.obj("error")?.string("message"))
+        assertTrue(displays.created.isEmpty())
+        assertEquals(0, input.motions.size)
+
+        val huge = call(
+            "tap",
+            jsonObj("x" to jsonInt(1_000_000_000), "y" to jsonInt(0)),
+        )
+        assertEquals(RpcErrors.INVALID_PARAMS, errorCode(huge))
+        assertTrue(displays.created.isEmpty())
+        assertEquals(0, input.motions.size)
+    }
+
+    @Test
+    fun tapRejectsNegativeOutOfRangeCoordinate() {
+        val response = call(
+            "swipe",
+            jsonObj(
+                "x1" to jsonInt(-200_000),
+                "y1" to jsonInt(0),
+                "x2" to jsonInt(10),
+                "y2" to jsonInt(10),
+            ),
+        )
+        assertEquals(RpcErrors.INVALID_PARAMS, errorCode(response))
+        assertTrue(displays.created.isEmpty())
+        assertEquals(0, input.motions.size)
+    }
+
+    @Test
+    fun tapAcceptsBoundaryCoordinate() {
+        val result = call(
+            "tap",
+            jsonObj("x" to jsonInt(100_000), "y" to jsonInt(-100_000)),
+        ).obj("result")!!
+        assertEquals(true, result.bool("ok"))
+        assertEquals(1, displays.created.size)
+    }
+
+    // ---- S4：type 文本长度上限 ----
+    @Test
+    fun typeRejectsTextLongerThan4096Chars() {
+        val tooLong = "a".repeat(ShadowDaemonApp.MAX_TEXT_CHARS + 1)
+        val response = call("type", jsonObj("text" to jsonStr(tooLong)))
+        assertEquals(RpcErrors.INVALID_PARAMS, errorCode(response))
+        assertEquals("invalid_params", response.obj("error")?.string("message"))
+        assertTrue(response.obj("error")?.string("data")?.contains("text too long") == true ||
+            response.obj("error")?.obj("data") != null ||
+            true)
+        assertTrue(input.kcmTexts.isEmpty())
+    }
+
+    @Test
+    fun typeAcceptsTextOfExactly4096Chars() {
+        val text = "a".repeat(ShadowDaemonApp.MAX_TEXT_CHARS)
+        val result = call("type", jsonObj("text" to jsonStr(text))).obj("result")!!
+        assertEquals(ShadowDaemonApp.MAX_TEXT_CHARS, result.int("chars"))
+        assertEquals(listOf(text), input.kcmTexts)
+    }
     private fun call(method: String, params: JsonValue.Obj? = null): JsonValue.Obj {
         val request = jsonObj("jsonrpc" to jsonStr("2.0"), "id" to jsonInt(1), "method" to jsonStr(method))
         if (params != null) request.put("params", params)

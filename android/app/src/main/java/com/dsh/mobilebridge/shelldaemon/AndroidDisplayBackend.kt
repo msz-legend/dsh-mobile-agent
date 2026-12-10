@@ -83,13 +83,15 @@ class AndroidDisplayBackend(
     override fun release(id: Int): Boolean {
         val virtualDisplay = displays.remove(id) ?: return false
         infos.remove(id)
+        // S8：virtualDisplay.release() 抛异常时也必须摘掉帧源，否则 ImageReader 与取帧线程泄漏。
         return try {
             virtualDisplay.release()
-            surfaces.remove(id)
             true
         } catch (error: Exception) {
             Log.w(TAG, "release display " + id + " failed: " + error.message)
             false
+        } finally {
+            surfaces.remove(id)
         }
     }
 

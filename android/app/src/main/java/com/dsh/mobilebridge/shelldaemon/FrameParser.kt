@@ -7,9 +7,9 @@ package com.dsh.mobilebridge.shelldaemon
  *
  * 设计要点：
  * - feed() 每次最多吐一帧，未成帧的字节留在内部缓冲，调用方按需继续喂；
- * - **不**在读到长度头时立即校验上限：长度头可能是粘包错位（例如调用方把两帧拼错），
- *   立即报错会把"再等更多字节就能自愈"的解析路径直接判死。真正的护栏是累计缓冲上限，
- *   超过 maxFrameBytes 才抛 ProtocolException，从而既防 OOM 又允许错位后继续累积。
+ * - 声明长度头在读到时立即校验上限（S5）：声明长度超限的帧不可能通过继续累积自愈成合法帧
+ *   （超限帧只会越积越多），所以可以立即拒绝；真正的防 OOM 护栏仍是累计缓冲上限——
+ *   长度头合法但实际负载超限（或错位把负载当头）时，靠累计缓冲超过 maxFrameBytes 兜底。
  */
 class ProtocolException(message: String) : Exception(message)
 
@@ -37,6 +37,12 @@ class FrameParser(private val maxFrameBytes: Int = DEFAULT_MAX_FRAME_BYTES) {
     if (length < 0) {
       buffer = ByteArray(0)
       throw ProtocolException("negative frame length " + length)
+    }
+    // S5：HEADER_BYTES + length 在 length 很大时会整型溢出为负，绕过下面的长度检查
+    // 并让 copyOfRange 抛出莫名其妙的异常。声明超限的帧立即拒绝（见类注释）。
+    if (length > maxFrameBytes) {
+      buffer = ByteArray(0)
+      throw ProtocolException("declared frame length " + length + " exceeds max " + maxFrameBytes)
     }
     if (buffer.size < HEADER_BYTES + length) return null
     val frame = buffer.copyOfRange(HEADER_BYTES, HEADER_BYTES + length)

@@ -14,6 +14,12 @@ object RpcErrors {
   const val UNKNOWN_KEY = -32002
   const val DISPLAY_ERROR = -32003
   const val ROM_CHECK_FAILED = -32004
+
+  /** S1：连接未完成握手就调用 RPC（auth_required）。 */
+  const val AUTH_REQUIRED = -32005
+
+  /** S1：握手证明校验失败（auth_failed，连接会被守护关闭）。 */
+  const val AUTH_FAILED = -32006
 }
 
 /** 方法实现抛它来表达结构化错误；RpcHandler 会转成错误信封。 */

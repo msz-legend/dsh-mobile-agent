@@ -20,6 +20,9 @@ object ShellDaemonBridge {
   private var client: ShellDaemonClient = ShellDaemonClient()
   private var handshakeProto: Int? = null
 
+  /** S1：当前客户端装配时使用的 token；call() 带 token 变化时重建客户端。 */
+  private var currentToken: String? = null
+
   /** 守护协议版本；未握手返回 null（用于状态展示）。 */
   val proto: Int?
     get() = synchronized(lock) { handshakeProto }
@@ -30,9 +33,14 @@ object ShellDaemonBridge {
   /**
    * 调一次守护方法，返回 result 的 JSON 文本。
    *
+   * @param authToken S1：守护握手 token（32-128 hex）；非空且与当前 token 不同时重建客户端。
    * @throws ShellDaemonException 链路失败（code=-1）或守护返回的 JSON-RPC 错误。
    */
-  fun call(method: String, paramsJson: String? = null): String = synchronized(lock) {
+  fun call(method: String, paramsJson: String? = null, authToken: String? = null): String = synchronized(lock) {
+    if (authToken != currentToken) {
+      currentToken = authToken
+      resetLocked()
+    }
     ensureHandshakeLocked()
     try {
       client.call(method, paramsJson)
@@ -59,6 +67,6 @@ object ShellDaemonBridge {
   private fun resetLocked() {
     handshakeProto = null
     client.close()
-    client = ShellDaemonClient()
+    client = ShellDaemonClient(token = currentToken)
   }
 }

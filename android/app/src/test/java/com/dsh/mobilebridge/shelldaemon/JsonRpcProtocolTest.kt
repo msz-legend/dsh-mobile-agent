@@ -74,14 +74,31 @@ class JsonRpcProtocolTest {
   // ---- 长度前缀分帧：两个粘包帧各解析一次 ----
   @Test
   fun `length-prefixed frames split correctly`() {
-    val frame1 = "{\"a\":1}".toByteArray(Charsets.UTF_8)
-    val frame2 = "{\"b\":2}".toByteArray(Charsets.UTF_8)
-    val joined = ByteArray(4) { 0 } // placeholder, filled by putInt
-    java.nio.ByteBuffer.wrap(joined).putInt(frame1.size)
-    val buffer = joined + frame1 + frame2
+    val frame1 = FrameParser.frame("{\"a\":1}".toByteArray(Charsets.UTF_8))
+    val frame2 = FrameParser.frame("{\"b\":2}".toByteArray(Charsets.UTF_8))
     val parser = FrameParser()
-    val first = parser.feed(buffer)
+    val first = parser.feed(frame1 + frame2)
     assertEquals("{\"a\":1}", String(first ?: ByteArray(0), Charsets.UTF_8))
+    assertEquals("{\"b\":2}", String(parser.feed(ByteArray(0)) ?: ByteArray(0), Charsets.UTF_8))
     assertEquals(null, parser.feed(ByteArray(0)))
+  }
+
+  // ---- S5：错位/垃圾字节被解析成超限长度头时立即失败（不再无限累积等自愈） ----
+  @Test
+  fun `trailing garbage that parses as oversized header fails fast`() {
+    val parser = FrameParser()
+    val header = java.nio.ByteBuffer.allocate(FrameParser.HEADER_BYTES)
+      .putInt("{\"a\":1}".toByteArray(Charsets.UTF_8).size).array()
+    assertEquals(
+      "{\"a\":1}",
+      String(parser.feed(header + "{\"a\":1}".toByteArray(Charsets.UTF_8)) ?: ByteArray(0), Charsets.UTF_8),
+    )
+    try {
+      // 没有长度头的裸 payload：前 4 字节被当成超限长度头 → ProtocolException（S5 行为）。
+      parser.feed("{\"b\":2}".toByteArray(Charsets.UTF_8))
+      org.junit.Assert.fail("expected ProtocolException for misaligned header")
+    } catch (error: ProtocolException) {
+      assertEquals(0, parser.pending)
+    }
   }
 }

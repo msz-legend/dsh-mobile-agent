@@ -40,12 +40,17 @@ class ShellDaemonClient(
     private val readTimeoutMs: Int = 10_000,
     private val maxFrameBytes: Int = FrameParser.DEFAULT_MAX_FRAME_BYTES,
     private val socketFactory: () -> Socket = { Socket() },
+    /** S1：握手 token（32-128 hex）；非空时每条新连接在首次 call() 前先完成 HMAC 握手。 */
+    private val token: String? = null,
 ) : java.io.Closeable {
     private val lock = ReentrantLock()
     private var socket: Socket? = null
     private var input: DataInputStream? = null
     private var output: DataOutputStream? = null
     private var nextId = 0
+
+    /** S1：当前连接是否已通过握手；reset() 会清掉，让下一次调用重新握手。 */
+    private var authed = false
 
     fun isConnected(): Boolean = lock.withLock { socket?.isConnected == true && socket?.isClosed == false }
 
@@ -135,7 +140,108 @@ class ShellDaemonClient(
         socket = fresh
         input = freshInput
         output = freshOutput
+        if (token != null && !authed) {
+            performAuthHandshake(freshInput, freshOutput)
+        }
         return freshInput to freshOutput
+    }
+
+    /**
+     * S1：带 token 的连接在首次 call() 前完成的握手（帧格式与守护一致：4 字节大端长度前缀）。
+     * 两步都要验：先用 serverProof 确认对端真的持有 token（防本机冒名监听 43110），
+     * 再交出 clientProof。任何失败都 reset()，让下一次调用重连。
+     */
+    private fun performAuthHandshake(inp: DataInputStream, out: DataOutputStream) {
+        // 局部 val 让 token 在本函数内是非空类型（属性是 String?）。
+        val token = this.token ?: failUnreachable("auth handshake requires a token")
+        val clientNonce = DaemonAuth.randomHex()
+        val hello = MiniJson.stringify(
+            jsonObj(
+                "jsonrpc" to jsonStr("2.0"),
+                "id" to jsonInt(0),
+                "method" to jsonStr("hello"),
+                "params" to jsonObj("nonce" to jsonStr(clientNonce)),
+            ),
+        )
+        val helloResponse = parseFrame(exchangeFrame(inp, out, hello), "hello")
+        helloResponse.obj("error")?.let { throw authHandshakeError(it) }
+        val helloResult = helloResponse.obj("result") ?: failUnreachable("hello response missing result")
+        val serverNonce = helloResult.string("nonce") ?: failUnreachable("hello response missing nonce")
+        val proof = helloResult.string("proof") ?: failUnreachable("hello response missing proof")
+        if (!DaemonAuth.verify(token, DaemonAuth.serverProof(token, serverNonce, clientNonce), proof)) {
+            reset()
+            throw ShellDaemonException(
+                RpcErrors.AUTH_FAILED,
+                "auth_failed",
+                "daemon identity proof mismatch",
+            )
+        }
+        val auth = MiniJson.stringify(
+            jsonObj(
+                "jsonrpc" to jsonStr("2.0"),
+                "id" to jsonInt(0),
+                "method" to jsonStr("auth"),
+                "params" to jsonObj(
+                    "proof" to jsonStr(DaemonAuth.clientProof(token, clientNonce, serverNonce)),
+                ),
+            ),
+        )
+        val authResponse = parseFrame(exchangeFrame(inp, out, auth), "auth")
+        authResponse.obj("error")?.let { throw authHandshakeError(it) }
+        val authResult = authResponse.obj("result") ?: failUnreachable("auth response missing result")
+        if (authResult.bool("ok") != true) failUnreachable("auth response missing ok:true")
+        authed = true
+    }
+
+    /** 写一帧、读一帧；链路失败转 CODE_UNREACHABLE（连接已在 reset() 里关闭）。 */
+    private fun exchangeFrame(inp: DataInputStream, out: DataOutputStream, request: String): String {
+        return try {
+            val payload = request.toByteArray(Charsets.UTF_8)
+            out.writeInt(payload.size)
+            out.write(payload)
+            out.flush()
+            val length = inp.readInt()
+            if (length <= 0 || length > maxFrameBytes) {
+                throw IOException("invalid response frame length: " + length)
+            }
+            val bytes = ByteArray(length)
+            inp.readFully(bytes)
+            String(bytes, Charsets.UTF_8)
+        } catch (error: IOException) {
+            reset()
+            throw ShellDaemonException(
+                ShellDaemonException.CODE_UNREACHABLE,
+                "daemon_unavailable",
+                "auth handshake failed: " + (error.message ?: error.javaClass.simpleName),
+                error,
+            )
+        }
+    }
+
+    private fun parseFrame(raw: String, step: String): JsonValue.Obj {
+        val parsed = try {
+            MiniJson.parse(raw) as? JsonValue.Obj
+        } catch (error: Exception) {
+            null
+        }
+        return parsed ?: failUnreachable("malformed " + step + " response")
+    }
+
+    private fun failUnreachable(message: String): Nothing {
+        reset()
+        throw ShellDaemonException(
+            ShellDaemonException.CODE_UNREACHABLE,
+            "daemon_unavailable",
+            "auth handshake failed: " + message,
+        )
+    }
+
+    /** 守护在握手阶段返回了结构化错误：透出其 code/name，连接作废。 */
+    private fun authHandshakeError(error: JsonValue.Obj): Nothing {
+        val code = error.int("code") ?: RpcErrors.AUTH_FAILED
+        val name = error.string("message") ?: "auth_failed"
+        reset()
+        throw ShellDaemonException(code, name, name)
     }
 
     private fun parseResponse(raw: String): String {
@@ -165,5 +271,6 @@ class ShellDaemonClient(
         socket = null
         input = null
         output = null
+        authed = false
     }
 }

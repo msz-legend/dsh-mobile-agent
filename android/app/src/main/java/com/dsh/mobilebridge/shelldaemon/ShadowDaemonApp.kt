@@ -12,6 +12,10 @@ class ShadowDaemonApp(
   private val text: TextInjection,
   private val screen: ScreenService,
 ) {
+  companion object {
+    /** S4：单次注入文本的最大字符数。 */
+    const val MAX_TEXT_CHARS = 4096
+  }
   fun handler(): RpcHandler {
     val handler = RpcHandler()
     handler.register("display_list") { _ ->
@@ -21,22 +25,30 @@ class ShadowDaemonApp(
     }
     handler.register("tap") { params ->
       // 先校验坐标，再解析屏：避免参数非法时顺手创建出一块默认屏。
-      val x = Params.requireNumber(params, "x")
-      val y = Params.requireNumber(params, "y")
+      val x = Params.requireCoordinate(params, "x")
+      val y = Params.requireCoordinate(params, "y")
       val display = displays.resolve(Params.optionalDisplayId(params))
       injector.tap(display.id, x, y)
     }
     handler.register("swipe") { params ->
-      val x1 = Params.requireNumber(params, "x1")
-      val y1 = Params.requireNumber(params, "y1")
-      val x2 = Params.requireNumber(params, "x2")
-      val y2 = Params.requireNumber(params, "y2")
+      val x1 = Params.requireCoordinate(params, "x1")
+      val y1 = Params.requireCoordinate(params, "y1")
+      val x2 = Params.requireCoordinate(params, "x2")
+      val y2 = Params.requireCoordinate(params, "y2")
       val duration = if (params == null || params["durationMs"] == null) 200 else Params.requireInt(params, "durationMs")
       val display = displays.resolve(Params.optionalDisplayId(params))
       injector.swipe(display.id, x1, y1, x2, y2, duration)
     }
     handler.register("type") { params ->
       val content = Params.requireString(params, "text")
+      // S4：无上限文本会拖垮 KeyCharacterMap 合成与注入链路，先挡再投。
+      if (content.length > MAX_TEXT_CHARS) {
+        throw RpcException(
+          RpcErrors.INVALID_PARAMS,
+          "invalid_params",
+          "text too long: " + content.length + " > " + MAX_TEXT_CHARS,
+        )
+      }
       val display = displays.resolve(Params.optionalDisplayId(params))
       text.type(display.id, content)
     }

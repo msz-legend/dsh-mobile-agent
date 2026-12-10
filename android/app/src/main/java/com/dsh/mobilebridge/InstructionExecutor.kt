@@ -176,8 +176,10 @@ class AccessibilityInstructionExecutor(
             is String -> raw.ifBlank { null }
             else -> raw.toString()
         }
+        // S1：PC 侧下发的守护握手 token；为空表示匿名守护，透传给桥接层。
+        val authToken = payload.optString("authToken", "").trim().ifEmpty { null }
         return try {
-            val text = ShellDaemonBridge.call(method, paramsJson)
+            val text = ShellDaemonBridge.call(method, paramsJson, authToken)
             val value = runCatching { JSONTokener(text).nextValue() }.getOrNull() ?: text
             ActionResult.Ok(mapOf("result" to value))
         } catch (e: ShellDaemonException) {
