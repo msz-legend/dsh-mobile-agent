@@ -1,0 +1,7 @@
+interface:
+  display_name: "Dev Agent Orchestration"
+  short_description: "Plan agent roles, model pairs, handoffs and click testing for the delivery pipeline"
+  default_prompt: "Use $dev-agent-orchestration to plan the agent lineup and model pairs for this delivery work."
+
+policy:
+  allow_implicit_invocation: true
