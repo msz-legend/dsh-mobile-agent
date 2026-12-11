@@ -20,6 +20,15 @@ object RpcErrors {
 
   /** S1：握手证明校验失败（auth_failed，连接会被守护关闭）。 */
   const val AUTH_FAILED = -32006
+
+  /** S4：锁屏/安全界面/敏感前台，敏感动词必须交还用户主屏，守护不注入。 */
+  const val HANDOFF_REQUIRED = -32007
+
+  /** S4：首次进入应用或敏感标签场景，需上层确认后再执行敏感动词。 */
+  const val CONFIRM_REQUIRED = -32008
+
+  /** S4：动词名不在固定契约 ShadowVerbs.ALLOWED 内（启用白名单闸时返回）。 */
+  const val FORBIDDEN_VERB = -32009
 }
 
 /** 方法实现抛它来表达结构化错误；RpcHandler 会转成错误信封。 */
@@ -47,6 +56,15 @@ fun interface RpcMethod {
 class RpcHandler(
   val supportedProto: Int = PROTO_VERSION,
   methods: Map<String, RpcMethod> = emptyMap(),
+  /**
+   * S4：可选的固定动词白名单。
+   *
+   * 缺省 null 时**不改变**既有协议语义：未注册的方法照旧返回 -32601 method_not_found
+   * （现有 JsonRpcProtocolTest / ShellDaemonClientTest 都依赖这点）。
+   * 显式传入后，闸放在查表之前：即便某个越界动词被误注册，也不会被执行。
+   * ping 由本类无条件保留，不占动词表名额。
+   */
+  val allowedVerbs: Set<String>? = null,
 ) {
   private val methods: LinkedHashMap<String, RpcMethod> = LinkedHashMap()
 
@@ -95,6 +113,17 @@ class RpcHandler(
       } else {
         errorEnvelope(id, RpcErrors.PROTOCOL_UNSUPPORTED, "protocol_unsupported", data)
       }
+    }
+
+    // S4：白名单闸先于方法查找。越界动词即使被注册，也拿不到执行机会；
+    // 未启用白名单时完全保留 method_not_found 的通用行为。
+    if (allowedVerbs != null && methodName != "ping" && methodName !in allowedVerbs) {
+      val data =
+        jsonObj(
+          "allowed" to JsonValue.Arr().also { arr -> allowedVerbs.forEach { arr.add(jsonStr(it)) } },
+          "revision" to jsonStr(ShadowVerbs.REVISION),
+        )
+      return if (notification) EMPTY else errorEnvelope(id, RpcErrors.FORBIDDEN_VERB, "forbidden_verb", data)
     }
 
     val method = methods[methodName]

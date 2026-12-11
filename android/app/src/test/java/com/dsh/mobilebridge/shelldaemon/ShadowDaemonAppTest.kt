@@ -290,10 +290,199 @@ class ShadowDaemonAppTest {
         assertEquals(ShadowDaemonApp.MAX_TEXT_CHARS, result.int("chars"))
         assertEquals(listOf(text), input.kcmTexts)
     }
-    private fun call(method: String, params: JsonValue.Obj? = null): JsonValue.Obj {
+    // ---- S4：固定动词契约 + 敏感交还 ----
+    @Test
+    fun defaultFlagsKeepAllSevenLegacyMethodsWorking() {
+        capture.next = pngHeader(720, 1600)
+        tree.json = "[]"
+        val legacyCalls =
+            listOf(
+                "display_list" to null,
+                "tap" to jsonObj("x" to jsonInt(10), "y" to jsonInt(20)),
+                "swipe" to jsonObj(
+                    "x1" to jsonInt(0),
+                    "y1" to jsonInt(0),
+                    "x2" to jsonInt(10),
+                    "y2" to jsonInt(10),
+                ),
+                "type" to jsonObj("text" to jsonStr("hi")),
+                "press_key" to jsonObj("key" to jsonStr("back")),
+                "screenshot" to null,
+                "ui_tree" to null,
+            )
+        legacyCalls.forEach { (method, params) ->
+            val response = call(method, params)
+            assertNull("$method must keep working under default flags", response["error"])
+            assertEquals("$method must report ok", true, response.obj("result")?.bool("ok"))
+        }
+    }
+
+    @Test
+    fun handoffToMainReturnsHandoffOnlyContract() {
+        val result = call("handoff_to_main", jsonObj("reason" to jsonStr("lock_screen"))).obj("result")!!
+        assertEquals(true, result.bool("ok"))
+        assertEquals(true, result.bool("handoff"))
+        assertEquals("lock_screen", result.string("reason"))
+        assertEquals(ShadowDaemonApp.FOREGROUND_HINT, result.string("foregroundHint"))
+        assertTrue(input.motions.isEmpty())
+        assertTrue(input.keys.isEmpty())
+        assertTrue(displays.created.isEmpty())
+
+        val defaulted = call("handoff_to_main").obj("result")!!
+        assertEquals(ShadowDaemonApp.DEFAULT_HANDOFF_REASON, defaulted.string("reason"))
+    }
+
+    @Test
+    fun statusReturnsFixedVerbContract() {
+        val result = call("status").obj("result")!!
+        assertEquals(true, result.bool("ok"))
+        assertEquals(ShadowVerbs.REVISION, result.string("revision"))
+        val verbs = result["verbs"] as JsonValue.Arr
+        assertEquals(ShadowVerbs.ALLOWED.size, verbs.size)
+        assertEquals(
+            ShadowVerbs.ALLOWED.toList(),
+            verbs.items.map { (it as JsonValue.Str).value },
+        )
+        val risks = result.obj("risk")!!
+        assertEquals("SENSITIVE", risks.string("tap"))
+        assertEquals("SAFE", risks.string("status"))
+        assertEquals("HANDOFF_ONLY", risks.string("handoff_to_main"))
+        assertEquals(HandoffPolicy.VERSION, result.string("policyVersion"))
+        assertEquals(HandoffPolicy.VERSION, result.string("policy"))
+    }
+
+    @Test
+    fun secureFlagBlocksTapWithHandoffRequiredAndNoInput() {
+        val guardedInput = FakeInputBackend()
+        val guardedDisplays = FakeDisplayBackend()
+        val guarded = buildGuardedHandler(guardedInput, guardedDisplays, secure = true)
+        val response = call("tap", jsonObj("x" to jsonInt(10), "y" to jsonInt(20)), guarded)
+        assertEquals(RpcErrors.HANDOFF_REQUIRED, errorCode(response))
+        assertEquals("handoff_required", response.obj("error")?.string("message"))
+        assertEquals(ShadowDaemonApp.FOREGROUND_HINT, response.obj("error")?.obj("data")?.string("hint"))
+        assertTrue(guardedInput.motions.isEmpty())
+        assertTrue(guardedDisplays.created.isEmpty())
+    }
+
+    @Test
+    fun lockedFlagBlocksTapWithHandoffRequiredAndNoInput() {
+        val guardedInput = FakeInputBackend()
+        val guardedDisplays = FakeDisplayBackend()
+        val guarded = buildGuardedHandler(guardedInput, guardedDisplays, locked = true)
+        val response = call("tap", jsonObj("x" to jsonInt(10), "y" to jsonInt(20)), guarded)
+        assertEquals(RpcErrors.HANDOFF_REQUIRED, errorCode(response))
+        assertTrue(guardedInput.motions.isEmpty())
+        assertTrue(guardedDisplays.created.isEmpty())
+    }
+
+    @Test
+    fun foregroundSensitiveFlagBlocksTypeWithoutInjection() {
+        val guardedInput = FakeInputBackend()
+        val guardedDisplays = FakeDisplayBackend()
+        val guarded = buildGuardedHandler(guardedInput, guardedDisplays, foregroundSensitive = true)
+        val response = call("type", jsonObj("text" to jsonStr("secret")), guarded)
+        assertEquals(RpcErrors.HANDOFF_REQUIRED, errorCode(response))
+        assertTrue(guardedInput.kcmTexts.isEmpty())
+        assertTrue(guardedInput.clipboardTexts.isEmpty())
+        assertTrue(guardedDisplays.created.isEmpty())
+    }
+
+    @Test
+    fun requestSecureFlagBlocksTapWithHandoffRequiredAndNoInput() {
+        val response = call("tap", jsonObj("x" to jsonInt(10), "y" to jsonInt(20), "secure" to jsonBool(true)))
+        assertEquals(RpcErrors.HANDOFF_REQUIRED, errorCode(response))
+        assertEquals("handoff_required", response.obj("error")?.string("message"))
+        assertEquals(true, response.obj("error")?.obj("data")?.bool("secure"))
+        assertTrue(input.motions.isEmpty())
+        assertTrue(displays.created.isEmpty())
+    }
+
+    @Test
+    fun requestLockedFlagBlocksTapWithHandoffRequiredAndNoInput() {
+        val response = call("tap", jsonObj("x" to jsonInt(10), "y" to jsonInt(20), "locked" to jsonBool(true)))
+        assertEquals(RpcErrors.HANDOFF_REQUIRED, errorCode(response))
+        assertEquals(true, response.obj("error")?.obj("data")?.bool("locked"))
+        assertTrue(input.motions.isEmpty())
+        assertTrue(displays.created.isEmpty())
+    }
+
+    @Test
+    fun requestForegroundSensitiveFlagBlocksTapWithHandoffRequiredAndNoInput() {
+        val response =
+            call("tap", jsonObj("x" to jsonInt(10), "y" to jsonInt(20), "foregroundSensitive" to jsonBool(true)))
+        assertEquals(RpcErrors.HANDOFF_REQUIRED, errorCode(response))
+        assertEquals(true, response.obj("error")?.obj("data")?.bool("foreground_sensitive"))
+        assertTrue(input.motions.isEmpty())
+        assertTrue(displays.created.isEmpty())
+    }
+
+    @Test
+    fun requestWithoutStateFlagsKeepsTapWorking() {
+        val response = call("tap", jsonObj("x" to jsonInt(10), "y" to jsonInt(20)))
+        assertNull(response["error"])
+        assertEquals(2, input.motions.size)
+        assertEquals(1, displays.created.size)
+    }
+
+    @Test
+    fun confirmRequiredOnlyWhenExplicitFlagIsPresent() {
+        val flagged = call("tap", jsonObj("x" to jsonInt(1), "y" to jsonInt(2), "labelSensitive" to jsonBool(true)))
+        assertEquals(RpcErrors.CONFIRM_REQUIRED, errorCode(flagged))
+        assertEquals("confirm_required", flagged.obj("error")?.string("message"))
+        assertEquals(ShadowDaemonApp.FOREGROUND_HINT, flagged.obj("error")?.obj("data")?.string("hint"))
+        assertTrue(input.motions.isEmpty())
+
+        val plain = call("tap", jsonObj("x" to jsonInt(1), "y" to jsonInt(2)))
+        assertNull(plain["error"])
+        assertEquals(2, input.motions.size)
+    }
+
+    @Test
+    fun strictHandlerRejectsVerbOutsideFixedContract() {
+        val strict = RpcHandler(allowedVerbs = ShadowVerbs.ALLOWED)
+        val outside = jsonObj("jsonrpc" to jsonStr("2.0"), "id" to jsonInt(1), "method" to jsonStr("side_load"))
+        val blocked = MiniJson.parse(strict.handle(MiniJson.stringify(outside))) as JsonValue.Obj
+        assertEquals(RpcErrors.FORBIDDEN_VERB, errorCode(blocked))
+        val data = blocked.obj("error")?.obj("data")!!
+        assertEquals(ShadowVerbs.REVISION, data.string("revision"))
+        assertEquals(ShadowVerbs.ALLOWED.size, (data["allowed"] as JsonValue.Arr).size)
+
+        // 闸在查表之前：即便越界动词被误注册，也不给执行机会；ping 仍保留。
+        strict.register("side_load") { jsonObj("ok" to jsonBool(true)) }
+        assertEquals(
+            RpcErrors.FORBIDDEN_VERB,
+            errorCode(MiniJson.parse(strict.handle(MiniJson.stringify(outside))) as JsonValue.Obj),
+        )
+        val ping = jsonObj("jsonrpc" to jsonStr("2.0"), "id" to jsonInt(2), "method" to jsonStr("ping"))
+        val pong = MiniJson.parse(strict.handle(MiniJson.stringify(ping))) as JsonValue.Obj
+        assertNull(pong["error"])
+    }
+
+    private fun buildGuardedHandler(
+        inputBackend: FakeInputBackend,
+        displayBackend: FakeDisplayBackend,
+        secure: Boolean = false,
+        locked: Boolean = false,
+        foregroundSensitive: Boolean = false,
+    ): RpcHandler =
+        ShadowDaemonApp(
+            displays = VirtualDisplayManager(displayBackend) { "test-fingerprint" },
+            injector = InputInjector(inputBackend) { 1_000L },
+            text = TextInjection(inputBackend),
+            screen = ScreenService(FakeCaptureBackend(), FakeUiTree()),
+            isSecure = { secure },
+            isLocked = { locked },
+            foregroundSensitive = { foregroundSensitive },
+        ).handler()
+
+    private fun call(
+        method: String,
+        params: JsonValue.Obj? = null,
+        target: RpcHandler = handler,
+    ): JsonValue.Obj {
         val request = jsonObj("jsonrpc" to jsonStr("2.0"), "id" to jsonInt(1), "method" to jsonStr(method))
         if (params != null) request.put("params", params)
-        val raw = handler.handle(MiniJson.stringify(request))
+        val raw = target.handle(MiniJson.stringify(request))
         return MiniJson.parse(raw) as JsonValue.Obj
     }
 
