@@ -70,8 +70,18 @@ import { installIndexInjection } from './lib/index-inject.js'
 
 export const name = 'dsh-mobile-bridge'
 
-/** 只依赖 Cordis 内核（ctx.on / ctx.inject / ctx.effect），不硬依赖任何 DSH Service。 */
-export const inject = []
+/**
+ * 必须声明对 tools 服务的硬依赖。
+ *
+ * 注册函数用 ctx.get('tools') 取工具注册表，而 ctx.get 是严格取值：
+ * cordis/lib/index.js 的 _getImpl 要求提供方 fiber.state === 2，否则返回 undefined。
+ * 若这里写 inject = []，插件会在 tools 服务 active 之前激活，10 个 register*()
+ * 会因 resolveTools() 返回 null 而全部静默降级成 no-op —— 工具表因此一个手机工具都没有。
+ * prompt 段与工具门用的是 ctx.inject(...)，会等待服务就绪，所以它们照常工作，
+ * 这正是「PHONE MODE 提示出现了、工具却不存在」这个不对称现象的根因。
+ * systemPrompt 由 ToolsService.inject 传递依赖，tools 就绪时它必然也已就绪。
+ */
+export const inject = ['tools']
 
 const DEFAULTS = {
   enabled: true,
@@ -311,7 +321,17 @@ function observationC2Check({ data, instruction }) {
   return { ...check, packageName, pageTextLength: pageText.length }
 }
 
-function summarizeObservationData(data) {
+// get_state 的状态字段必须透传：白名单摘要曾把它们全部丢掉，phone_get_state
+// 只剩 {"attachment":false,"c2Blocked":false}，锁屏/secure 判定（shadow 交还
+// 闭环的输入）在工具面上根本看不见。设备侧来源：GetStateCapability.execute
+// 与 InstructionExecutor.executeGetState（两处字段一致）。
+const PHONE_STATE_KEYS = [
+  'accessibilityOn', 'canScreenshot', 'screenOn', 'screenState',
+  'locked', 'secure', 'foregroundPackage', 'batteryPercent',
+]
+const TREE_TEXT_LIMIT = 16000
+
+export function summarizeObservationData(data, action) {
   const summary = {
     status: data?.status,
     action: data?.action,
@@ -350,14 +370,28 @@ function summarizeObservationData(data) {
     truncated: data?.truncated,
     nodeCount: data?.nodeCount,
   }
+  if (action === 'get_state') {
+    for (const key of PHONE_STATE_KEYS) {
+      if (data?.[key] !== undefined) summary[key] = data[key]
+    }
+  }
+  if (action === 'get_ui_tree' && data?.tree) {
+    let text
+    try { text = JSON.stringify(data.tree) } catch { text = undefined }
+    if (typeof text === 'string') {
+      summary.treeText = text.slice(0, TREE_TEXT_LIMIT)
+      if (text.length > TREE_TEXT_LIMIT) summary.treeTextTruncated = true
+    }
+  }
   return lossless(summary)
 }
 
-function observationRender(_args, value) {
+export function observationRender(_args, value) {
+  const action = _args?.action ?? value?.data?.action
   const text = value?.status === 'c2-blocked' || value?.data?.c2Blocked
     ? `C2 已拦截：${value?.data?.c2?.reason ?? 'c2-blocked'}；截图未写入磁盘、未附加到模型上下文，也未执行 OCR/SoM。`
     : value?.status === 'ok'
-      ? `手机操作完成：${JSON.stringify(summarizeObservationData(value?.data))}`
+      ? `手机操作完成：${JSON.stringify(summarizeObservationData(value?.data, action))}`
       : `手机操作未完成：${value?.error?.message ?? '未知原因'}（需人工确认的操作若被拒绝不会执行）`
   const blocks = [{ type: 'text', text }]
   const attachment = value?.data?.attachment
@@ -944,9 +978,13 @@ function registerAtomicPhoneTools(ctx, phoneControlTool, log) {
 
   try {
     const disposers = ATOMIC_PHONE_TOOL_SPECS.map((spec) => {
+      // 原子工具的 args 不含 action（一工具一动作），render 拿不到就无法按动作
+      // 透传 get_state 状态字段 / get_ui_tree 树文本。这里把 spec.action 绑进
+      // render 闭包，注入到 observationRender 的 _args.action。
+      const specRender = (_a, value) => observationRender({ ...(_a ?? {}), action: spec.action }, value)
       const definition = buildAtomicDefinition(spec, {
         outputSchema,
-        render,
+        render: specRender,
         invoke: (args, exec) => phoneControlTool.invoke(args, {
           sessionId: exec?.agent?.id ?? exec?.agent?.session?.id,
         }),
