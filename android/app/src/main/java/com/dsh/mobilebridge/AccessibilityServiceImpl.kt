@@ -9,6 +9,7 @@ import android.accessibilityservice.GestureDescription
 import android.annotation.TargetApi
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
@@ -52,10 +53,25 @@ class AccessibilityServiceImpl : AccessibilityService() {
         }
     }
 
+    /**
+     * 解锁只发生在钥匙屏内部状态变化，屏幕可能全程点亮（充电座场景），DisplayListener 不会触发。
+     * 补 ACTION_USER_PRESENT（受保护系统广播，仅 system_server 可发）重报一次 screen_state，
+     * 否则 PC tracker 会一直停留在 locked=true，把解锁后的正常操作也误交还。
+     */
+    private val userPresentReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            emitScreenState()
+        }
+    }
+    private var userPresentRegistered = false
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         connected = true
         serviceRef.set(this)
+        // 通知 keeper「已健康连上」：重置失败计数并记稳定起点，避免历史退避卡住后续恢复。
+        // 用可选引用：Application 未初始化 keeper（如某些测试/进程恢复路径）时静默跳过。
+        DshApplication.a11yKeeper()?.onConnected()
         PowerManagerHolder.context = applicationContext
         // 多窗口选择器需要 interactive windows；XML 已声明，运行时再兜底一次（保留既有 flags）。
         serviceInfo?.let { info ->
@@ -73,6 +89,13 @@ class AccessibilityServiceImpl : AccessibilityService() {
             }
         }
         emitScreenState()
+        // 解锁事件补报：注册失败不影响主流程（部分 ROM 限制时 PC 侧仍能用 isInteractive 兜底）。
+        try {
+            registerReceiver(userPresentReceiver, IntentFilter(Intent.ACTION_USER_PRESENT))
+            userPresentRegistered = true
+        } catch (e: Exception) {
+            Log.w(TAG, "register USER_PRESENT receiver failed", e)
+        }
         sendEvent("accessibility_enabled")
     }
 
@@ -127,7 +150,11 @@ class AccessibilityServiceImpl : AccessibilityService() {
         val state = PowerManagerHolder.screenState()
         sendEvent("screen_state", mapOf(
             "state" to state,
-            "isInteractive" to PowerManagerHolder.isScreenOn()
+            "isInteractive" to PowerManagerHolder.isScreenOn(),
+            // shadow 交还闭环（spec S4/AC4.7）：PC 侧 tracker 把这两布尔经 event-envelope
+            // 透传后随敏感动词回传给守护，锁屏态下守护拒绝注入并返回 -32007。
+            "locked" to PowerManagerHolder.isKeyguardLocked(),
+            "secure" to PowerManagerHolder.isKeyguardSecureNow()
         ))
     }
 
@@ -138,6 +165,8 @@ class AccessibilityServiceImpl : AccessibilityService() {
     override fun onUnbind(intent: Intent?): Boolean {
         connected = false
         serviceRef.set(null)
+        // 断开时刻是 keeper 判断是否进入「无法运行」态的起点，必须先于其它清理逻辑记录。
+        DshApplication.a11yKeeper()?.onDisconnected()
         displayManager?.let {
             try {
                 it.unregisterDisplayListener(displayListener)
@@ -146,6 +175,14 @@ class AccessibilityServiceImpl : AccessibilityService() {
             }
         }
         displayManager = null
+        if (userPresentRegistered) {
+            try {
+                unregisterReceiver(userPresentReceiver)
+            } catch (_: Exception) {
+                // 已随进程/注册表失效，忽略
+            }
+            userPresentRegistered = false
+        }
         PowerManagerHolder.context = null
         sendEvent("accessibility_disabled")
         Log.i(TAG, "Accessibility service unbound")

@@ -346,7 +346,10 @@ class AccessibilityInstructionExecutor(
             "accessibilityOn" to accessibilityOn,
             "canScreenshot" to canScreenshot,
             "screenOn" to (screenState == "on"),
-            "screenState" to screenState
+            "screenState" to screenState,
+            // shadow 交还闭环的按需快照通道：事件流之外，上层可在敏感动作前拉一次最新锁屏态。
+            "locked" to PowerManagerHolder.isKeyguardLocked(),
+            "secure" to PowerManagerHolder.isKeyguardSecureNow()
         ))
     }
 
@@ -497,6 +500,23 @@ object PowerManagerHolder {
     fun isScreenOn(): Boolean {
         val pm = context?.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
         return pm?.isInteractive ?: true
+    }
+
+    /** 钥匙屏当前是否显示（含无密码滑动锁）。无上下文/服务缺失按未锁处理，与 isScreenOn 的宽松兜底一致。 */
+    fun isKeyguardLocked(): Boolean {
+        val km = context?.getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+        return km?.isKeyguardLocked ?: false
+    }
+
+    /**
+     * 「安全锁屏」：当前锁屏 **且** 解锁需要身份认证（PIN/密码/指纹）。
+     * isKeyguardSecure 单独用会误报——用户已解锁时它仍为 true（只说明设备设了锁屏凭证），
+     * 交还语义要的是「此刻注入会被锁屏挡住且挡的是认证」，所以与 isKeyguardLocked 取与。
+     */
+    fun isKeyguardSecureNow(): Boolean {
+        val km = context?.getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+            ?: return false
+        return km.isKeyguardLocked && km.isKeyguardSecure
     }
 
     /**

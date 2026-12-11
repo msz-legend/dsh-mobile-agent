@@ -5,6 +5,7 @@ package com.dsh.mobilebridge.wireless
 
 import android.content.Context
 import android.util.Log
+import com.dsh.mobilebridge.a11y.ShellExecResult
 import com.dsh.mobilebridge.shelldaemon.ShellDaemonClient
 import com.dsh.mobilebridge.shelldaemon.ShellDaemonException
 import io.github.muntashirakon.adb.AbsAdbConnectionManager
@@ -104,6 +105,73 @@ class LibAdbTransport(
     } catch (e: IOException) {
         Log.w(TAG, "connectLegacy failed", e)
         "连接 adb tcp 失败：" + (e.message ?: e.javaClass.simpleName) + "（PC 先执行 adb tcpip " + port + "）"
+    }
+
+    /**
+     * 执行一条短命令并取回 stdout（A11yKeeper 借 shell uid 写 Settings.Secure 的通道）。
+     *
+     * 与 [launchDaemon] 语义相反：这里命令必须跑完（读到 EOF），输出就是结果；
+     * raw v2 shell 流不透出命令退出码，所以 exitCode 只有两级——0=流正常读完，
+     * -1=未连接 / 重连失败 / 超时 / 流异常（错误原因放 stdout）。正因退出码不可信，
+     * 调用方（ShellSecureSettingsAccess）必须回读校验，本方法只保证「不抛」。
+     * 未连接时先自动 [connect] 一次；openStream 抛错再重连重试一次，仍失败才放弃。
+     * 串行执行：同一个 manager 不并发开两条 shell 流。
+     */
+    @Synchronized
+    fun runShell(command: String, timeoutMs: Long = 8_000): ShellExecResult {
+        val m = manager()
+        if (!m.isConnected) {
+            connect()?.let { return ShellExecResult(-1, it) }
+        }
+        val stream = try {
+            m.openStream(SHELL_SERVICE + command)
+        } catch (first: Throwable) {
+            Log.w(TAG, "shell stream failed, reconnecting once", first)
+            connect()?.let { return ShellExecResult(-1, it) }
+            try {
+                m.openStream(SHELL_SERVICE + command)
+            } catch (second: Throwable) {
+                return ShellExecResult(-1, "shell 执行失败：" + (second.message ?: second.javaClass.simpleName))
+            }
+        }
+        val output = StringBuilder()
+        val done = CountDownLatch(1)
+        var failure: Throwable? = null
+        val reader = Thread({
+            try {
+                val buffer = ByteArray(4096)
+                while (true) {
+                    val count = stream.read(buffer, 0, buffer.size)
+                    if (count < 0) break
+                    if (count > 0) synchronized(output) { output.append(String(buffer, 0, count)) }
+                }
+            } catch (t: Throwable) {
+                // 对端关流（Stream closed.）在超时强关时属正常收尾，统一收敛给主线程判定。
+                failure = t
+            } finally {
+                runCatching { stream.close() }
+                done.countDown()
+            }
+        }, "dsh-adb-shell-read")
+        reader.isDaemon = true
+        reader.start()
+        val finished = try {
+            done.await(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+        if (!finished) {
+            runCatching { stream.close() }
+            val partial = synchronized(output) { output.toString() }
+            return ShellExecResult(-1, "shell 读取超时 ${timeoutMs}ms" +
+                if (partial.isBlank()) "" else "（已读部分：${partial.take(200)}）")
+        }
+        val text = synchronized(output) { output.toString() }
+        failure?.let {
+            return ShellExecResult(-1, (it.message ?: it.javaClass.simpleName) + "；输出：$text")
+        }
+        return ShellExecResult(0, text)
     }
 
     /**

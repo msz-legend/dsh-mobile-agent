@@ -13,9 +13,11 @@ import com.dsh.mobilebridge.capabilities.ProfilePersistence
 import com.dsh.mobilebridge.control.Channel
 import com.dsh.mobilebridge.control.ChannelLabel
 import com.dsh.mobilebridge.control.ChannelStore
+import com.dsh.mobilebridge.control.EventJournal
 import com.dsh.mobilebridge.control.NetworkMonitor
 import com.dsh.mobilebridge.control.PendingInstructionStore
 import com.dsh.mobilebridge.control.RouteSelector
+import com.dsh.mobilebridge.control.SubnetMatcher
 import com.dsh.mobilebridge.control.WebSocketManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -77,6 +79,7 @@ object ConnectionController {
     @Volatile private var pendingUiReload = false
     private var recoveryJob: Job? = null
     private var routeJob: Job? = null
+    private var watchdogJob: Job? = null
 
     /** Activity 回到前台时绑定观察者；若进程内连接仍在，不重建 WS。 */
     fun bind(activity: MainActivity) {
@@ -196,6 +199,7 @@ object ConnectionController {
         }
         store.publicBase = base
         store.lastFailoverBase = null
+        EventJournal.record("switch-channel", "-> ${label.ifEmpty { base }}")
         Log.i(TAG, "switch channel -> ${label.ifEmpty { ChannelLabel.shortLabel(baseKind(channels, base)) }} ($base)")
         connectInternal(forceUiReload = true)
         withActivity { it.applyChannelSwitchOk(label.ifEmpty { base }) }
@@ -216,6 +220,7 @@ object ConnectionController {
         }
         store.publicBase = base
         store.lastFailoverBase = base
+        EventJournal.record("auto-failover", "-> ${next.label} ($base)")
         Log.i(TAG, "auto-failover -> ${next.label} ($base)")
         connectInternal(forceUiReload = true)
         return true
@@ -263,10 +268,46 @@ object ConnectionController {
             Log.w(TAG, "start foreground service failed: ${e.message}")
         }
         ensureNetworkMonitor()
+        ensureWatchdog()
         manager.connect()
         StartupInstrument.mark("connection.websocket.connect.called")
         if (forceUiReload) requestUiReload() else withActivity { it.applyWebUiBaseChanged(false) }
         StartupInstrument.mark("connection.connectInternal.end")
+    }
+
+    /**
+     * B3 看门狗：OPP/ColorOS 冻结后台网络时，WS 死而 Android 不会立刻回调 onFailure
+     * （TCP 缓冲未满、心跳包可能被内核排队），App 会假在线几十分钟。
+     * 看门狗每 30s 检查：若状态停留在 CONNECTING/RECONNECTING 超过 90s，或
+     * CONNECTED 但最近 5 分钟无任何 WS 活动（活动由 WebSocketManager.markActivity() 打点），
+     * 就强制打断重建，让连接状态尽快反映真实网络。
+     */
+    private fun ensureWatchdog() {
+        if (watchdogJob?.isActive == true) return
+        watchdogJob =
+            scope.launch {
+                while (isActive && !locallyUnbound) {
+                    delay(WATCHDOG_INTERVAL_MS)
+                    if (locallyUnbound || !isPairedAndConsented()) continue
+                    val manager = wsManager ?: continue
+                    val status = lastStatus
+                    val now = SystemClock.elapsedRealtime()
+                    val stalled =
+                        when (status) {
+                            WebSocketManager.ConnectionStatus.CONNECTED ->
+                                now - manager.lastActivityElapsedMs() > WATCHDOG_IDLE_STALL_MS
+                            WebSocketManager.ConnectionStatus.CONNECTING,
+                            WebSocketManager.ConnectionStatus.RECONNECTING,
+                            -> now - manager.lastActivityElapsedMs() > WATCHDOG_PENDING_STALL_MS
+                            else -> false
+                        }
+                    if (stalled) {
+                        EventJournal.record("watchdog", "status=$status stalled, force reconnect")
+                        Log.w(TAG, "watchdog: status=$status stalled, forcing reconnect")
+                        manager.forceReconnect("watchdog-stall")
+                    }
+                }
+            }
     }
 
     private fun onConnectionStatus(
@@ -288,6 +329,7 @@ object ConnectionController {
         } else if (primaryBase != null) {
             startPrimaryRecovery(primaryBase)
         }
+        EventJournal.record("ws-connected", base)
         scope.launch { fetchChannels() }
     }
 
@@ -365,6 +407,7 @@ object ConnectionController {
 
     private fun onNetworkChanged(transport: String) {
         currentTransport = transport
+        EventJournal.record("net-change", "transport=$transport")
         routeJob?.cancel()
         routeJob =
             scope.launch {
@@ -388,11 +431,22 @@ object ConnectionController {
         currentTransport = networkMonitor?.currentTransport()?.takeIf { it != "lost" } ?: currentTransport
         val current = ChannelStore.normalize(store.publicBase)
         val lanBase = channels.firstOrNull { it.kind.equals("lan", ignoreCase = true) }?.base
+        val lanChannel = channels.firstOrNull { it.kind.equals("lan", ignoreCase = true) }
+        val localNet = RouteSelector.isLocalNetwork(currentTransport)
+        // B1 网段感知：手机在 192.168.1.x 的别人家 WiFi、LAN 通道指向 192.168.0.105 时，
+        // 跨 /24 网段且无路由，TCP 必然不通——直接判死，跳过 800ms 探测白等。
+        // 网段一致或无法判定（拿不到 IP/域名主机）时回退到真实探测。
+        val phoneIp = currentWifiIp()
+        val lanHost = lanChannel?.let { SubnetMatcher.hostOf(it.base) }
+        val crossSubnet = SubnetMatcher.sameSubnet(phoneIp, lanHost) == false
         val lanReachable =
-            if (RouteSelector.isLocalNetwork(currentTransport) && lanBase != null) {
-                probeReachable(lanBase, LAN_PROBE_TIMEOUT_MS)
-            } else {
-                false
+            when {
+                !localNet || lanBase == null -> false
+                crossSubnet -> {
+                    EventJournal.record("route", "cross-subnet skip lan probe (phone=$phoneIp lan=$lanHost)")
+                    false
+                }
+                else -> probeReachable(lanBase, LAN_PROBE_TIMEOUT_MS)
             }
         val decision =
             RouteSelector.best(
@@ -408,8 +462,35 @@ object ConnectionController {
             if (now - lastRouteSwitchAtMs < ROUTE_SWITCH_MIN_INTERVAL_MS) return false
             lastRouteSwitchAtMs = now
         }
+        EventJournal.record("route", "$reason: ${decision.reason}")
         Log.i(TAG, "$reason: ${decision.reason}")
         return switchToChannel(target.base, decision.reason)
+    }
+
+    /**
+     * 取当前 WiFi/以太网接口的 IPv4（B1 用）。蜂窝下返回 null——
+     * 蜂窝本来就不会去探 LAN，网段比较无意义。
+     */
+    private fun currentWifiIp(): String? {
+        val ctx = appContext ?: return null
+        return try {
+            val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java) ?: return null
+            val network = cm.activeNetwork ?: return null
+            val caps = cm.getNetworkCapabilities(network) ?: return null
+            if (!caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) &&
+                !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
+            ) {
+                return null
+            }
+            val link = cm.getLinkProperties(network) ?: return null
+            link.linkAddresses
+                .mapNotNull { it.address as? java.net.Inet4Address }
+                .firstOrNull { !it.isLoopbackAddress }
+                ?.hostAddress
+        } catch (e: Exception) {
+            Log.d(TAG, "currentWifiIp failed: ${e.message}")
+            null
+        }
     }
 
     private suspend fun probeReachable(
@@ -516,6 +597,8 @@ object ConnectionController {
     private fun consentPrefs(context: Context): SharedPreferences = SecurePrefsProvider.appPrefs(context)
 
     private fun stopConnection() {
+        watchdogJob?.cancel()
+        watchdogJob = null
         wsManager?.disconnect()
         wsManager = null
         activeBase = null
@@ -545,4 +628,7 @@ object ConnectionController {
     private const val PRIMARY_RECOVERY_SUCCESS_STREAK = 2
     private const val ROUTE_SWITCH_MIN_INTERVAL_MS = 2_000L
     private const val CHANNELS_CHANGED_THROTTLE_MS = 3_000L
+    private const val WATCHDOG_INTERVAL_MS = 30_000L
+    private const val WATCHDOG_PENDING_STALL_MS = 90_000L
+    private const val WATCHDOG_IDLE_STALL_MS = 300_000L
 }

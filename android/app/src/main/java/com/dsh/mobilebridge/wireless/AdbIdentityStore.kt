@@ -48,6 +48,19 @@ class AdbIdentityStore(context: Context) {
         val deviceName: String,
     )
 
+    /**
+     * 只读取已保存的身份：没有存过、或存的坏了，一律返回 null，**绝不生成新密钥**。
+     * 自连 ADB 借权通道（SelfAdbShellChannel）用它判断「本机是否存在可能被 adbd 信任的
+     * 身份」——loadOrCreate 在无记录时会造一把没配对过的新密钥，拿它去 connect
+     * 永远认证失败，不能当作通道可用的信号。
+     */
+    fun loadIfPresent(): Identity? {
+        val storedKey = prefs.getString(KEY_PRIVATE, null) ?: return null
+        val storedPub = prefs.getString(KEY_PUBLIC, null) ?: return null
+        val storedCert = prefs.getString(KEY_CERT, null)
+        return runCatching { decode(storedKey, storedPub, storedCert) }.getOrNull()
+    }
+
     /** 读取已保存的身份；没有或损坏时生成一份并落盘。 */
     fun loadOrCreate(): Identity {
         val storedKey = prefs.getString(KEY_PRIVATE, null)

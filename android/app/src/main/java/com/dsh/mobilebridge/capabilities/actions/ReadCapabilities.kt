@@ -57,7 +57,11 @@ class GetStateCapability : Capability {
     override suspend fun execute(p: JSONObject, ctx: ExecContext): CapResult = CapResult.Ok(mapOf(
         "accessibilityOn" to (ctx.service?.isServiceConnected() ?: false),
         "canScreenshot" to (ctx.deviceSdk >= Build.VERSION_CODES.R && (ctx.service?.isServiceConnected() ?: false)),
-        "screenOn" to true
+        "screenOn" to true,
+        // shadow 交还闭环：与 InstructionExecutor.executeGetState 同字段。上下文缺失（纯 JVM 测试）
+        // 时 PowerManagerHolder 返回 false，与真实「未锁定」的宽松兜底一致。
+        "locked" to com.dsh.mobilebridge.PowerManagerHolder.isKeyguardLocked(),
+        "secure" to com.dsh.mobilebridge.PowerManagerHolder.isKeyguardSecureNow()
     ))
 
     override fun fallback(reason: String): CapResult = CapResult.Fail("unavailable", reason)

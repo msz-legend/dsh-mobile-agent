@@ -50,6 +50,12 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
 
+    <!-- A11yKeeper 自动恢复：服务被系统杀死/停用后，要把自身组件写回
+         Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES。该权限是 signature|privileged，
+         普通运行时无法申请，只能由自连 ADB / Shizuku / root 等通道授予；
+         没有时 A11yKeeper 走 NeedPermission 分支，自动降级为"不写"，不影响其它功能。 -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+
     <application
         android:name=".DshApplication"
         android:allowBackup="true"

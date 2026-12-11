@@ -53,6 +53,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.dsh.mobilebridge.control.Channel
 import com.dsh.mobilebridge.control.ChannelLabel
 import com.dsh.mobilebridge.control.ChannelStore
+import com.dsh.mobilebridge.control.EventJournal
 import com.dsh.mobilebridge.control.FallbackState
 import com.dsh.mobilebridge.control.RouteSelector
 import com.dsh.mobilebridge.control.WebSocketManager

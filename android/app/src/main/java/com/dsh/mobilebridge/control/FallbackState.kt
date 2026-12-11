@@ -125,7 +125,13 @@ object FallbackState {
         appendLine("错误码：${code.ifBlank { "—" }}")
         appendLine("通道：${channel.ifBlank { "—" }}")
         appendLine("发生时间：$stamp")
-        append("说明：$note")
+        appendLine("说明：$note")
+        val journal = EventJournal.dump()
+        if (journal.isNotBlank()) {
+            appendLine()
+            appendLine("—— 最近连接事件 ——")
+            append(journal)
+        }
     }
 
     /** 错误码兜底：WebView 的 description 可能为空，不能因此显示「错误码：null」。 */

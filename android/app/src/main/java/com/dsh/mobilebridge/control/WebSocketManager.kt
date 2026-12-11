@@ -81,7 +81,7 @@ class WebSocketManager(
             .Builder()
             .pingInterval(20, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)
-            .connectTimeout(10, TimeUnit.SECONDS)
+            .connectTimeout(8, TimeUnit.SECONDS)
             .build()
 
     private var webSocket: WebSocket? = null
@@ -204,7 +204,9 @@ class WebSocketManager(
                         reconnectAttempt = 0
                         consecutiveFailures = 0
                         appPingMisses = 0
+                        markActivity()
                         currentStatus = ConnectionStatus.CONNECTED
+                        EventJournal.record("ws-open", wsUrl)
                         Log.i(TAG, "WebSocket connected: $wsUrl")
                         startAppHeartbeat(ws)
                         // 画像上报：best-effort，失败不影响控制通道。
@@ -223,6 +225,7 @@ class WebSocketManager(
                         text: String,
                     ) {
                         if (gen != generation || intentionalDisconnect) return
+                        markActivity()
                         handleTextMessage(ws, text)
                     }
 
@@ -248,6 +251,7 @@ class WebSocketManager(
                         response: Response?,
                     ) {
                         if (gen != generation || intentionalDisconnect) return
+                        EventJournal.record("ws-fail", "${t.message ?: t.javaClass.simpleName} code=${response?.code ?: "-"}")
                         Log.w(TAG, "WebSocket failure: ${t.message}")
                         // 401 = 设备令牌已被桌面端撤销。立刻停掉本连接并通知宿主清除本地 token，
                         // 否则会用僵尸 token 无限重连 + WebView 白屏，用户也看不到扫码入口。
@@ -458,13 +462,16 @@ class WebSocketManager(
                     if (currentStatus != ConnectionStatus.CONNECTED || generation != myGen) break
                     appPingMisses++
                     if (appPingMisses >= 2) {
+                        EventJournal.record("ws-timeout", "2 app pings without pong")
                         Log.w(TAG, "2 app-layer pings without pong, reconnecting")
                         generation++
                         webSocket = null
                         ws.cancel()
+                        markActivity()
                         scheduleReconnect()
                         break
                     }
+                    markActivity()
                     send(ws, FrameCodec.encodePing())
                 }
             }
@@ -482,6 +489,7 @@ class WebSocketManager(
                         // 连续失败达阈值：请求宿主轮换到另一条通道。宿主切通道会重建
                         // WebSocketManager（旧的被 disconnect），故这里应停止本连接重连。
                         if (consecutiveFailures >= FAILOVER_AFTER_FAILURES) {
+                            EventJournal.record("failover", "after $consecutiveFailures failures on $wsUrl")
                             // 宿主容灾回调会走到 connectNow()/loadWebUi()/showWebLoading()，
                             // 直接触碰 WebView 与 View。此协程运行在 Dispatchers.IO，
                             // 必须切回主线程，否则会抛
@@ -494,7 +502,7 @@ class WebSocketManager(
                             // 无可用候选：不要无限加速重试，把计数钳制在阈值避免每次都回调。
                             consecutiveFailures = FAILOVER_AFTER_FAILURES - 1
                         }
-                        val delayMs = min(1000L * (1L shl min(reconnectAttempt, 5)), 30_000L)
+                        val delayMs = min(1000L * (1L shl min(reconnectAttempt, 4)), 15_000L)
                         val jitter = Random.nextLong(0, 200)
                         delay(delayMs + jitter)
                         reconnectAttempt++
@@ -510,10 +518,22 @@ class WebSocketManager(
     val reconnectAttemptCount: Int
         get() = reconnectAttempt
 
+    /**
+     * 最近一次 WS 活动（onOpen/任何收帧/发送 ping）的 elapsedRealtime。
+     * B3 看门狗用它判断「假在线」：CONNECTED 但长时间无活动 → 冻结网络下的死链。
+     */
+    private var lastActivityElapsedMs = 0L
+
+    fun lastActivityElapsedMs(): Long = lastActivityElapsedMs
+
+    private fun markActivity() {
+        lastActivityElapsedMs = android.os.SystemClock.elapsedRealtime()
+    }
+
     /** 下一次重连预计延迟（毫秒）；无重连任务在跑（首连/已连）时为 null。 */
     fun nextReconnectDelayMs(): Long? =
         if (reconnectJob?.isActive == true) {
-            min(1000L * (1L shl min(reconnectAttempt, 5)), 30_000L)
+            min(1000L * (1L shl min(reconnectAttempt, 4)), 15_000L)
         } else {
             null
         }
@@ -534,7 +554,7 @@ class WebSocketManager(
         /** 同一次进程内已弹过的最大 seq：重连/重放时 PC 重发通知不会重复弹。 */
         private const val MAX_SEEN_SEQ = 512
 
-        /** 连续重连失败多少次后触发通道容灾（每次间隔 1s→2s→4s...，约 7-15s）。 */
-        private const val FAILOVER_AFTER_FAILURES = 3
+        /** 连续重连失败多少次后触发通道容灾（每次间隔 1s→2s→4s...，约 3-7s）。 */
+        private const val FAILOVER_AFTER_FAILURES = 2
     }
 }

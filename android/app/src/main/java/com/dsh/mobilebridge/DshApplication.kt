@@ -7,7 +7,14 @@ import android.app.Application
 import android.util.Log
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewStartUpConfig
+import com.dsh.mobilebridge.a11y.A11yKeeper
+import com.dsh.mobilebridge.a11y.AndroidSecureSettingsAccess
+import com.dsh.mobilebridge.a11y.CompositeSecureSettingsAccess
+import com.dsh.mobilebridge.a11y.KeeperAction
+import com.dsh.mobilebridge.a11y.SelfAdbShellChannel
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
 
 /**
  * 进程级 WebView 预热：把「加载 WebView provider / 拉起渲染进程」从 Activity 首帧之后
@@ -21,9 +28,22 @@ import java.util.concurrent.Executors
 class DshApplication : Application() {
 
     companion object {
+        private const val TAG = "DshApplication"
+
         // A/B 开关：冷启动优化期用两次 Release 构建对比「预热 vs 不预热」，
         // 选出的值就是最终发布值；不是用户可配置项。
         private const val WEBVIEW_WARMUP_ENABLED = true
+
+        /** 自动恢复巡检周期：2s 足够快，又不会给 SettingsProvider 造成写放大。 */
+        private const val A11Y_CHECK_INTERVAL_SEC = 2L
+
+        // 用进程级引用而不是 serviceRef：服务被杀掉时 serviceRef 已经置空，
+        // 但 keeper 必须活着才能在下一个 tick 把服务写回启用列表。
+        @Volatile private var a11yKeeperRef: A11yKeeper? = null
+        private var a11yScheduler: ScheduledExecutorService? = null
+
+        /** 供 AccessibilityServiceImpl 的连接/断开钩子调用；未初始化时返回 null。 */
+        fun a11yKeeper(): A11yKeeper? = a11yKeeperRef
     }
 
     override fun onCreate() {
@@ -33,7 +53,55 @@ class DshApplication : Application() {
         // 这里只注入读取器，真正的 EncryptedSharedPreferences 初始化推迟到第一次用到。
         ShellDaemonBridge.localTokenProvider = { com.dsh.mobilebridge.wireless.DaemonTokenStore(this).readToken() }
         warmUpWebView()
+        startA11yKeeper()
         StartupInstrument.mark("app.onCreate.end")
+    }
+
+    /**
+     * 无障碍服务自动恢复巡检。组件名格式必须是 "包名/服务类全名"，与
+     * Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES 的存储格式一致，否则补写无效。
+     * 单线程 daemon：进程退出即止，不占后台 FGS 配额，也不拖慢冷启动。
+     */
+    private fun startA11yKeeper() {
+        try {
+            val keeper = A11yKeeper(
+                "$packageName/${AccessibilityServiceImpl::class.java.name}",
+                // 直写优先（App 被授予 WRITE_SECURE_SETTINGS 时零成本）；未授予时落到
+                // 自连 ADB 的 shell 通道借权——shell uid 天然可写 Settings.Secure。
+                CompositeSecureSettingsAccess(
+                    AndroidSecureSettingsAccess(this),
+                    SelfAdbShellChannel.create(this),
+                ),
+                { System.currentTimeMillis() },
+                // REBIND 的「移除→写回」之间必须真睡 REBIND_GAP_MS，否则两步写会被系统合并、
+                // 不触发重绑。重绑是罕见恢复路径，持锁 1s 不会卡住常规 tick（FixedDelay 会顺延）。
+                { Thread.sleep(it) },
+            )
+            a11yKeeperRef = keeper
+            val scheduler = Executors.newSingleThreadScheduledExecutor { runnable ->
+                Thread(runnable, "dsh-a11y-keeper").apply { isDaemon = true }
+            }
+            a11yScheduler = scheduler
+            scheduler.scheduleWithFixedDelay(
+                {
+                    // 定时线程里任何未捕获异常都会让后续调度静默停止，必须自己兜住。
+                    try {
+                        val result = keeper.check()
+                        if (result.action !is KeeperAction.None && result.action !is KeeperAction.Skipped) {
+                            Log.i(TAG, "a11y keeper: ${result.action} — ${result.detail}")
+                        }
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "a11y keeper check failed", t)
+                    }
+                },
+                A11Y_CHECK_INTERVAL_SEC,
+                A11Y_CHECK_INTERVAL_SEC,
+                TimeUnit.SECONDS,
+            )
+        } catch (t: Throwable) {
+            // 初始化失败不能拖垮 Application；Keeper 缺失时服务钩子走可选引用静默跳过。
+            Log.w(TAG, "a11y keeper init failed", t)
+        }
     }
 
     private fun warmUpWebView() {
