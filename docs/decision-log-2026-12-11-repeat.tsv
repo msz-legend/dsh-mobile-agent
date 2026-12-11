@@ -1,0 +1,6 @@
+ts	phase	decision	why	evidence	result
+2026-12-11T18:03+08:00	Gate1-边界	把进行中的闹钟闭环任务套 pipeline：DSL repeat 扩展 + clock-alarm 参数化 + 网关/真机端到端验证；不动 phone-plan-schema.js	用户 /vibe-dev-pipeline 参数 Yongzhge 为拼音误输，经确认沿用会话内已冻结边界	ask_user_question 回复（custom: 用这个的拼音，打错了）	accepted
+2026-12-11T23:20+08:00	Gate2-设计	repeat 采用预展开（expandRepeat 生成 N 份去 repeat 步），不做表达式/算术语义；仅 <int|$var>、∈[0,64]、0 省略、fail-closed	决策③防注入不破：delta 仍由调用方计算；预展开让主循环零改动（最小 diff）	lib/dsl-compiler.js expandRepeat；test/lib-pipeline.test.mjs repeat 测试	accepted
+2026-12-11T23:21+08:00	Gate2-设计	编译器按 MAX_STEPS_HARD=64 校验展开后总步数，而非默认 32	真实 minute delta 最多 59 次拨轮 + 基础步会超 32；64 是 plan 层绝对天花板，run 层预算另行生效	test repeat=50 过 / repeat=65 拒；dry-run 51 步编译成功	accepted
+2026-12-11T23:22+08:00	Gate3-冻结	repeat 语义冻结：整数/$var/0省略/fail-closed/硬上限64；fix-only	验收谓词已定义（RED→GREEN、292 全绿、dry-run 矩阵、真机落闹钟清理）	四场景 dry-run 矩阵输出 verified
+2026-12-11T23:23+08:00	Verify	RED→GREEN 已走：repeat 测试先失败后通过；全量 292/292；lint 0 error	测试先行防止语义漂移；全量回归防破坏其它 DSL 消费方（skill-runner 共用 renderSkillVariables）	npm test 292/292；lint-recipes total: 0 error(s)	verified

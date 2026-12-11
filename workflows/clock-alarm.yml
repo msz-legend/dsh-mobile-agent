@@ -1,0 +1,56 @@
+# 示例：APP 维度 skill + 原生步 + repeat 参数化拨轮，串联成一次设备工作流。
+# 编译：node scripts/run-workflow.mjs --file workflows/clock-alarm.yml --dry-run
+# 执行：拨轮 delta 依赖执行时刻，必须现场计算后经 --var 传入（见下方「调用时计算」）。
+#
+# 变量优先级：CLI --var > 步骤 vars > 本文件 vars。
+# 占位符 $name 为整串替换（与 skill-runner.renderSkillVariables 同语义）；
+# repeat 支持整数或 $var（整数 ∈ [0,64]，0 省略该步，缺变量/非整数 fail-closed）。
+name: clock-set-alarm
+description: 时钟 App 创建指定时间闹钟（launch → 开面板 skill → 调用时计算拨轮 delta → 保存确认）
+on_failure: stop_and_report
+vars:
+  # 演示默认值 = 2026-12-11 17:33 执行时刻 → 16:50 的 delta（真实执行必须用 --var 覆盖）。
+  hour_down_swipes: 1      # hour 列下拨次数（目标小时 < 面板默认小时）
+  minute_up_swipes: 17     # minute 列上拨次数（+1 格/次）
+steps:
+  # 1. 原生步：拉起时钟 App（launch_app 是 LOW 风险 cap）
+  - cap: launch_app
+    args:
+      package: com.coloros.alarmclock
+
+  # 2. expect 糖：等闹钟列表稳定（编译为 wait_ui 设备步，决策⑦）
+  # 注意：设备端帧超时默认 15s（WebSocketManager withTimeout(frame.timeoutMs)），
+  # 单步 wait_ui 的 timeoutMs 必须 ≤ ~10s 才能安全落在帧预算内（冷启动实测 ~8s）。
+  # FAB 真实 id 是 coui_floating_button_main_fab（不叫 floatingActionButton）。
+  - expect:
+      by: resourceId
+      value: com.coloros.alarmclock:id/coui_floating_button_main_fab
+      timeoutMs: 10000
+
+  # 3. APP 维度 skill：打开「新建闹钟」面板（skill 只封装可复用的确定性部分）
+  - skill: oppo-clock-new-alarm
+
+  # 4. 调用时计算（关键！）：面板滚轮默认 = 执行时刻，每步 swipe 精确拨 ±1 格
+  #    （185px、400ms，向下拨=减小；2026-12-11 A/B 实测，17:32→16:50 全程无漂移）。
+  #    hour 列 x=330，minute 列 x=720（dispatchGesture/ui-tree 坐标空间 1256×2760）。
+  #    delta = 目标 − 执行时刻，跨小时进位自行换算（如 17:32→16:50 = hour-1, minute+18）。
+  #    hour_down_swipes / minute_up_swipes 必须 --var 传入按当时执行时刻计算的值。
+  # ---- hour：下拨（若目标小时更大则把 down 坐标换成上拨并给 minute 逻辑相应调整）----
+  - cap: swipe
+    args: { fromX: 330, fromY: 660, toX: 330, toY: 845, durationMs: 400 }
+    repeat: $hour_down_swipes
+  # ---- minute：上拨 +1 格/次 ----
+  - cap: swipe
+    args: { fromX: 720, fromY: 660, toX: 720, toY: 475, durationMs: 400 }
+    repeat: $minute_up_swipes
+
+  # 5. 保存（完成按钮；text 选择器在面板内唯一）
+  - cap: tap
+    args:
+      selector: { by: text, value: 完成, matchIndex: 0 }
+
+  # 6. 语义等待：新闹钟出现在列表（文本匹配"响一次"所在行）
+  - expect:
+      by: text
+      value: 响一次
+      timeoutMs: 5000

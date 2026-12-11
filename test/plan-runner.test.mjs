@@ -144,3 +144,18 @@ test('R7 invalid plan rejected before any approval', async () => {
   assert.equal(result.status, 'error')
   assert.equal(h.approvals.length, 0)
 })
+
+test('R8 repeat 展开的计划可越过默认 32 步、受硬上限 64 约束', async () => {
+  const h = harness()
+  const steps = Array.from({ length: 40 }, () => ({ cap: 'get_ui_tree', args: {} }))
+  const result = await run({ steps }, h)
+  assert.equal(result.status, 'ok', JSON.stringify(result.error ?? {}))
+  assert.equal(h.approvals.length, 1)
+  assert.equal(h.executions[0].payload.steps.length, 40)
+
+  const h2 = harness()
+  const overHard = await run({ steps: Array.from({ length: 65 }, () => ({ cap: 'get_ui_tree', args: {} })) }, h2)
+  assert.equal(overHard.status, 'error')
+  assert.equal(overHard.error.code, 'invalid_plan')
+  assert.equal(h2.approvals.length, 0)
+})
