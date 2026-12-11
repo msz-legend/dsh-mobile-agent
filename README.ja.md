@@ -14,7 +14,7 @@
   <a href="https://github.com/msz-legend/dsh-mobile-agent/releases/latest"><img alt="Android 10+" src="https://img.shields.io/badge/Android-10%2B-4B67B4?style=flat-square&logo=android&logoColor=white&labelColor=2B3245"></a>
   <a href="https://nodejs.org"><img alt="Node v22+" src="https://img.shields.io/badge/Node-v22%2B-4B67B4?style=flat-square&logo=node.js&logoColor=white&labelColor=2B3245"></a>
   <a href="./LICENSE"><img alt="ライセンス Apache-2.0" src="https://img.shields.io/badge/%E3%83%A9%E3%82%A4%E3%82%BB%E3%83%B3%E3%82%B9-Apache--2.0-4B67B4?style=flat-square&labelColor=2B3245"></a>
-  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases"><img alt="バージョン v0.8.5" src="https://img.shields.io/badge/%E3%83%90%E3%83%BC%E3%82%B8%E3%83%A7%E3%83%B3-v0.8.5-4B67B4?style=flat-square&labelColor=2B3245"></a>
+  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases"><img alt="バージョン v0.8.6" src="https://img.shields.io/badge/%E3%83%90%E3%83%BC%E3%82%B8%E3%83%A7%E3%83%B3-v0.8.6-4B67B4?style=flat-square&labelColor=2B3245"></a>
 </p>
 
 <p align="center">
@@ -26,10 +26,10 @@
 <a id="download"></a>
 <h3 align="center">Android APP をダウンロード</h3>
 
-<p align="center">最新の APK は GitHub Releases から入手できます（v0.8.5、約 14 MB、Android 10+）。</p>
+<p align="center">最新の APK は GitHub Releases から入手できます（v0.8.6、約 14 MB、Android 10+）。</p>
 
 <p align="center">
-  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.8.5/dsh-mobile-agent-v0.8.5.apk"><img alt="GitHub Releases からダウンロード" src="https://img.shields.io/badge/GitHub%20Releases-%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89%20APK-4B67B4?style=for-the-badge&logo=github&logoColor=white&labelColor=2B3245"></a>
+  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.8.6/dsh-mobile-agent-v0.8.6.apk"><img alt="GitHub Releases からダウンロード" src="https://img.shields.io/badge/GitHub%20Releases-%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89%20APK-4B67B4?style=for-the-badge&logo=github&logoColor=white&labelColor=2B3245"></a>
 </p>
 
 <p align="center">

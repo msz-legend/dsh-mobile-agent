@@ -1,6 +1,6 @@
 {
   "name": "dsh-mobile-bridge",
-  "version": "0.8.5",
+  "version": "0.8.6",
   "private": true,
   "type": "module",
   "description": "用手机浏览器安全接入 DSH Desktop：密码绑定、流式回显、工具审批（once / always / reject），内置 SakuraFrp 免费穿透。",
