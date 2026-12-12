@@ -63,6 +63,7 @@ import { createEdge } from './lib/edge.js'
 import { createCloudflared } from './lib/cloudflared.js'
 import { createSakuraFrp } from './lib/sakurafrp.js'
 import { createHostLogin } from './lib/host-login.js'
+import { resolveLaunchUrl } from './lib/host-launch-url.js'
 import { registerRoutes, DEVICE_COOKIE } from './lib/routes.js'
 import { createPhoneNotifier } from './lib/phone-notify.js'
 import { lanAddresses, resolvePublicBase } from './lib/tunnel.js'
@@ -1875,12 +1876,13 @@ export function apply(ctx, raw) {
       const port = scoped.webServer.port
       config.dshPort = port
       const getLaunchUrl = () => {
-        try {
-          return scoped.connection.authenticatedUrl(`http://127.0.0.1:${port}/`)
-        } catch (error) {
-          log('authenticatedUrl unavailable:', error?.message ?? error)
-          return undefined
-        }
+        return resolveLaunchUrl({
+          ctx: scoped,
+          webServer: scoped.webServer,
+          connection: scoped.connection,
+          port,
+          log,
+        })
       }
       const hostLogin = createHostLogin({ getLaunchUrl, log })
 
