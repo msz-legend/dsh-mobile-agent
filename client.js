@@ -284,6 +284,15 @@ window.__ModuleLoader__.load({
         ? '需要管理员权限：请以管理员身份运行 DSH 后重试；或在管理员 PowerShell 执行 cloudflared service install <token>。'
         : 'Needs admin: run DSH as administrator and retry, or run `cloudflared service install <token>` in an admin PowerShell.',
       cfSvcNote: ZH ? '已交由系统服务托管：开机自启，DSH/Desktop 重启不影响连接。' : 'Tunnel is hosted by the OS service: auto-start on boot, independent of DSH/Desktop restarts.',
+      wdNote: ZH ? '隧道看门狗：每分钟核对服务与公网入口，异常自动拉起并通知手机。' : 'Tunnel watchdog: checks the service and public entry each minute, restarts on failure, notifies the phone.',
+      wdLast: ZH ? '上次动作' : 'Last action',
+      fwCheck: ZH ? '检查入站防火墙' : 'Check inbound firewall',
+      fwLoading: ZH ? '正在检查入站防火墙规则…' : 'Checking inbound firewall rules…',
+      fwNone: ZH ? '入站防火墙：无阻止规则 ✓' : 'Inbound firewall: no blocking rules ✓',
+      fwFound: ZH ? '入站防火墙发现阻止规则：' : 'Inbound firewall blocking rules found: ',
+      fwUnblock: ZH ? '移除这些阻止规则' : 'Remove these blocking rules',
+      fwUnblocked: ZH ? '已移除，手机会自动重连。' : 'Removed; the phone will reconnect on its own.',
+      fwErr: ZH ? '防火墙检查失败：' : 'Firewall check failed: ',
       tsNote: ZH
         ? '⚠ 仅适合国外用户：国内网络无法稳定登录与中继，国内用户请改用 SakuraFrp 免费穿透。'
         : '⚠ Overseas users only: sign-in and relays are unreliable in mainland China — use SakuraFrp instead.',
@@ -2304,6 +2313,36 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       react.useEffect(() => {
         load()
       }, [])
+      // 防火墙守卫：点按钮才检测（要起 PowerShell，不拖慢设置页首屏）。
+      const [fw, setFw] = react.useState(undefined)
+      const checkFw = () => {
+        setFw({ loading: true })
+        fetch(BASE + '/firewall.json', { credentials: 'same-origin' })
+          .then((r) => r.json())
+          .then((j) => setFw(j && j.ok ? { blockers: j.blockers || [] } : { error: j && j.error }))
+          .catch(() => setFw({ error: 'network' }))
+      }
+      const unblockFw = () => {
+        if (busy !== '' || !fw || !fw.blockers) return
+        setBusy('fw')
+        fetch(BASE + '/firewall/unblock', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ names: fw.blockers.map((b) => b.name) }),
+        })
+          .then((r) => r.json())
+          .then((j) => {
+            setBusy('')
+            setMsg(j && j.ok ? T.fwUnblocked : T.tsFail + (j && j.error ? ' ' + j.error : ''))
+            setFw(undefined)
+            checkFw()
+          })
+          .catch(() => {
+            setBusy('')
+            setMsg(T.tsFail)
+          })
+      }
       const save = () => {
         if (busy !== '') return
         if (token.trim().length < 20) {
@@ -2409,6 +2448,25 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
           ? h('div', { className: 'dmb-muted' }, `${T.cfReachable}: ${st.reachable ? '✓' : '✗'}`)
           : null,
         svcText ? h('div', { className: 'dmb-muted' }, svcText) : null,
+        st && st.watchdog
+          ? h('div', { className: 'dmb-muted' }, `${T.wdNote}${st.watchdog.lastAction ? `（${T.wdLast}: ${st.watchdog.lastAction}）` : ''}`)
+          : null,
+        h(
+          'div',
+          { className: 'dmb-device-actions' },
+          h('button', { type: 'button', className: 'dmb-btn', onClick: checkFw, disabled: busy !== '' || (fw && fw.loading) }, T.fwCheck),
+          fw && fw.loading ? h('div', { className: 'dmb-muted' }, T.fwLoading) : null,
+          fw && !fw.loading && fw.error ? h('div', { className: 'dmb-muted' }, T.fwErr + fw.error) : null,
+          fw && !fw.loading && !fw.error && fw.blockers.length === 0 ? h('div', { className: 'dmb-muted' }, T.fwNone) : null,
+          fw && !fw.loading && !fw.error && fw.blockers.length > 0
+            ? h(
+                'div',
+                null,
+                h('div', { className: 'dmb-muted' }, T.fwFound + fw.blockers.map((b) => b.display || b.name).join('、')),
+                h('button', { type: 'button', className: 'dmb-btn primary', onClick: unblockFw, disabled: busy !== '' }, T.fwUnblock),
+              )
+            : null,
+        ),
         h('input', {
           type: 'password',
           placeholder: T.cfTokenPh,

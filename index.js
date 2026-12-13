@@ -60,6 +60,7 @@ import {
   validatePhoneControlAction,
 } from './lib/phone-control.js'
 import { createEdge } from './lib/edge.js'
+import { startTunnelWatchdog } from './lib/tunnel-watchdog.js'
 import { createCloudflared } from './lib/cloudflared.js'
 import { createSakuraFrp } from './lib/sakurafrp.js'
 import { createHostLogin } from './lib/host-login.js'
@@ -1771,6 +1772,7 @@ export function apply(ctx, raw) {
   const LAN_WATCH_INTERVAL_MS = 30_000
   let lastLanSignature
   let lanWatcher = undefined
+  let tunnelWatchdog = undefined
   const broadcastChannelsChanged = () => {
     try {
       controlPlane?.channelsChanged?.()
@@ -1926,6 +1928,18 @@ export function apply(ctx, raw) {
           port: config.edgePort,
           bindings: edge?.bindings?.() ?? [],
         }),
+        // 看门狗在 edge 启动后才创建，这里惰性读取供设置页展示。
+        getWatchdogStatus: () =>
+          tunnelWatchdog?.state
+            ? {
+                lastTickAt: tunnelWatchdog.state.lastTickAt,
+                lastServiceState: tunnelWatchdog.state.lastServiceState,
+                lastProbeOk: tunnelWatchdog.state.lastProbeOk,
+                streak: tunnelWatchdog.state.streak,
+                lastAction: tunnelWatchdog.state.lastAction,
+                lastFix: tunnelWatchdog.state.lastFix,
+              }
+            : null,
         // 手机创建工作区要弹桌面目录对话框。这里延迟读取宿主服务，
         // 避免插件比 picker 后端先激活时拿到 undefined。
         pickDirectory: async (signal) => {
@@ -1954,6 +1968,25 @@ export function apply(ctx, raw) {
         if (config.tunnelEnabled) {
           // P0-7：隧道启动失败绝不宕进程 —— 记日志，保留 edge 继续运行（局域网直连仍可用）。
           Promise.resolve(tunnel.start()).catch((error) => log('tunnel start failed:', error?.message ?? String(error)))
+        }
+        // 隧道看门狗：serviceManaged=true 时每分钟核对服务与公网入口，异常自动拉起并推手机通知。
+        try {
+          tunnelWatchdog = startTunnelWatchdog({
+            storeDir,
+            config,
+            deps: {
+              log,
+              notify: (payload) => {
+                try {
+                  controlPlane?.notifyPhone?.(payload)
+                } catch (error) {
+                  log('watchdog notify failed:', error?.message ?? error)
+                }
+              },
+            },
+          })
+        } catch (error) {
+          log(`tunnel watchdog failed to start: ${String(error?.message ?? error)}`)
         }
       })
 
@@ -1988,6 +2021,12 @@ export function apply(ctx, raw) {
             /* ignore */
           }
           lanWatcher = undefined
+          try {
+            tunnelWatchdog?.stop?.()
+          } catch {
+            /* ignore */
+          }
+          tunnelWatchdog = undefined
           try {
             tunnel?.stop?.()
           } catch {
