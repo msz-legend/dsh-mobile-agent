@@ -385,6 +385,29 @@ await test('notifyPhone sends notify frame only to online devices with increasin
   assert.equal(plane.notifyPhone({ title: '任务完成', body: 'x' }), 0, '设备离线时不下发')
 })
 
+// N2) notifyPhoneReliable：离线入队、重连冲刷、同槽后到覆盖、空通知不入队（C 场景 2060 丢失回归）
+await test('notifyPhoneReliable queues while offline and flushes on reconnect', async () => {
+  const { plane, logs } = makePlane()
+  assert.equal(plane.notifyPhoneReliable({ kind: 'system', title: '隧道已恢复', body: '已自动启动', notificationId: 2060 }), 0)
+  assert.ok(logs.some((l) => l.includes('2060 queued for reconnect')), '离线通知应入重连队列')
+  assert.equal(plane.notifyPhoneReliable({ title: ' ', body: 'x', notificationId: 2061 }), 0)
+  assert.ok(!logs.some((l) => l.includes('2061 queued')), '空通知不得入队')
+  // 同 notificationId 后到覆盖先到（Android 同槽替换，服务器只留最新一条）
+  assert.equal(plane.notifyPhoneReliable({ kind: 'system', title: '隧道已恢复(2)', body: '仍正常', notificationId: 2060 }), 0)
+  const ws = new MockWS()
+  plane.register('dev_test', ws)
+  const notifies = ws.sent.map((f) => parseTextFrame(f)).filter((f) => f && f.type === 'notify')
+  assert.equal(notifies.length, 1, '同槽通知只重放一条')
+  assert.equal(notifies[0].title, '隧道已恢复(2)')
+  assert.equal(notifies[0].notificationId, 2060)
+  // 冲刷后队列清空：其他设备后连上不再重复收
+  const ws2 = new MockWS()
+  plane.register('dev_other', ws2)
+  assert.equal(ws2.sent.filter((f) => parseTextFrame(f)?.type === 'notify').length, 0)
+  plane.stop()
+})
+
+
 // N2) 手机上行 ping 必须回 pong —— 手机端连续 2 次收不到 pong 就自行断线重连，
 //     服务端不回会导致连接每 ~40s 被掐断一次，指令落在重连空窗里。
 await test('device ping is answered with pong', async () => {

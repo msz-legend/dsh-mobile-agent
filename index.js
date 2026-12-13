@@ -1978,7 +1978,8 @@ export function apply(ctx, raw) {
               log,
               notify: (payload) => {
                 try {
-                  controlPlane?.notifyPhone?.(payload)
+                  // 隧道故障时手机 WS 往往也断，notifyPhone 必 0 送达；用可靠版暂存，重连冲刷。
+                  controlPlane?.notifyPhoneReliable?.(payload) ?? controlPlane?.notifyPhone?.(payload)
                 } catch (error) {
                   log('watchdog notify failed:', error?.message ?? error)
                 }
