@@ -63,4 +63,39 @@ class ChannelStoreTest {
         )
         assertEquals("https://backup.example", next?.base)
     }
+
+    /**
+     * C 场景回归：[primary, tailscale, lan] 三通道且隧道全挂时，旧的
+     * 「只排除上一个目标」逻辑在 primary↔tailscale 间无限乒乓，LAN 永远轮不上
+     * （实测 16 次翻转零次 LAN 尝试）。带整轮历史后第三跳必须落到 LAN。
+     */
+    @Test
+    fun `failover sweep reaches lan after public channels failed this episode`() {
+        val three = listOf(
+            Channel("primary", "主通道", "primary", "https://dsh.example"),
+            Channel("tailscale-funnel", "Funnel", "tailscale", "https://funnel.example"),
+            Channel("lan", "局域网", "lan", "http://192.168.0.109:8787"),
+        )
+        val next = ChannelStore.nextFailover(
+            channels = three,
+            currentBase = "https://funnel.example",
+            failedBases = listOf("https://dsh.example", "https://funnel.example"),
+        )
+        assertEquals("http://192.168.0.109:8787", next?.base)
+    }
+
+    @Test
+    fun `failover restarts sweep from best rank after full round tried`() {
+        val three = listOf(
+            Channel("primary", "主通道", "primary", "https://dsh.example"),
+            Channel("tailscale-funnel", "Funnel", "tailscale", "https://funnel.example"),
+            Channel("lan", "局域网", "lan", "http://192.168.0.109:8787"),
+        )
+        val next = ChannelStore.nextFailover(
+            channels = three,
+            currentBase = "http://192.168.0.109:8787",
+            failedBases = listOf("https://dsh.example", "https://funnel.example", "http://192.168.0.109:8787"),
+        )
+        assertEquals("https://dsh.example", next?.base)
+    }
 }

@@ -79,15 +79,31 @@ object ChannelStore {
         channels: List<Channel>,
         currentBase: String?,
         lastFailedBase: String?,
+    ): Channel? = nextFailover(channels, currentBase, listOfNotNull(lastFailedBase))
+
+    /**
+     * 带本轮故障记忆的容灾轮换。只排除「上一个目标」（lastFailedBase）会让
+     * [primary, tailscale, lan] 三个候选退化成 primary↔tailscale 无限乒乓——
+     * 只要更高 rank 的通道永远有一个不是 current，rank 最低者（局域网）永远
+     * 不被尝试（C 场景实测 16 次翻转零次 LAN 尝试）。failedBases 传入本轮
+     * 故障以来已尝试过的通道：先按 rank 试未试过的；全部试过一轮后再从 rank
+     * 最高（数值最小）重新开始扫描，保证每个候选每轮至少被试一次。
+     */
+    fun nextFailover(
+        channels: List<Channel>,
+        currentBase: String?,
+        failedBases: List<String>,
     ): Channel? {
         if (channels.isEmpty()) return null
         val current = normalize(currentBase)
-        val failed = normalize(lastFailedBase)
-        val candidates = channels.filter { c ->
+        val failed = failedBases.mapNotNull { normalize(it) }.toSet()
+        val eligible = channels.filter { c ->
             val b = normalize(c.base)
-            b != null && b != current && b != failed
+            b != null && b != current
         }
-        return candidates.minByOrNull { failoverRank(it) }
+        if (eligible.isEmpty()) return null
+        val untried = eligible.filter { normalize(it.base) !in failed }
+        return (untried.ifEmpty { eligible }).minByOrNull { failoverRank(it) }
     }
 
     private fun failoverRank(channel: Channel): Int =

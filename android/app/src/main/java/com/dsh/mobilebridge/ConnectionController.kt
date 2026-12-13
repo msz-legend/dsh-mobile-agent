@@ -76,6 +76,9 @@ object ConnectionController {
 
     @Volatile private var lastRouteSwitchAtMs = 0L
 
+    /** 本轮故障（自上次成功连接起）已尝试过的通道，容灾轮换用；连上/手动切即清空。 */
+    private val failoverEpisode = java.util.Collections.synchronizedList(mutableListOf<String>())
+
     @Volatile private var pendingUiReload = false
     private var recoveryJob: Job? = null
     private var routeJob: Job? = null
@@ -199,6 +202,7 @@ object ConnectionController {
         }
         store.publicBase = base
         store.lastFailoverBase = null
+        resetFailoverEpisode()
         EventJournal.record("switch-channel", "-> ${label.ifEmpty { base }}")
         Log.i(TAG, "switch channel -> ${label.ifEmpty { ChannelLabel.shortLabel(baseKind(channels, base)) }} ($base)")
         connectInternal(forceUiReload = true)
@@ -211,19 +215,28 @@ object ConnectionController {
         val store = authStore ?: return false
         val channels = ChannelStore.parse(store.channelsJson)
         if (channels.size < 2) return false
-        val next = ChannelStore.nextFailover(channels, store.publicBase, store.lastFailoverBase) ?: return false
-        val base = ChannelStore.normalize(next.base) ?: return false
         val current = ChannelStore.normalize(store.publicBase)
+        // 整轮故障历史（含当前失败通道）：让 LAN 等低 rank 通道在公网全挂时也能被试到，
+        // 而非在 primary↔tailscale 间无限乒乓（C 场景实测 16 次翻转、零次 LAN 尝试）。
+        val history = failoverEpisode.toList() + listOfNotNull(current)
+        val next = ChannelStore.nextFailover(channels, current, history) ?: return false
+        val base = ChannelStore.normalize(next.base) ?: return false
         val primary = channels.firstOrNull { it.kind.equals("primary", ignoreCase = true) }
         if (current != null && primary != null && current == ChannelStore.normalize(primary.base)) {
             primaryUnhealthyUntilMs = SystemClock.elapsedRealtime() + PRIMARY_FAILURE_COOLDOWN_MS
         }
+        if (current != null && current !in failoverEpisode) failoverEpisode.add(current)
         store.publicBase = base
         store.lastFailoverBase = base
-        EventJournal.record("auto-failover", "-> ${next.label} ($base)")
-        Log.i(TAG, "auto-failover -> ${next.label} ($base)")
+        EventJournal.record("auto-failover", "-> ${next.label} ($base) tried=${failoverEpisode.size + 1}/${channels.size}")
+        Log.i(TAG, "auto-failover -> ${next.label} ($base) episode=$failoverEpisode")
         connectInternal(forceUiReload = true)
         return true
+    }
+
+    /** 通道连上或手动切通道即认为本轮故障结束，清空轮换历史。 */
+    private fun resetFailoverEpisode() {
+        failoverEpisode.clear()
     }
 
     private fun connectInternal(forceUiReload: Boolean) {
@@ -317,6 +330,7 @@ object ConnectionController {
         lastStatus = status
         withActivity { it.applyConnectionStatus(status) }
         if (status != WebSocketManager.ConnectionStatus.CONNECTED) return
+        resetFailoverEpisode()
 
         val store = authStore ?: return
         val channels = ChannelStore.parse(store.channelsJson)
