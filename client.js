@@ -4651,25 +4651,53 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
     }
 
     /**
-     * 窄屏打开会话时不自动唤起输入法。
+     * 窄屏时不让宿主的 programmatic composer 聚焦唤起输入法。
      *
-     * 宿主打开会话后会把 composer（contenteditable 的 [data-composer-input]）自动聚焦，
-     * 移动端浏览器随之弹出软键盘，遮住刚打开的会话，用户还没看清内容就被挡住。
-     * 这里只在「刚点开某个会话」后的短窗口内，把「非用户主动点输入框」而产生的 composer
-     * 聚焦立即失焦；用户主动点输入框（指针落在 composer 内）则照常放行 —— 想打字时键盘即到。
+     * 宿主会在多个时机自动聚焦 composer（contenteditable 的 [data-composer-input]）：
+     * 刚点开会话时、流式输出期间 phase 切换 / DOM 重渲染 re-mount 时、流结束后准备下一轮时。
+     * 移动端浏览器随之弹出软键盘，遮住会话内容，流式期间还会反复弹出。
+     * 这里把「非用户主动产生的 composer 聚焦」立即失焦，规则（仅窄屏 data-dmb-narrow="1" 生效）：
+     *  1) 刚点开会话的 2s 抑制窗内失焦（原行为，保留）；
+     *  2) 宿主处于流式输出（[data-phase="active"] / [data-content-phase="active"] 命中）时，
+     *     即使在 2s 窗外也失焦 —— 覆盖流式期间 re-mount 反复重聚焦弹键盘的场景；
+     *  3) 用户主动点输入框（指针 1500ms 内落在 composer 上）照常放行 —— 想打字时键盘即到；
+     *  4) 用户正在 composer 里打字（keydown/input/beforeinput 后 5s 内）时绝不失焦，
+     *     防止 re-mount 重聚焦把用户正在使用的键盘强行收起。
+     * 判定抽为纯函数 shouldBlurComposerFocus（零 DOM 依赖），node:test 从本文件源码抽出直测；
      * 桌面宽屏不受影响。
      */
     function installNoAutoKeyboardOnOpen() {
       if (typeof document === 'undefined') return
       const COMPOSER = '[data-composer-input="true"]'
+      const STREAMING = '[data-phase="active"], [data-content-phase="active"]'
+      const TYPING_WINDOW_MS = 5000
       let suppressUntil = 0
+      let userTypingUntil = 0
       let pointerTarget = null
       let pointerAt = 0
+      /**
+       * 纯判定：一次 composer focusin 是否应立即失焦。入参全为基本类型、零 DOM 依赖；
+       * test/ime-suppression.test.mjs 按花括号配对从本文件源码抽出该函数做决策表单测。
+       */
+      function shouldBlurComposerFocus(input) {
+        if (input.narrow !== true) return false
+        if (input.isComposer !== true) return false
+        if (input.userTypingActive === true) return false // 用户正在打字：任何情况都不抢键盘
+        if (input.fromComposer === true) return false // 指针刚点过 composer：用户主动聚焦放行
+        if (input.now < input.suppressUntil) return true // 刚点开会话的 2s 抑制窗（原行为保留）
+        if (input.streamingActive === true) return true // 流式期宿主 re-mount 的 programmatic 重聚焦
+        return false
+      }
       const markPointer = (event) => {
         pointerTarget = event.target
         pointerAt = Date.now()
         const target = event.target instanceof Element ? event.target : null
         if (target !== null && target.closest(COMPOSER) !== null) suppressUntil = 0 // 用户主动点输入框，撤销抑制
+      }
+      const markUserTyping = (event) => {
+        const target = event.target instanceof Element ? event.target : null
+        if (target === null || target.closest(COMPOSER) === null) return // 只认 composer 内的打字
+        userTypingUntil = Date.now() + TYPING_WINDOW_MS
       }
       const blurComposer = () => {
         const el = document.activeElement
@@ -4684,18 +4712,38 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       document.addEventListener('pointerdown', markPointer, true)
       document.addEventListener('touchstart', markPointer, true)
       document.addEventListener('mousedown', markPointer, true)
+      document.addEventListener('keydown', markUserTyping, true)
+      document.addEventListener('input', markUserTyping, true)
+      document.addEventListener('beforeinput', markUserTyping, true)
       document.addEventListener(
         'focusin',
         (event) => {
-          if (document.documentElement.getAttribute('data-dmb-narrow') !== '1') return
-          if (Date.now() >= suppressUntil) return
-          const el = event.target
-          if (!(el instanceof Element) || !el.matches(COMPOSER)) return
+          // 窄屏先短路：宽屏不做任何新增工作（行为与老版本完全一致）。
+          const narrow = document.documentElement.getAttribute('data-dmb-narrow') === '1'
+          if (!narrow) return
+          const el = event.target instanceof Element ? event.target : null
+          if (el === null) return
+          const now = Date.now()
+          const isComposer = el.matches(COMPOSER)
           const fromComposer =
             pointerTarget instanceof Element &&
             (el === pointerTarget || el.contains(pointerTarget)) &&
-            Date.now() - pointerAt < 1500
-          if (fromComposer) return
+            now - pointerAt < 1500
+          // 只有真正聚焦到 composer 才做一次现场流式检测（focusin 低频，开销可忽略）。
+          const streamingActive = isComposer ? document.querySelector(STREAMING) !== null : false
+          if (
+            !shouldBlurComposerFocus({
+              narrow,
+              isComposer,
+              userTypingActive: now < userTypingUntil,
+              fromComposer,
+              now,
+              suppressUntil,
+              streamingActive,
+            })
+          ) {
+            return
+          }
           try {
             el.blur()
           } catch {
