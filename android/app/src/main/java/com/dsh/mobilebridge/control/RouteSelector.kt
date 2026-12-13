@@ -83,4 +83,32 @@ object RouteSelector {
         "tailscale" -> if (localNetwork && lanReachable) 3 else 2
         else -> null
     }
+
+    /** 评估中用于查询某通道在当前网络下的优先级（rank 越小越优）；null 表示该通道不可用。 */
+    internal fun rankOf(
+        kind: String,
+        localNetwork: Boolean,
+        lanReachable: Boolean,
+        primaryHealthy: Boolean,
+    ): Int? = rank(kind, localNetwork, lanReachable, primaryHealthy)
+
+    /**
+     * 粘性守卫纯判定：当前通道已连接时，仅当候选通道 rank 比当前通道严格优
+     * 至少 [RANK_STICKY_GAIN_MIN]（2 级）才值得切断健康连接重建（每次切换都会整页
+     * reload WebView）。rank 不可用（null）的候选或当前通道一律不放行。
+     *
+     * @param currentRank 当前通道在当前网络下的 rank；null 表示当前通道在当前网络下不可用
+     *                   （如冷却中的主通道），此时允许切换。
+     */
+    internal fun shouldSwitchForRankGain(
+        currentRank: Int?,
+        targetRank: Int?,
+        minGain: Int = RANK_STICKY_GAIN_MIN,
+    ): Boolean {
+        if (targetRank == null) return false
+        if (currentRank == null) return true
+        return currentRank - targetRank >= minGain
+    }
+
+    private const val RANK_STICKY_GAIN_MIN = 2
 }

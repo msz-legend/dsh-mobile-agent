@@ -554,7 +554,9 @@ class WebSocketManager(
         /** 同一次进程内已弹过的最大 seq：重连/重放时 PC 重发通知不会重复弹。 */
         private const val MAX_SEEN_SEQ = 512
 
-        /** 连续重连失败多少次后触发通道容灾（每次间隔 1s→2s→4s...，约 3-7s）。 */
-        private const val FAILOVER_AFTER_FAILURES = 2
+        /** 连续重连失败多少次后触发通道容灾（每次间隔 1s→2s→4s...，约 3-7s）。
+         *  2 次阈值过敏感：主通道短暂抖动就切到备份，叠加主通道恢复回切形成 flapping。
+         *  提高到 3 次让瞬时抖动被退避重连吸收（累计约 3s→7s→15s）。 */
+        private const val FAILOVER_AFTER_FAILURES = 3
     }
 }

@@ -439,6 +439,7 @@ object ConnectionController {
         val phoneIp = currentWifiIp()
         val lanHost = lanChannel?.let { SubnetMatcher.hostOf(it.base) }
         val crossSubnet = SubnetMatcher.sameSubnet(phoneIp, lanHost) == false
+        val primaryHealthyNow = SystemClock.elapsedRealtime() >= primaryUnhealthyUntilMs
         val lanReachable =
             when {
                 !localNet || lanBase == null -> false
@@ -454,9 +455,42 @@ object ConnectionController {
                 currentBase = current,
                 transport = currentTransport,
                 lanReachable = lanReachable,
-                primaryHealthy = SystemClock.elapsedRealtime() >= primaryUnhealthyUntilMs,
+                primaryHealthy = primaryHealthyNow,
             )
         val target = decision.channel ?: return false
+        // 粘性守卫：当前通道 WS 健康（CONNECTED）时，不为小幅 rank 改善切断健康连接。
+        // 每次切通道都 connectInternal(forceUiReload=true) → WebView 整页 reload，
+        // "看着看着页面就重载"比小幅 rank 收益更伤体验；只有候选通道 rank 严格优
+        // ≥2 级（如蜂窝下 backup→primary）或当前通道在当前网络下不可用（rank=null）
+        // 才放行。当前连接不健康（非 CONNECTED）时照旧切换。
+        if (lastStatus == WebSocketManager.ConnectionStatus.CONNECTED) {
+            val targetChannel = channels.firstOrNull { ChannelStore.normalize(it.base) == target.base }
+            val currentChannel = channels.firstOrNull { ChannelStore.normalize(it.base) == current }
+            val targetRank = targetChannel?.let {
+                RouteSelector.rankOf(
+                    kind = it.kind,
+                    localNetwork = localNet,
+                    lanReachable = lanReachable,
+                    primaryHealthy = primaryHealthyNow,
+                )
+            }
+            val currentRank = currentChannel?.let {
+                RouteSelector.rankOf(
+                    kind = it.kind,
+                    localNetwork = localNet,
+                    lanReachable = lanReachable,
+                    primaryHealthy = primaryHealthyNow,
+                )
+            }
+            if (!RouteSelector.shouldSwitchForRankGain(currentRank, targetRank)) {
+                EventJournal.record(
+                    "route-sticky",
+                    "$reason: keep current (${currentChannel?.let { ChannelLabel.shortLabel(it.kind) } ?: current}), " +
+                        "rank current=$currentRank target=$targetRank",
+                )
+                return false
+            }
+        }
         val now = SystemClock.elapsedRealtime()
         synchronized(routeLock) {
             if (now - lastRouteSwitchAtMs < ROUTE_SWITCH_MIN_INTERVAL_MS) return false
@@ -535,7 +569,16 @@ object ConnectionController {
                         if (streak >= PRIMARY_RECOVERY_SUCCESS_STREAK) {
                             Log.i(TAG, "primary recovered after $streak probes: $primaryBase")
                             primaryUnhealthyUntilMs = 0L
-                            switchToChannel(primaryBase, "公网通道恢复")
+                            // 只解冷却不无脑回切：HTTP 探测成功不代表 WS 更优，回切会整页
+                            // reload WebView。保持当前健康连接，下次真实需要选路时
+                            // RouteSelector 自然会选回主通道。仅当当前连接已断开/不健康时
+                            // 才立即回切，避免备份通道死了卡在备份。
+                            val stay = shouldStayOnCurrentAfterRecovery(lastStatus)
+                            EventJournal.record(
+                                "primary-recovered",
+                                "streak=$streak base=$primaryBase ${if (stay) "stay-on-current" else "switch-back"}",
+                            )
+                            if (!stay) switchToChannel(primaryBase, "公网通道恢复")
                             break
                         }
                     } else {
@@ -545,6 +588,16 @@ object ConnectionController {
                 }
             }
     }
+
+    /**
+     * 主通道恢复后的去留判定（纯逻辑，便于单测）：
+     * 当前 WS 健康（CONNECTED）→ 留在当前通道，不为 HTTP 探测成功整页 reload；
+     * 非 CONNECTED（断开/重连中/连接中）→ 立即回切主通道，避免备份通道死了卡在备份。
+     * 健康连接上的"是否该挪回更优通道"由 evaluateRoute 的粘性守卫按 rank 决定。
+     */
+    internal fun shouldStayOnCurrentAfterRecovery(
+        status: WebSocketManager.ConnectionStatus,
+    ): Boolean = status == WebSocketManager.ConnectionStatus.CONNECTED
 
     private fun requestUiReload() {
         if (foreground) {
