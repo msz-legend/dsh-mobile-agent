@@ -56,6 +56,18 @@ DSH Mobile Agent has two parts: the edge-gateway plugin on the PC (this repo) an
 
 Current boundaries: calling and SMS exist only on the APP side — there are no PC tools for them, and they never enter auto-allow or flow execution; sensitive pages (payment / password / contacts) are excluded from learning — no screenshots, no disk writes, no AppMemory; phone mode applies to the current session only, and subagents do not inherit it.
 
+## Connection reliability (current state)
+
+Connectivity is where this project keeps investing: the phone must stay reachable, and it must heal itself. Below is the current state of the connection layer, measured on real devices (OPPO / Huawei, 2026-12; full matrix in [docs/reconnect-test-matrix.md](./docs/reconnect-test-matrix.md)).
+
+- **Four channels, auto-selected**: LAN, primary public (Cloudflare named / quick tunnel), backup public (SakuraFrp), Tailscale. The phone scans and ranks by reachability on connect and on failure — no manual intervention.
+- **Accounted failover**: within one fault episode every tried channel is recorded and skipped, so reachable ones (LAN / Tailscale IP) can no longer be starved by ping-pong between unreachable ones; after recovery the current channel is kept — no flip-flop.
+- **Network changes handled in seconds**: Wi-Fi ↔ cellular, VPN up/down and similar system events trigger immediate reconnects instead of waiting for a heartbeat timeout.
+- **Tunnel watchdog**: a stopped cloudflared service is restarted within ≤60s; failure/recovery notifications go through a reliable queue — buffered while offline, flushed on reconnect, deduplicated by notification id.
+- **Inbound firewall guard**: the settings page detects and removes silently-added inbound block rules on the service port (a regression scenario from a real incident).
+- **Measured reconnect times**: LAN 1–2s; cellular cold start to public 3.2s; tunnel service killed → reachable channel in 7.6s, reliable notification delivered within 20s; inbound block → public migration in 44s with a single switch and no storm; phone-side Tailscale down/up 1–2s.
+- **Known limits**: aggressive Chinese ROMs kill the APP and Tailscale (signal 9 observed on ColorOS) — add both to the battery whitelist, the APP ships a guidance banner; Tailscale MagicDNS names do not resolve on cellular (IP direct-connect covers it); the status-bar text can lag briefly after process death — trust the server-side state.
+
 ## Install
 
 Requirements: Node.js ≥ 22 and DSH Desktop ≥ 0.1.0 on the PC; Android 10 or newer on the phone. The public-tunnel tools (cloudflared / frpc / Tailscale) and the Android build toolchain (JDK 21 + Android SDK 35) are optional — prepare them as needed.
