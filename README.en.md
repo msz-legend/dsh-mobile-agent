@@ -26,7 +26,7 @@
 <a id="download"></a>
 <h3 align="center">Download the Android APP</h3>
 
-<p align="center">Get the latest APK from GitHub Releases (v0.8.7, about 14 MB, Android 10+).</p>
+<p align="center">Get the latest APK from GitHub Releases (v0.8.7, about 29 MB, Android 10+).</p>
 
 <p align="center">
   <a href="https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.8.7/dsh-mobile-agent-v0.8.7.apk"><img alt="Download from GitHub Releases" src="https://img.shields.io/badge/GitHub%20Releases-Download%20APK-4B67B4?style=for-the-badge&logo=github&logoColor=white&labelColor=2B3245"></a>

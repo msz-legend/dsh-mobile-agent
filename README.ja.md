@@ -26,7 +26,7 @@
 <a id="download"></a>
 <h3 align="center">Android APP をダウンロード</h3>
 
-<p align="center">最新の APK は GitHub Releases から入手できます（v0.8.7、約 14 MB、Android 10+）。</p>
+<p align="center">最新の APK は GitHub Releases から入手できます（v0.8.7、約 29 MB、Android 10+）。</p>
 
 <p align="center">
   <a href="https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.8.7/dsh-mobile-agent-v0.8.7.apk"><img alt="GitHub Releases からダウンロード" src="https://img.shields.io/badge/GitHub%20Releases-%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89%20APK-4B67B4?style=for-the-badge&logo=github&logoColor=white&labelColor=2B3245"></a>
