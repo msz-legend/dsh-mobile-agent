@@ -30,6 +30,7 @@
 | E | 5G 蜂窝 | Wi-Fi↔蜂窝互切 | `adb shell svc wifi disable/enable` 来回（网络类型变化事件） | 每次 ≤10s，无翻转风暴 | 蜂窝→Wi-Fi 重连 1.8s ✅；Wi-Fi→蜂窝 12.96s（公网 502 + Funnel MagicDNS 蜂窝不可解析，走 TS-IP 兜底，2 次切换无风暴）⚠️ |
 | F | 任意 | PC 冷重启全链路 | 重启 PC（服务自启 + DSH 自启后）手机从锁屏观察重连 | ≤90s（含开机） | 未测——重启会终结当前会话，需用户配合执行 |
 | G | LAN | PC 睡眠→唤醒 | 合盖 10 分钟唤醒，不碰手机 | ≤心跳间隔+5s | 未测——同上 |
+| H | Wi-Fi 不变 | **手机端 Tailscale 断联→重连** | `am force-stop com.tailscale.ipn` 30s 后重新拉起 | 断联恢复≤10s，重连无翻转风暴 | 断联→LAN **1–2s**（netstat 08:23:44→:45 三条 192.168.0.109 连接，GUI 全程可用，顶栏切「局域网」）✅；TS 回来后应用改走公网、~9s 稳定，无风暴，但「LAN 健康时为何离开 LAN」因 ColorOS 吞掉该时段应用日志无法归因 ⚠️ |
 
 ## 判定与记录
 
@@ -48,3 +49,4 @@
   1. **ColorOS 杀进程**：D 场景稳定重连 ~17s 后应用被 `Zygote: exited due to signal 9` 杀死（非代码崩溃）。已加电池白名单 `dumpsys deviceidle whitelist +com.dsh.mobilebridge`；`appops RUN_IN_BACKGROUND` 需系统权限（adb 被拒）。应用内「提升后台稳定性」横幅即为此设计。
   2. **force-stop 后任务回前台不自动连接**：pid 15472 案例——服务在跑、前台通知在，但 2 分钟无连接尝试，点刷新后 5.9s 自愈（先切不可达 LAN 再 episode 扫回公网，行为正确但说明 `ensureFromService` 路径在该场景未触发，归因未完成）。
   3. 顶栏「已连接」文案与 FGS 通知文本在进程死亡后仍显示旧状态，判定连接状态必须以 `WebSocketManager` 日志 / PC 侧 netstat 为准。
+  4. **ColorOS 会整段吞掉应用自身 logcat 行**（H 场景 08:23–08:26 前台运行、零业务日志，系统行俱在）：取证要同时落 netstat/截图，或提前 `Start-Process adb logcat` 流式存档。
