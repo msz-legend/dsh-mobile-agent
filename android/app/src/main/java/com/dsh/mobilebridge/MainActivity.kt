@@ -29,6 +29,7 @@ import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.JsResult
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebChromeClient.FileChooserParams
@@ -152,12 +153,16 @@ class MainActivity : AppCompatActivity() {
     private var lastWebErrorAt = 0L
     private var webLoadTimeoutRunnable: Runnable? = null
 
-    // 冷启动收敛：同一 base 只 load 一次，WS 重连抖动不再反复 loadUrl（策略见 WebUiLoadPolicy）。
+    // Web UI 加载收敛：同 base 只 load 一次（WS 重连/热启信任现存页面），策略见 WebUiLoadPolicy。
     private var webUiLastLoadedBase: String? = null
     private var webUiLastLoadAt = 0L
     private var webUiReloadRunnable: Runnable? = null
     private var webUiLoadGeneration = 0
     private var webUiLoadStartedGeneration = -1
+    // 热启安全网：渲染进程死亡/失败页/疑似静默回收时才允许兜底重载（正常热启绝不碰 WebView）。
+    private var renderProcessDead = false
+    // 自动原地恢复只给一次机会；再次发生直接给兜底页（重试按钮走 force），避免死循环重载。
+    private var renderProcessRecoveryAttempted = false
     private var pendingControllerBind = false
     private var pendingConnectionStart = false
     private var firstOnStartSeen = false
@@ -641,6 +646,30 @@ class MainActivity : AppCompatActivity() {
                     val status = errorResponse?.statusCode ?: 0
                     Log.w(TAG, "webui httpError $status ${request?.url}")
                     showWebError(getString(R.string.web_load_http_error, status))
+                }
+
+                /**
+                 * 渲染进程被系统回收/崩溃（后台内存压力常见）：页面已经死掉，不处理就是热启白屏。
+                 * 标记死态后 [loadWebUi] 会把非 force 请求升级为一次兜底重载；再次发生不再循环
+                 * 重载，直接给兜底页（重试按钮走 force 路径）。
+                 */
+                override fun onRenderProcessGone(
+                    view: WebView?,
+                    detail: RenderProcessGoneDetail?,
+                ): Boolean {
+                    val didCrash = detail?.didCrash() ?: true
+                    Log.w(TAG, "webui renderProcessGone didCrash=$didCrash")
+                    StartupInstrument.mark("webview.renderProcessGone")
+                    renderProcessDead = true
+                    webUiReady = false
+                    if (view == null || renderProcessRecoveryAttempted) {
+                        showWebError(getString(R.string.web_render_gone))
+                    } else {
+                        renderProcessRecoveryAttempted = true
+                        // 渲染进程刚死，稍等一拍再原地重载；loadWebUi 因 renderProcessDead 升级为 force。
+                        view.post { loadWebUi(force = false) }
+                    }
+                    return true // 已处理：避免系统按默认行为终止应用
                 }
             }
         webView.webChromeClient =
@@ -1977,10 +2006,17 @@ class MainActivity : AppCompatActivity() {
      * 同步设备 cookie 后 load Web UI。
      *
      * 复盘：原先每次 WS 重连的 CONNECTING 回调都会走 loadWebUi → loadUrl，冷启动被放大到 ~18s，
-     * 重连越多白屏越久。现在交给 [WebUiLoadPolicy]：同一 base 只 load 一次（重连/回前台不重载），
-     * 只有换 base 或用户显式动作（重试/切换通道/换绑）才真的 loadUrl，需要合并时延迟一次。
+     * 重连越多白屏越久。现在交给 [WebUiLoadPolicy]：同 base 一律信任现存页面（WS 重连/热启
+     * 回前台不重载、秒出），只有换 base 或 force（重试/切换通道/换绑/软恢复/死页兜底）才真的 loadUrl。
      */
     private fun loadWebUi(force: Boolean = false) {
+        val urlPresent = ::webView.isInitialized && webView.url != null
+        if (!force && webUiReady && !renderProcessDead && !webLoadFailed && urlPresent) {
+            // 热启信任现存页面：页面活着就完全不碰 WebView；WS 断连走顶栏 + 页面内 SSE 自愈。
+            StartupInstrument.mark("webui.hotResume.keepAlive")
+            Log.i(TAG, "webui hotResume keepAlive url=${webView.url}")
+            return
+        }
         val base = authStoreSafeBase() ?: return
         val token = authStore.deviceToken ?: return
         val decision =
@@ -1989,7 +2025,7 @@ class MainActivity : AppCompatActivity() {
                 lastLoadedBase = webUiLastLoadedBase,
                 lastLoadAt = webUiLastLoadAt,
                 now = android.os.SystemClock.elapsedRealtime(),
-                force = force,
+                force = force || renderProcessDead || webLoadFailed || (webUiReady && !urlPresent),
             )
         if (!decision.loadNow && decision.reloadDelayMs <= 0L) return
         webView.visibility = View.VISIBLE
@@ -2021,6 +2057,7 @@ class MainActivity : AppCompatActivity() {
 
         cancelWebLoadTimers()
         webLoadFailed = false
+        renderProcessDead = false
         webUiLastLoadedBase = base
         webUiLastLoadAt = android.os.SystemClock.elapsedRealtime()
         webView.visibility = View.VISIBLE

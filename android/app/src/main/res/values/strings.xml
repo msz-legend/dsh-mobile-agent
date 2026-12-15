@@ -147,6 +147,7 @@
     <string name="web_load_http_error">页面加载失败（HTTP %1$d）</string>
     <string name="web_load_timeout">页面加载超时，请检查网络或服务器地址</string>
     <string name="web_retry">重新加载</string>
+    <string name="web_render_gone">页面渲染进程已终止，请点击重新加载</string>
 
     <!-- 连接失败兜底页（原型 DMB-026）：人话解释 + 明确动作，原始错误码只在诊断区 -->
     <string name="fallback_fact_channel">当前通道</string>

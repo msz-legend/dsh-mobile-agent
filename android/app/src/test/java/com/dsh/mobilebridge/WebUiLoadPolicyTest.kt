@@ -10,8 +10,8 @@ import org.junit.Test
 
 /**
  * 复盘：冷启动 18s 的主要放大器是 WS 重连每次 CONNECTING 都再 loadUrl 一次 Web UI。
- * 这里锁定收敛契约：同 base 只 load 一次；换 base / 用户动作才重载。
- * 真实入口见 MainActivity.loadWebUi：重连幂等不重载，重试按钮与切换通道走 force=true。
+ * 这里锁定收敛契约：同 base 只 load 一次（热启回前台也信任现存页面，不再按时间窗重载）；
+ * 换 base / 用户动作或页面死态兜底（MainActivity 升级为 force）才重载。
  */
 class WebUiLoadPolicyTest {
 
@@ -47,7 +47,7 @@ class WebUiLoadPolicyTest {
     }
 
     @Test
-    fun `stale same-base load coalesces into one delayed reload`() {
+    fun `stale same-base hot resume keeps the existing page`() {
         val d = WebUiLoadPolicy.decide(
             "https://dsh.example",
             "https://dsh.example",
@@ -56,7 +56,20 @@ class WebUiLoadPolicyTest {
             force = false,
         )
         assertFalse(d.loadNow)
-        assertEquals(WebUiLoadPolicy.COALESCE_DELAY_MS, d.reloadDelayMs)
+        assertEquals(0L, d.reloadDelayMs)
+        assertFalse(d.showOverlay)
+    }
+
+    @Test
+    fun `user action after a stale load still shows the overlay`() {
+        val d = WebUiLoadPolicy.decide(
+            "https://dsh.example",
+            "https://dsh.example",
+            now - WebUiLoadPolicy.RECENT_LOAD_MS - 1L,
+            now,
+            force = true,
+        )
+        assertTrue(d.loadNow)
         assertTrue(d.showOverlay)
     }
 
