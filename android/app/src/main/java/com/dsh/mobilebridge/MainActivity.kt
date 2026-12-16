@@ -17,6 +17,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.View
@@ -547,6 +548,12 @@ class MainActivity : AppCompatActivity() {
             cacheMode = WebSettings.LOAD_DEFAULT
             loadWithOverviewMode = true
             useWideViewPort = true
+        }
+        // OPPO 后台会优先回收 WebView 渲染进程：主进程活着而 renderer 被杀时，
+        // onRenderProcessGone 兜底整页重载，即「热启后白屏刷新」。BOUND 让 renderer
+        // 优先级不低于宿主进程；本机已豁免电池优化，代价可控（同进程内存，非额外耗电项）。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, true)
         }
         webView.webViewClient =
             object : WebViewClient() {
@@ -2279,8 +2286,12 @@ class MainActivity : AppCompatActivity() {
         StartupInstrument.mark("deferredStartup.done")
     }
 
+    /** 是否真正退过一次后台——冷启动的首个 onResume 不做恢复探测。 */
+    private var wasBackgroundedOnce = false
+
     override fun onStop() {
         super.onStop()
+        wasBackgroundedOnce = true
         // 只摘观察者，不断连接：后台保活由 ConnectionService + ConnectionController 负责。
         ConnectionController.unbind(this)
     }
@@ -2326,6 +2337,21 @@ class MainActivity : AppCompatActivity() {
             hideOverlays()
             refreshBanners()
             maybeAutoPair()
+        }
+        // 热启恢复探测：后台冻结期间 socket 可能已被 ROM 悄悄掐断但状态仍是假 CONNECTED。
+        // 不等心跳双 pong（~40s）再退避重连——退到过一次后台后首次回前台立刻判定：
+        // 非 CONNECTED、或最近 60s 无任何 WS 活动（僵尸连接），就地 forceReconnect（跳过 backoff，
+        // 一次到 CONNECTED，页面不动）；连接新鲜的正常热启完全不触发。
+        if (wasBackgroundedOnce) {
+            wasBackgroundedOnce = false
+            val manager = ConnectionController.wsManager
+            if (manager != null) {
+                val stale =
+                    SystemClock.elapsedRealtime() - manager.lastActivityElapsedMs() > 60_000L
+                if (ConnectionController.lastStatus != WebSocketManager.ConnectionStatus.CONNECTED || stale) {
+                    ConnectionController.forceReconnect("resume-probe")
+                }
+            }
         }
     }
 }

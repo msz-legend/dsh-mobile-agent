@@ -308,7 +308,11 @@ object ConnectionController {
                     val stalled =
                         when (status) {
                             WebSocketManager.ConnectionStatus.CONNECTED ->
-                                now - manager.lastActivityElapsedMs() > WATCHDOG_IDLE_STALL_MS
+                                // 空闲判定只在前台跑：后台进程被 ColorOS 冻结时心跳协程停摆，
+                                // lastActivity 必然过期——这是冻结常态而非断线证据。后台若在解冻瞬间
+                                // 判死重连，用户看到的就是「热启瞬间强制重连」。后台的真断线由
+                                // 解冻后的心跳双 pong 超时/onFailure 接手，最晚 ~40s。
+                                foreground && now - manager.lastActivityElapsedMs() > WATCHDOG_IDLE_STALL_MS
                             WebSocketManager.ConnectionStatus.CONNECTING,
                             WebSocketManager.ConnectionStatus.RECONNECTING,
                             -> now - manager.lastActivityElapsedMs() > WATCHDOG_PENDING_STALL_MS
@@ -427,11 +431,27 @@ object ConnectionController {
             scope.launch {
                 if (locallyUnbound || !isPairedAndConsented()) return@launch
                 if (transport == "lost") {
-                    wsManager?.forceReconnect("network-lost")
+                    // 瞬断（息屏 WiFi 微断、蜂窝秒级切换）不立刻掐线：宽限期内网络恢复时，
+                    // 新的 onNetworkChanged 会 cancel 本任务；持续 lost 才重连。
+                    delay(NET_LOST_GRACE_MS)
+                    if (currentTransport == "lost") wsManager?.forceReconnect("network-lost")
                     return@launch
                 }
                 val switched = evaluateRoute("network-$transport")
-                if (!switched) wsManager?.forceReconnect("network-$transport")
+                if (switched) return@launch
+                // socket 仍新鲜就保留连接。此前任意一次 onAvailable/onCapabilitiesChanged
+                // 都无条件 forceReconnect——息屏亮屏触发的网络事件正是「回前台被强制重连」的主因。
+                val manager = wsManager
+                val fresh =
+                    manager != null &&
+                        lastStatus == WebSocketManager.ConnectionStatus.CONNECTED &&
+                        SystemClock.elapsedRealtime() - manager.lastActivityElapsedMs() < NET_FLAP_KEEP_FRESH_MS
+                if (!fresh) {
+                    wsManager?.forceReconnect("network-$transport")
+                } else {
+                    EventJournal.record("route", "network-$transport: keep current (connection fresh)")
+                    Log.i(TAG, "network-$transport: connection fresh, keep current channel")
+                }
             }
     }
 
@@ -698,4 +718,6 @@ object ConnectionController {
     private const val WATCHDOG_INTERVAL_MS = 30_000L
     private const val WATCHDOG_PENDING_STALL_MS = 90_000L
     private const val WATCHDOG_IDLE_STALL_MS = 300_000L
+    private const val NET_LOST_GRACE_MS = 10_000L
+    private const val NET_FLAP_KEEP_FRESH_MS = 60_000L
 }
