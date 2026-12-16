@@ -14,7 +14,7 @@
   <a href="https://github.com/msz-legend/dsh-mobile-agent/releases/latest"><img alt="Android 10+" src="https://img.shields.io/badge/Android-10%2B-4B67B4?style=flat-square&logo=android&logoColor=white&labelColor=2B3245"></a>
   <a href="https://nodejs.org"><img alt="Node v22+" src="https://img.shields.io/badge/Node-v22%2B-4B67B4?style=flat-square&logo=node.js&logoColor=white&labelColor=2B3245"></a>
   <a href="./LICENSE"><img alt="许可证 Apache-2.0" src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-Apache--2.0-4B67B4?style=flat-square&labelColor=2B3245"></a>
-  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases"><img alt="版本 v0.8.8" src="https://img.shields.io/badge/%E7%89%88%E6%9C%AC-v0.8.8-4B67B4?style=flat-square&labelColor=2B3245"></a>
+  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases"><img alt="版本 v0.8.9" src="https://img.shields.io/badge/%E7%89%88%E6%9C%AC-v0.8.9-4B67B4?style=flat-square&labelColor=2B3245"></a>
 </p>
 
 <p align="center">
@@ -26,10 +26,10 @@
 <a id="download"></a>
 <h3 align="center">下载安卓 APP</h3>
 
-<p align="center">从 GitHub Releases 获取最新 APK（v0.8.8，约 29 MB，Android 10+）。</p>
+<p align="center">从 GitHub Releases 获取最新 APK（v0.8.9，约 29 MB，Android 10+）。</p>
 
 <p align="center">
-  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.8.8/dsh-mobile-agent-v0.8.8.apk"><img alt="从 GitHub Releases 下载" src="https://img.shields.io/badge/GitHub%20Releases-%E4%B8%8B%E8%BD%BD%20APK-4B67B4?style=for-the-badge&logo=github&logoColor=white&labelColor=2B3245"></a>
+  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.8.9/dsh-mobile-agent-v0.8.9.apk"><img alt="从 GitHub Releases 下载" src="https://img.shields.io/badge/GitHub%20Releases-%E4%B8%8B%E8%BD%BD%20APK-4B67B4?style=for-the-badge&logo=github&logoColor=white&labelColor=2B3245"></a>
 </p>
 
 <p align="center">
@@ -63,6 +63,7 @@ DSH Mobile Agent 由两部分组成：电脑端的边缘网关插件（本仓库
 - **四渠道并行，自动择优**：局域网直连、主公网（Cloudflare 命名 / 快速隧道）、备用公网（SakuraFrp）、Tailscale。连接与故障时手机端按可达性扫描评估，无需人工干预。
 - **故障期 failover 有记账**：一轮故障内所有试过的通道都被记录，后续扫描跳过——可达通道不再被不可达通道乒乓饿死；恢复后保持当前通道不回切，避免二次抖动。
 - **网络变更秒级响应**：Wi-Fi ↔ 蜂窝互切、VPN 上/下线等系统网络事件即时触发重连，不等心跳超时。
+- **热启不断线**：后台冻结、息屏瞬断、通道容灾不再让回前台时整页刷新——页面保留当前会话；连接真死时回前台即时探测、跳过退避一次重连到位；WebView 渲染进程与宿主同优先级钉住（Android 11+），杜绝「进程活着、页面被回收」。
 - **隧道看门狗**：cloudflared 服务被异常停止 ≤60s 自动拉起；「隧道故障 / 已恢复」通知走可靠队列——断线期间暂存、重连后补发、按通知 id 去重，不误报不漏报。
 - **入站防火墙守卫**：设置页一键检出并移除第三方软件对服务端口静默添加的入站阻断规则（真实事故驱动的回归场景）。
 - **实测重连时间**：局域网恢复 1–2s；蜂窝冷启动到公网 3.2s；隧道服务被停 7.6s 切到可达渠道、可靠通知 20s 内送达；入站被阻断 44s 完成公网迁移且单次切换无风暴；手机侧 Tailscale 断联 / 重连 1–2s。

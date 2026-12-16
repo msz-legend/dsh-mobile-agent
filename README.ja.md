@@ -14,7 +14,7 @@
   <a href="https://github.com/msz-legend/dsh-mobile-agent/releases/latest"><img alt="Android 10+" src="https://img.shields.io/badge/Android-10%2B-4B67B4?style=flat-square&logo=android&logoColor=white&labelColor=2B3245"></a>
   <a href="https://nodejs.org"><img alt="Node v22+" src="https://img.shields.io/badge/Node-v22%2B-4B67B4?style=flat-square&logo=node.js&logoColor=white&labelColor=2B3245"></a>
   <a href="./LICENSE"><img alt="ライセンス Apache-2.0" src="https://img.shields.io/badge/%E3%83%A9%E3%82%A4%E3%82%BB%E3%83%B3%E3%82%B9-Apache--2.0-4B67B4?style=flat-square&labelColor=2B3245"></a>
-  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases"><img alt="バージョン v0.8.8" src="https://img.shields.io/badge/%E3%83%90%E3%83%BC%E3%82%B8%E3%83%A7%E3%83%B3-v0.8.8-4B67B4?style=flat-square&labelColor=2B3245"></a>
+  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases"><img alt="バージョン v0.8.9" src="https://img.shields.io/badge/%E3%83%90%E3%83%BC%E3%82%B8%E3%83%A7%E3%83%B3-v0.8.9-4B67B4?style=flat-square&labelColor=2B3245"></a>
 </p>
 
 <p align="center">
@@ -26,10 +26,10 @@
 <a id="download"></a>
 <h3 align="center">Android APP をダウンロード</h3>
 
-<p align="center">最新の APK は GitHub Releases から入手できます（v0.8.8、約 29 MB、Android 10+）。</p>
+<p align="center">最新の APK は GitHub Releases から入手できます（v0.8.9、約 29 MB、Android 10+）。</p>
 
 <p align="center">
-  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.8.8/dsh-mobile-agent-v0.8.8.apk"><img alt="GitHub Releases からダウンロード" src="https://img.shields.io/badge/GitHub%20Releases-%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89%20APK-4B67B4?style=for-the-badge&logo=github&logoColor=white&labelColor=2B3245"></a>
+  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.8.9/dsh-mobile-agent-v0.8.9.apk"><img alt="GitHub Releases からダウンロード" src="https://img.shields.io/badge/GitHub%20Releases-%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89%20APK-4B67B4?style=for-the-badge&logo=github&logoColor=white&labelColor=2B3245"></a>
 </p>
 
 <p align="center">
@@ -63,6 +63,7 @@ DSH Mobile Agent は二つの部分から成ります。PC 側のエッジゲー
 - **4 チャネル自動選択**：LAN 直結、メイン公開（Cloudflare ネーム / クイックトンネル）、バックアップ公開（SakuraFrp）、Tailscale。接続時と障害時に到達可能性をスキャンして評価します。
 - **障害フェイルオーバーの記帳**：同一障害エピソードで試した全チャネルを記録してスキップ——到達可能なチャネル（LAN / Tailscale IP）が不通チャネルのピンポンで飢餓状態になることはありません。復旧後は現チャネルを維持し、往復切替しません。
 - **ネットワーク変更への秒次反応**：Wi-Fi ↔ モバイル、VPN の up/down 等のシステムイベントで即時再接続します。
+- **ホット再開はページを維持**：バックグラウンド凍結、画面 OFF 時の一時切断、チャネル切替では再開時にページ全体をリロードせず、セッションを維持します。接続が本当に死んでいる場合のみフォアグラウンド復帰時に即時プローブし、バックオフを飛ばして一度で再接続。WebView のレンダラー进程をホストと同じ優先度に固定（Android 11+）し、「进程は生存、ページのみ回収」を防止します。
 - **トンネルウォッチドッグ**：cloudflared サービス停止を ≤60 秒で自動再起動。「トンネル障害 / 復旧」通知は信頼性キュー経由——切断中は保留、再接続後に一括送信、ID で重複排除。
 - **受信ファイアウォール保護**：設定ページでサードパーティが密かに追加した受信ブロックルールを検出して削除します（実事故由来の回帰シナリオ）。
 - **実測再接続時間**：LAN 復旧 1〜2 秒；モバイルコールドスタートから公開 3.2 秒；トンネル停止後 7.6 秒で到達可能なチャネルへ、信頼通知 20 秒以内；受信ブロック後 44 秒で公開へ移行（切替 1 回、ストームなし）；スマホ側 Tailscale 断 / 復 1〜2 秒。

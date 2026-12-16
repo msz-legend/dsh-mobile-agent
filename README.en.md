@@ -14,7 +14,7 @@
   <a href="https://github.com/msz-legend/dsh-mobile-agent/releases/latest"><img alt="Android 10+" src="https://img.shields.io/badge/Android-10%2B-4B67B4?style=flat-square&logo=android&logoColor=white&labelColor=2B3245"></a>
   <a href="https://nodejs.org"><img alt="Node v22+" src="https://img.shields.io/badge/Node-v22%2B-4B67B4?style=flat-square&logo=node.js&logoColor=white&labelColor=2B3245"></a>
   <a href="./LICENSE"><img alt="License Apache-2.0" src="https://img.shields.io/badge/License-Apache--2.0-4B67B4?style=flat-square&labelColor=2B3245"></a>
-  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases"><img alt="Version v0.8.8" src="https://img.shields.io/badge/Version-v0.8.8-4B67B4?style=flat-square&labelColor=2B3245"></a>
+  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases"><img alt="Version v0.8.9" src="https://img.shields.io/badge/Version-v0.8.9-4B67B4?style=flat-square&labelColor=2B3245"></a>
 </p>
 
 <p align="center">
@@ -26,10 +26,10 @@
 <a id="download"></a>
 <h3 align="center">Download the Android APP</h3>
 
-<p align="center">Get the latest APK from GitHub Releases (v0.8.8, about 29 MB, Android 10+).</p>
+<p align="center">Get the latest APK from GitHub Releases (v0.8.9, about 29 MB, Android 10+).</p>
 
 <p align="center">
-  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.8.8/dsh-mobile-agent-v0.8.8.apk"><img alt="Download from GitHub Releases" src="https://img.shields.io/badge/GitHub%20Releases-Download%20APK-4B67B4?style=for-the-badge&logo=github&logoColor=white&labelColor=2B3245"></a>
+  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.8.9/dsh-mobile-agent-v0.8.9.apk"><img alt="Download from GitHub Releases" src="https://img.shields.io/badge/GitHub%20Releases-Download%20APK-4B67B4?style=for-the-badge&logo=github&logoColor=white&labelColor=2B3245"></a>
 </p>
 
 <p align="center">
@@ -63,6 +63,7 @@ Connectivity is where this project keeps investing: the phone must stay reachabl
 - **Four channels, auto-selected**: LAN, primary public (Cloudflare named / quick tunnel), backup public (SakuraFrp), Tailscale. The phone scans and ranks by reachability on connect and on failure — no manual intervention.
 - **Accounted failover**: within one fault episode every tried channel is recorded and skipped, so reachable ones (LAN / Tailscale IP) can no longer be starved by ping-pong between unreachable ones; after recovery the current channel is kept — no flip-flop.
 - **Network changes handled in seconds**: Wi-Fi ↔ cellular, VPN up/down and similar system events trigger immediate reconnects instead of waiting for a heartbeat timeout.
+- **Hot resume stays put**: background freezes, screen-off network blips and channel failovers no longer force a full page reload on resume — the page keeps its session. Only a truly dead socket triggers an immediate foreground probe that reconnects in one shot; the WebView renderer is pinned to the host process priority (Android 11+), eliminating "process alive, page reclaimed".
 - **Tunnel watchdog**: a stopped cloudflared service is restarted within ≤60s; failure/recovery notifications go through a reliable queue — buffered while offline, flushed on reconnect, deduplicated by notification id.
 - **Inbound firewall guard**: the settings page detects and removes silently-added inbound block rules on the service port (a regression scenario from a real incident).
 - **Measured reconnect times**: LAN 1–2s; cellular cold start to public 3.2s; tunnel service killed → reachable channel in 7.6s, reliable notification delivered within 20s; inbound block → public migration in 44s with a single switch and no storm; phone-side Tailscale down/up 1–2s.
