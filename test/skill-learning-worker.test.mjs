@@ -288,3 +288,57 @@ test('SLW12: dispose stops the loop and aborts the in-flight call', async () => 
   assert.equal(observedSignal.aborted, true)
   await store.close()
 })
+
+test('SLW13: a finish chunk with an upstream failure keeps its real error code', async () => {
+  const store = await openStore()
+  const { id } = await enqueue(store)
+  const llm = {
+    stream: () => (async function* generate() {
+      yield { type: 'reasoning-delta', text: 'thinking' }
+      yield {
+        type: 'finish',
+        reason: { kind: 'error', failure: { code: 'EMPTY_RESPONSE', message: 'model produced no content' } },
+      }
+    })(),
+  }
+  const worker = workerFor(store, llm)
+  const result = await worker.runOnce()
+  assert.equal(result.status, 'retry')
+  const job = await store.getJob(id)
+  assert.equal(job.errorCode, 'EMPTY_RESPONSE')
+  assert.match(job.errorMessage, /model produced no content/)
+  await store.close()
+})
+
+test('SLW14: reasoning-only output is reported distinctly from an empty stream', async () => {
+  const store = await openStore()
+  const { id } = await enqueue(store)
+  const llm = {
+    stream: () => (async function* generate() {
+      yield { type: 'reasoning-delta', text: '这是一段只有思考没有正文的输出' }
+    })(),
+  }
+  const worker = workerFor(store, llm)
+  const result = await worker.runOnce()
+  assert.equal(result.status, 'retry')
+  const job = await store.getJob(id)
+  assert.equal(job.errorCode, 'empty-output')
+  assert.match(job.errorMessage, /reasoning-only output/)
+  await store.close()
+})
+
+test('SLW15: visible text wins when the stream also carries reasoning', async () => {
+  const store = await openStore()
+  await enqueue(store)
+  const llm = {
+    stream: () => (async function* generate() {
+      yield { type: 'reasoning-delta', text: 'internal reasoning' }
+      yield { type: 'text-delta', text: JSON.stringify({ decision: 'skip_duplicate', reason: 'covered' }) }
+    })(),
+  }
+  const worker = workerFor(store, llm)
+  const result = await worker.runOnce()
+  assert.equal(result.status, 'succeeded')
+  assert.equal(result.decision, 'skip_duplicate')
+  await store.close()
+})
