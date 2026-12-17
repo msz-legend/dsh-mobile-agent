@@ -193,7 +193,10 @@ test('SLW8: the prompt carries the new scenario, every existing skill and the ca
   const messages = calls[0].messages
   assert.equal(messages.length, 1)
   assert.equal(messages[0].role, 'user')
-  const text = messages[0].content
+  // content 是 DSH content-block 数组（llm.stream 的契约），不是裸字符串。
+  assert.ok(Array.isArray(messages[0].content))
+  assert.equal(messages[0].content[0].type, 'text')
+  const text = messages[0].content[0].text
   assert.match(text, /newScenario/)
   assert.match(text, /existingSkills/)
   assert.match(text, /catalogHash/)
