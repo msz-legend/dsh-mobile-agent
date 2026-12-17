@@ -40,6 +40,9 @@ import { createPlanRunner } from './lib/plan-runner.js'
 import { createFlowRunner } from './lib/flow-runner.js'
 import { createSkillStore } from './lib/skill-store.js'
 import { createSkillRunner } from './lib/skill-runner.js'
+import { createSkillLearningStore } from './lib/skill-learning-store.js'
+import { createSkillLearningWorker } from './lib/skill-learning-worker.js'
+import { createPhoneActivityTracker } from './lib/phone-activity-tracker.js'
 import { registerSkillTool } from './lib/register-skill-tool.js'
 import { PHONE_RISK_BY_CAP } from './lib/phone-plan-schema.js'
 import {
@@ -1356,6 +1359,214 @@ function registerVisionLocateTool(ctx, log, screenshotStore) {
  * 宿主没有公开工具注册 API；插件通过 ctx.provide 与 HTTP 路由暴露同一个对象，
  * 因此无论调用方从哪里拿到工具，审批门都在 invoke 内部生效。
  */
+/**
+ * 给控制面挂一层「旁路采集」：只观察下发的指令与结果，绝不改变返回值/异常。
+ *
+ * 为什么包 execute 而不是包每个工具入口：phone_control、原子工具、run_plan、
+ * phone_flow、skill 重放最终都收敛到 controlPlane.execute，一处即可全覆盖。
+ *
+ * @param {object} controlPlane createControlPlane 的返回值
+ * @param {{record: (entry:object)=>boolean}} tracker createPhoneActivityTracker 的返回值
+ */
+export function withActivityTracking(controlPlane, tracker) {
+  if (controlPlane === null || typeof controlPlane !== 'object') return controlPlane
+  if (tracker === null || typeof tracker !== 'object' || typeof tracker.record !== 'function') return controlPlane
+  const execute = controlPlane.execute
+  if (typeof execute !== 'function') return controlPlane
+
+  const observe = (instruction, result, failed) => {
+    try {
+      const action = typeof instruction?.action === 'string' ? instruction.action : ''
+      if (action === '') return
+      const payload = instruction?.payload !== null && typeof instruction?.payload === 'object' ? instruction.payload : undefined
+      tracker.record({
+        sessionId: typeof instruction?.sessionId === 'string' ? instruction.sessionId : '',
+        tool: 'phone_control',
+        action,
+        status: failed ? 'error' : typeof result?.status === 'string' ? result.status : 'unknown',
+        errorCode: failed ? 'execution_failed' : result?.error?.code,
+        packageName: typeof payload?.package === 'string' ? payload.package : undefined,
+        payload,
+        plan: action === 'run_plan' ? payload?.plan : undefined,
+      })
+    } catch {
+      /* 采集是旁路：任何异常都不能影响手机操作本身 */
+    }
+  }
+
+  return {
+    ...controlPlane,
+    execute: (deviceId, instruction) => {
+      let result
+      try {
+        result = execute.call(controlPlane, deviceId, instruction)
+      } catch (error) {
+        observe(instruction, undefined, true)
+        throw error
+      }
+      // 同步返回值原样透传；Promise 用旁路 then 观察，不改变调用方拿到的结果与错误。
+      if (result !== null && typeof result === 'object' && typeof result.then === 'function') {
+        return result.then(
+          (value) => {
+            observe(instruction, value, false)
+            return value
+          },
+          (error) => {
+            observe(instruction, undefined, true)
+            throw error
+          },
+        )
+      }
+      observe(instruction, result, false)
+      return result
+    },
+  }
+}
+
+/**
+ * 自动沉淀运行时：轨迹采集 → 轮次完成入队 → 后台 LLM 判定 → SQL 落库。
+ *
+ * 降级契约：SQL 打不开只关掉学习子系统（isDisabled()=true + 明确日志），
+ * 手机控制链路照常工作；采集/入队/模型调用的任何异常都不向调用方抛出。
+ *
+ * @param {object} options
+ * @param {object} options.ctx Cordis 上下文（llm / agentDefaultModel 经 inject 注入）
+ * @param {(message:string)=>void} [options.log]
+ * @param {string} [options.dbPath] 库文件路径（默认 <DSH_PROFILE_DIR|~/.dsh>/dsh-mobile-bridge/app-memory/skill-learning.sqlite）
+ * @param {boolean} [options.autoStart] 打开成功后是否启动后台轮询
+ * @param {object} [options.llm] 显式模型服务（测试注入；缺省走 ctx.inject）
+ * @param {object} [options.agentDefaultModel] 显式模型选择服务
+ * @param {() => Promise<object[]>} [options.readVerifiedSkills] 首次建库导入源
+ */
+export function createSkillLearningRuntime({
+  ctx = {},
+  log = () => {},
+  dbPath,
+  autoStart = true,
+  llm = null,
+  agentDefaultModel = null,
+  pollIntervalMs,
+  readVerifiedSkills = null,
+} = {}) {
+  /** 宿主服务懒取：ctx.inject 可能是异步就绪的，调用时才读。 */
+  const host = { llm: llm ?? null, agentDefaultModel: agentDefaultModel ?? null }
+  try {
+    if (typeof ctx?.inject === 'function') {
+      ctx.inject(['llm', 'agentDefaultModel'], (scoped) => {
+        if (scoped?.llm) host.llm = scoped.llm
+        if (scoped?.agentDefaultModel) host.agentDefaultModel = scoped.agentDefaultModel
+      })
+    }
+  } catch {
+    /* 宿主未挂载：模型调用时会以 llm-unavailable 落回任务表 */
+  }
+
+  const llmFacade = {
+    stream: (...args) => {
+      const target = host.llm
+      if (!target || typeof target.stream !== 'function') {
+        throw Object.assign(new Error('ctx.llm is not available'), { code: 'llm-unavailable' })
+      }
+      return target.stream(...args)
+    },
+  }
+  const modelFacade = {
+    currentSelection: () => {
+      const target = host.agentDefaultModel
+      if (!target || typeof target.currentSelection !== 'function') return null
+      try {
+        return target.currentSelection()
+      } catch {
+        return null
+      }
+    },
+  }
+
+  const store = createSkillLearningStore({
+    ...(dbPath === undefined ? {} : { dbPath }),
+    log,
+    readVerifiedSkills,
+  })
+  const worker = createSkillLearningWorker({
+    store,
+    llm: llmFacade,
+    agentDefaultModel: modelFacade,
+    log,
+    ...(pollIntervalMs === undefined ? {} : { pollIntervalMs }),
+  })
+
+  let disabled = false
+  let disposed = false
+
+  const tracker = createPhoneActivityTracker({
+    log,
+    onExtract: async ({ sessionId, turn, trace }) => {
+      if (disabled || disposed) return
+      try {
+        // 启动瞬间就完成一轮时库可能还没打开：等打开结果，别把任务丢掉。
+        const opened = await opening
+        if (opened !== true || disabled || disposed) return
+        const result = await store.enqueue({ sessionId, turn, trace })
+        if (result?.ok === true && result.duplicate !== true) worker.notify()
+      } catch (error) {
+        log(`skill learning: enqueue failed: ${error?.message ?? error}`)
+      }
+    },
+  })
+
+  // 打开库失败只降级学习子系统；ready() 的 Promise 不会 reject。
+  const opening = (async () => {
+    try {
+      await store.open()
+    } catch (error) {
+      disabled = true
+      log(`skill learning: disabled (${error?.code ?? 'open-failed'}): ${error?.message ?? error}`)
+      return false
+    }
+    if (autoStart && !disposed) worker.start()
+    return true
+  })()
+
+  return {
+    tracker,
+    store,
+    worker,
+
+    /** 库是否可用（Promise<boolean>，永不 reject）。 */
+    ready: () => opening,
+
+    /** 学习子系统是否已降级关闭。 */
+    isDisabled: () => disabled,
+
+    /** 宿主事件观察者（session/event, global）。 */
+    handle: (session, event) => tracker.handle(session, event),
+
+    async dispose() {
+      disposed = true
+      try {
+        tracker.dispose()
+      } catch {
+        /* ignore */
+      }
+      try {
+        worker.dispose()
+      } catch {
+        /* ignore */
+      }
+      try {
+        await opening
+      } catch {
+        /* ignore */
+      }
+      try {
+        await store.close()
+      } catch {
+        /* ignore */
+      }
+    },
+  }
+}
+
 export function createPhoneControlTool({
   bridge,
   controlPlane,
@@ -1677,10 +1888,33 @@ export function apply(ctx, raw) {
     personalAgent,
   })
 
-  const planRunner = createPlanRunner({ bridge, controlPlane, riskByCap: PHONE_RISK_BY_CAP, log })
+  const skillStore = createSkillStore({ log })
+
+  /**
+   * 自动沉淀：每轮手机操作完成 → 轨迹入队 → 后台 LLM 判定重复/更新/新建 → 落 SQL。
+   *
+   * 采集挂在 controlPlane.execute 上（phone_control、原子工具、run_plan、phone_flow、
+   * skill 重放全部收敛于此），入队挂在 turn/end 事件上（只有正常完成、根会话、
+   * 且本轮确有成功的非只读动作才入队）。任何环节失败都不影响手机操作本身。
+   */
+  const skillLearning = createSkillLearningRuntime({
+    ctx,
+    log,
+    // 库与 JSON Skill 目录同处 app-memory，避免两套数据分散在两个目录。
+    dbPath: path.join(storeDir, 'app-memory', 'skill-learning.sqlite'),
+    // 首次建库把已有 verified Skill 导入为去重基线，避免老数据被重复新建。
+    readVerifiedSkills: () => skillStore.listRunnable(),
+  })
+  // 所有下发入口都复用这一层包装，采集才覆盖得到全部手机操作。
+  const trackedControlPlane = withActivityTracking(controlPlane, skillLearning.tracker)
+  const disposeSkillLearningEvent = ctx.on('session/event', skillLearning.handle, { global: true })
+  if (typeof disposeSkillLearningEvent === 'function') ctx.effect(() => () => disposeSkillLearningEvent())
+  ctx.effect(() => () => skillLearning.dispose(), 'DSH Mobile Agent: skill learning runtime')
+
+  const planRunner = createPlanRunner({ bridge, controlPlane: trackedControlPlane, riskByCap: PHONE_RISK_BY_CAP, log })
   const phoneControlTool = createPhoneControlTool({
     bridge,
-    controlPlane,
+    controlPlane: trackedControlPlane,
     planRunner,
     riskByCap: PHONE_RISK_BY_CAP,
     screenshotStore,
@@ -1689,11 +1923,10 @@ export function apply(ctx, raw) {
   })
   const flowRunner = createFlowRunner({
     bridge,
-    controlPlane,
+    controlPlane: trackedControlPlane,
     riskByCap: PHONE_RISK_BY_CAP,
     log,
   })
-  const skillStore = createSkillStore({ log })
   const skillRunner = createSkillRunner({ skillStore, flowRunner, log })
   if (typeof ctx.provide === 'function') {
     ctx.provide('dshMobileBridgePhoneControl', phoneControlTool)
