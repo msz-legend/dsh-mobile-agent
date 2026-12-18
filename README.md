@@ -71,7 +71,7 @@ DSH Mobile Agent 由两部分组成：电脑端的边缘网关插件（本仓库
 
 ## 安装
 
-安装要求：电脑端 Node.js ≥ 22 与 DSH Desktop ≥ 0.1.0；手机端 Android 10 及以上。公网隧道工具（cloudflared / frpc / Tailscale）与 Android 构建工具（JDK 21 + Android SDK 35）均为可选，按需准备。
+安装要求：电脑端 Node.js ≥ 22 与 DSH Desktop ≥ 0.2.3；手机端 Android 10 及以上。公网隧道工具（cloudflared / frpc / Tailscale）与 Android 构建工具（JDK 21 + Android SDK 35）均为可选，按需准备。
 
 1. **安装插件**：先装运行依赖，再向 DSH Desktop 注册插件目录并重启——
 
@@ -169,6 +169,7 @@ DSH Mobile Agent 由两部分组成：电脑端的边缘网关插件（本仓库
 - **发送给模型的**：开启手机模式后，任务需要的屏幕文字与截图会发送给当前会话引用的模型；视觉识别使用会话的视觉模型，不依赖外部识图网关。
 - **留在本地的**：令牌、绑定密码、隧道 token 只存本机 `0600` 文件，不进仓库；视觉定位截图作为 DSH 附件落盘，不拼进提示词文本；敏感页（支付 / 密码 / 通讯录等）不截图、不落盘、不进 AppMemory。
 - **设备配额**：APP 1 台 + Web 3 台，共 5 台；超出时需先在桌面端撤销旧设备。
+- **宿主路由准入**：插件注册的 HTTP 路由按路径向宿主声明准入档位（DSH ≥ 0.2.3 的 `webServer.register({ auth })`）——只有配对入口 `/pair*` 与 PWA 安装清单 / 图标可匿名到达，其余一律 `required`；细粒度的设备令牌与本机限定在网关与路由内继续各自把关。
 
 ## 风险提示与免责声明
 

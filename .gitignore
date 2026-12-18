@@ -98,4 +98,5 @@ docs/screenshots/promo-v06/
 # local artifacts (APK share, screenshots, temp dumps)
 share/
 tmp-*
+.sentry-native/
 

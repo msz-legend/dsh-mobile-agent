@@ -71,7 +71,7 @@ Connectivity is where this project keeps investing: the phone must stay reachabl
 
 ## Install
 
-Requirements: Node.js ≥ 22 and DSH Desktop ≥ 0.1.0 on the PC; Android 10 or newer on the phone. The public-tunnel tools (cloudflared / frpc / Tailscale) and the Android build toolchain (JDK 21 + Android SDK 35) are optional — prepare them as needed.
+Requirements: Node.js ≥ 22 and DSH Desktop ≥ 0.2.3 on the PC; Android 10 or newer on the phone. The public-tunnel tools (cloudflared / frpc / Tailscale) and the Android build toolchain (JDK 21 + Android SDK 35) are optional — prepare them as needed.
 
 1. **Install the plugin**: install runtime dependencies first, then register the plugin directory with DSH Desktop and restart —
 
@@ -169,6 +169,7 @@ Approval requests / session completion / clarification needs are pushed **straig
 - **Sent to the model**: with phone mode on, the on-screen text and screenshots the task needs go to the model referenced by the current session; visual grounding uses the session's vision model, with no external image-recognition gateway.
 - **Kept local**: tokens, the binding password and tunnel tokens live only in local `0600` files, never in the repo; visual-grounding screenshots are stored as DSH attachments, never concatenated into prompt text; sensitive pages (payment / password / contacts) are never screenshotted, written to disk, or fed into AppMemory.
 - **Device quota**: 1 APP + 3 Web devices, 5 in total; revoke old devices on the desktop first when exceeded.
+- **Host route admission**: every HTTP route the plugin registers declares its admission tier per path (DSH ≥ 0.2.3 `webServer.register({ auth })`) — only the pairing entry `/pair*` and the PWA manifest / icons may be reached anonymously, everything else is `required`; the finer device-token and loopback checks stay in the gateway and the router.
 
 ## Risks & disclaimer
 
