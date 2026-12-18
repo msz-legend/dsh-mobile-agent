@@ -699,6 +699,43 @@ html[data-dmb-narrow="1"]:not([data-dmb-question]) [data-content-phase="active"]
    只命中 narrow + 装着 running-content 的容器，避开 CSS-module hash（V4vHZW_）。 */
 html[data-dmb-narrow="1"] :has(> [data-dsh-claude-part="running-content"]){
   bottom:0 !important}
+/* DMB-027：报障「输入框附近的布局有些错乱」（360dp hero 截图实测 5 处，全部在
+   composer 卡片内外）：
+   1) 插件自己的 @media(max-width:900px){button{min-height:40px}} 把皮肤的
+      .dsh-claude-segment（Read/Edit/Auto/Yolo 胶囊）撑到 44px 高，和 32px 的 + 钮
+      错位，还把手机模式 chip 挤到折行的第二行；effort 钮同病（53x40 vs 28x28）。
+   2) 模型钮显示被裁成「q…」的模型短名 —— 皮肤用的是 .dsh-claude-swap-label，
+      DMB-020 只隐藏宿主的 _triggerLabel，没盖住它。
+   3) 发送钮停在行中间，右侧留白（皮肤 trailing 组没有 margin-left:auto）。
+   4) heroWorkspaceRow（工作区/分支行）宿主 margin-top:-24px 且 z:1，被 z:2 的
+      不透明卡片压住上沿 16px —— 截图里「main」分支标签被卡片底边裁断。
+   实测（.tmp/probe-ws4.js，CDP 360x800）：以下规则生效后 modes 226x28 与 + 钮
+   对齐、chip 回到卡内单行、发送钮贴右（x 116→293）、模型钮 28x28 显示 ✦、
+   工作区行完整落在卡片下方无裁切。
+   限定 body[data-dsh-claude-style]：这些类名都是皮肤的，宿主原生 UI 由 DMB-020
+   的 @media 规则负责。heroWorkspaceRow 用 [class*="…"] 命中，CSS-module hash
+   （an3WzG_）随构建变化不能写死。 */
+html[data-dmb-narrow="1"] body[data-dsh-claude-style] [data-dsh-claude-composer-toolbar] .dsh-claude-segment{
+  min-height:0 !important}
+html[data-dmb-narrow="1"] body[data-dsh-claude-style] [data-dsh-claude-composer-toolbar] .dsh-claude-effort-btn{
+  min-height:28px !important}
+/* 模型钮收成 28x28 纯图标：短名隐藏（aria-label 仍带模型名，选择面板里有当前值），
+   用 ::before 补一个通用星形图标，避免空钮。DMB-020 同款思路，皮肤类名版。 */
+html[data-dmb-narrow="1"] body[data-dsh-claude-style] [data-dsh-claude-composer-toolbar] .dsh-claude-model-seat .dsh-claude-model-btn{
+  width:28px !important;min-width:28px !important;max-width:28px !important;
+  height:28px !important;min-height:28px !important;aspect-ratio:1 / 1 !important;
+  overflow:hidden !important}
+html[data-dmb-narrow="1"] body[data-dsh-claude-style] .dsh-claude-model-btn .dsh-claude-swap-label{
+  display:none !important}
+html[data-dmb-narrow="1"] body[data-dsh-claude-style] .dsh-claude-model-btn::before{
+  content:"\\2726";font-size:15px;line-height:1}
+/* 发送钮推到行尾。 */
+html[data-dmb-narrow="1"] body[data-dsh-claude-style] [data-dsh-claude-composer-toolbar] [class*="_trailing"] > [class*="_primary"]{
+  margin-left:auto !important}
+/* 工作区行不再藏到卡片底下：取消负 margin，允许折行（git 工作区里分支 + 新建
+   工作树本来就放不下）。 */
+html[data-dmb-narrow="1"] div[class*="heroWorkspaceRow"]{
+  flex-wrap:wrap !important;margin-top:0 !important}
 /* 窄屏侧栏：宿主是桌面双栏布局，侧栏展开时占 ~280px，360dp 下主内容只剩几十像素。
    收起态（默认态）是 56px 细条，留在宿主 grid 流里即可，不能 fixed 也不能带
    全屏 scrim（否则右侧主会话窗口永远蒙灰）；只有展开态才改成浮层 + 全屏遮罩。
