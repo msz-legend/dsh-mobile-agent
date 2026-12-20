@@ -13,7 +13,7 @@
  * 只依赖浏览器模块表里的 react，不引入任何额外运行时。
  */
 window.__ModuleLoader__.load({
-  id: 'dsh-mobile-bridge',
+  id: 'dsh-mobile-agent',
   factory: (require) => {
     var module = { exports: {} }
     var exports = module.exports
@@ -5021,7 +5021,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       installWelcomeSuppressor()
       const registrations = [
         ['shell.overlay', { name: 'shell.overlay', id: 'dsh-mobile-bridge-approval', order: 900, label: () => T.title }, ApprovalOverlay],
-        ['settings.section', { name: 'settings.section', id: 'dsh-mobile-bridge', order: 120, label: () => T.settingsTitle }, SettingsPanel],
+        ['settings.section', { name: 'settings.section', id: 'dsh-mobile-agent', order: 120, label: () => T.settingsTitle }, SettingsPanel],
         // 输入框工具行左侧（与 Windows-MCP「AI 控制电脑」同栏），slot 机制而非 DOM 硬塞。
         ['conversation.input.left', { name: 'conversation.input.left', id: 'dsh-mobile-bridge-phone-mode', order: 26, label: () => T.phoneModeBtn }, PhoneModeToggle],
         // 首屏欢迎卡：PC 与手机都弹（内容按设备切），桌面插件那张已被上面的压制逻辑拦掉。
@@ -5043,7 +5043,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
     // 模块级 inject 是**服务键**（不是包名）：loader 据此在 activate 前把服务准备好。
     // 缺了它会表现为「entry did not activate」并阻塞整页 —— 这是实测踩过的坑。
     exports.inject = ['slots']
-    exports.name = 'dsh-mobile-bridge'
+    exports.name = 'dsh-mobile-agent'
     return module.exports
   },
 })
