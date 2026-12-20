@@ -21,6 +21,7 @@ notices and license texts remain in their respective distributions:
 
 - qrcode (MIT) — https://github.com/node-qrcode/node-qrcode
 - ws (MIT) — https://github.com/websockets/ws
+- yaml (ISC) — https://github.com/eemeli/yaml
 - AndroidX, Material Components, OkHttp, ZXing Android Embedded and
   Kotlinx Coroutines (Apache License 2.0 or MIT as published by their
   projects) — see the licenses shipped with the Android dependencies.

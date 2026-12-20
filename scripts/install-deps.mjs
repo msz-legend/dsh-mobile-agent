@@ -6,9 +6,10 @@
  * dsh-mobile-bridge dependency preflight + installer.
  * Run: node scripts/install-deps.mjs [--check-only]
  *
- * Checks the two runtime npm dependencies (ws, qrcode) and offers to install
- * them with the detected package manager. Optional external helpers
- * (cloudflared / frpc / Tailscale) are reported but never installed silently.
+ * Checks every runtime dependency declared in package.json (ws / qrcode / yaml)
+ * and offers to install the missing ones with the detected package manager.
+ * Optional external helpers (cloudflared / frpc / Tailscale) are reported but
+ * never installed silently.
  */
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
@@ -43,12 +44,9 @@ function installed(name) {
   }
 }
 
-function missingDeps() {
-  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
-  return Object.keys(pkg.dependencies || {}).filter((n) => !installed(n))
-}
-
-const deps = ['ws', 'qrcode']
+// 依赖清单以 package.json 为准：手写列表曾经漏掉 yaml，源码安装后
+// lib/dsl-compiler.js 的 `import { parse } from 'yaml'` 会在运行时才炸。
+const deps = Object.keys(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).dependencies || {})
 console.log('DSH Mobile Agent - dependency check')
 console.log(`  root: ${root}`)
 console.log(`  node: ${process.version} ${version() ? 'OK' : '(needs >= 22)'}`)

@@ -73,7 +73,17 @@ DSH Mobile Agent は二つの部分から成ります。PC 側のエッジゲー
 
 要件：PC 側は Node.js ≥ 22 と DSH Desktop ≥ 0.2.3。スマホ側は Android 10 以上。公衆トンネルツール（cloudflared / frpc / Tailscale）と Android ビルドツール（JDK 21 + Android SDK 35）は任意で、必要に応じて用意してください。
 
-1. **プラグインをインストール**：まず実行依存を入れ、DSH Desktop にプラグインディレクトリを登録して再起動——
+1. **プラグインをインストール**：いずれかを選んでから DSH Desktop を再起動——
+
+   npm から（プリビルド、ビルド承認が不要なので推奨）：
+
+   ```sh
+   dsh plugin --profile desktop add dsh-mobile-agent
+   ```
+
+   pnpm の `minimumReleaseAge` により、公開から 24 時間未満のバージョンは解決されません。すぐ入れるには profile の `pnpm-workspace.yaml` に `minimumReleaseAgeExclude: dsh-mobile-agent@<バージョン>` を追記してください。
+
+   ソースから：まず実行依存を入れ、DSH Desktop にプラグインディレクトリを登録——
 
    ```sh
    node scripts/install-deps.mjs              # Windows は scripts\install-deps.bat をダブルクリック可
@@ -84,7 +94,7 @@ DSH Mobile Agent は二つの部分から成ります。PC 側のエッジゲー
    plugin_manager action=install_bundle target=<本リポジトリの絶対パス>
    ```
 
-   実行に必要なのは `ws` と `qrcode` のみ。プラグインは `cordis.patch.yml` で 1 行だけ設定を追記する形でホストに組み込まれ、既存設定を上書きしません。再起動後、エッジゲートウェイが自動起動します（既定 `tunnelEnabled: false`、まず LAN）。
+   実行に必要なのは `ws`・`qrcode`・`yaml` のみ。プラグインは `cordis.patch.yml` で 1 行だけ設定を追記する形でホストに組み込まれ、既存設定を上書きしません。再起動後、エッジゲートウェイが自動起動します（既定 `tunnelEnabled: false`、まず LAN）。
 
 2. **バインドパスワードを確認**：デスクトップの **設定 → DSH Mobile Agent** でコピーまたは再生成できます。
 3. **スマホを接続**：スマホブラウザでアクセス URL を開き、バインドパスワードを入力すればバインド完了、以後ログイン不要。または上の APP をインストールし、設定ページの「スキャンして接続」からデスクトップが生成した `dshmobile://pair/` QR をスキャン。APP 初回利用は知情同意へのチェックと**ユーザー補助サービスの手動有効化**が必要です（システムはプログラムからの代行を許可しません）。
@@ -93,7 +103,7 @@ DSH Mobile Agent は二つの部分から成ります。PC 側のエッジゲー
 
 ```yaml
 - id: dsh-mobile-bridge
-  name: 'dsh-mobile-bridge'
+  name: 'dsh-mobile-agent'
   config:
     enabled: true
     edgeHost: '127.0.0.1'        # 'auto' で LAN + loopback を自動選択
@@ -109,6 +119,8 @@ DSH Mobile Agent は二つの部分から成ります。PC 側のエッジゲー
     approvalTimeoutAutoAllow: true   # スマホモードのセッションでは 5s に短縮
     storeDir: ''                 # 既定 ~/.dsh/dsh-mobile-bridge
 ```
+
+`id` はプラグインの識別子（ルート接頭辞と状態ディレクトリがそれに従う）なので、アップグレードでも変更しないこと。`name` は実際に読み込むパッケージ名で、npm 導入時は `dsh-mobile-agent` です。
 
 ### `publicBase` の決め方
 

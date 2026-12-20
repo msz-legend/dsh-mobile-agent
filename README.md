@@ -73,7 +73,17 @@ DSH Mobile Agent 由两部分组成：电脑端的边缘网关插件（本仓库
 
 安装要求：电脑端 Node.js ≥ 22 与 DSH Desktop ≥ 0.2.3；手机端 Android 10 及以上。公网隧道工具（cloudflared / frpc / Tailscale）与 Android 构建工具（JDK 21 + Android SDK 35）均为可选，按需准备。
 
-1. **安装插件**：先装运行依赖，再向 DSH Desktop 注册插件目录并重启——
+1. **安装插件**：任选一种装法，装完重启 DSH Desktop——
+
+   从 npm 安装（免构建授权，推荐）：
+
+   ```sh
+   dsh plugin --profile desktop add dsh-mobile-agent
+   ```
+
+   刚发布的版本 pnpm 会等满 24 小时才解析到（`minimumReleaseAge`），要立刻装就在 profile 的 `pnpm-workspace.yaml` 里加一行 `minimumReleaseAgeExclude: dsh-mobile-agent@<版本>`。
+
+   从源码安装：先装运行依赖，再向 DSH Desktop 注册插件目录——
 
    ```sh
    node scripts/install-deps.mjs              # Windows 可双击 scripts\install-deps.bat
@@ -84,7 +94,7 @@ DSH Mobile Agent 由两部分组成：电脑端的边缘网关插件（本仓库
    plugin_manager action=install_bundle target=<本仓库绝对路径>
    ```
 
-   运行只依赖 `ws` 与 `qrcode`；插件以 `cordis.patch.yml` 追加一行配置的方式接入宿主，不覆写已有配置。重启后边缘网关自动拉起（默认 `tunnelEnabled: false`，先走局域网）。
+   运行只依赖 `ws`、`qrcode` 与 `yaml`；插件以 `cordis.patch.yml` 追加一行配置的方式接入宿主，不覆写已有配置。重启后边缘网关自动拉起（默认 `tunnelEnabled: false`，先走局域网）。
 
 2. **查看绑定密码**：桌面 **设置 → DSH Mobile Agent**，可复制或重新生成。
 3. **连接手机**：手机浏览器打开访问地址，输入绑定密码即完成绑定，长期免登录；或安装上面的 APP，在设置页点「扫码连接」扫桌面生成的 `dshmobile://pair/` 二维码。APP 首次使用需勾选知情同意，并**手动开启无障碍服务**（系统不允许程序代开）。
@@ -93,7 +103,7 @@ DSH Mobile Agent 由两部分组成：电脑端的边缘网关插件（本仓库
 
 ```yaml
 - id: dsh-mobile-bridge
-  name: 'dsh-mobile-bridge'
+  name: 'dsh-mobile-agent'
   config:
     enabled: true
     edgeHost: '127.0.0.1'        # 'auto' 自动选 LAN + loopback
@@ -109,6 +119,8 @@ DSH Mobile Agent 由两部分组成：电脑端的边缘网关插件（本仓库
     approvalTimeoutAutoAllow: true   # 手机模式会话自动降到 5s
     storeDir: ''                 # 默认 ~/.dsh/dsh-mobile-bridge
 ```
+
+`id` 是插件身份（路由前缀、状态目录都跟着它），升级时不要改；`name` 是被加载的包名，npm 安装时为 `dsh-mobile-agent`。
 
 ### 公网地址（`publicBase`）怎么填
 

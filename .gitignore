@@ -58,6 +58,7 @@ docs/screenshots/promo-v06/
 # 打包产物由 GitHub Releases 托管，不入库
 /*.apk
 /dist/
+/*.tgz
 /_shots/
 /原型/
 
@@ -99,4 +100,3 @@ docs/screenshots/promo-v06/
 share/
 tmp-*
 .sentry-native/
-
