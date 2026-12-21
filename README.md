@@ -49,7 +49,7 @@ DSH Mobile Agent 由两部分组成：电脑端的边缘网关插件（本仓库
 - **Agent 操作手机**：17 项原子能力（点击 / 输入 / 滑动 / 启动应用 / 返回 / 主页 / 最近任务 / 等待 UI / 读取 UI 树 / 截图 / 观察 / 设备状态 / 亮度 / 音量 / 拨号 / 短信 / 列表收集）经 Android 无障碍服务执行。电脑侧向 Agent 暴露 15 个一等原子工具（`phone_tap` … `phone_show_notification`），外加 `phone_flow` / `phone_profile` / `phone_learn` / `app_memory` / `skill_run` / `vision_locate` 与兼容别名 `phone_control` / `run_plan`；`agent_route` 用于委派前选人。
 - **一次审批多步执行**：`phone_flow` 接收仅含 `intent` / `steps` / `on_failure` / `max_steps` 的计划（无控制流），单次审批内连续执行，步数默认上限 32、硬上限 64；高危能力不进入任何流程。
 - **应用自主学习（AppMemory）**：录制示范 → VerifyLoop 用 UI 树、系统状态、截图取证验证 → 升级为已验证配方，同 App 同页面确定性重放（`skill_run` 直下发，不经模型）；自绘界面 / 游戏 / WebView 由视觉定位兜底，识别走当前会话引用的视觉模型。屏幕感知支持本地 OCR 与 Set-of-Marks 标注（可选）。
-- **Agent 路由表**：委派子任务前由 `agent_route` 按任务关键词查表选人。出厂名单：DSH 内置 subagent · Claude Code · Codex · OpenCode · pi · Hermes；桌面设置页可视化编辑，落盘 `<storeDir>/agent-router.json`。路由表只存「怎么接」的说明，不存凭证，也不代为执行。
+- **Agent 路由表**：委派子任务前由 `agent_route` 按任务关键词查表选人。出厂名单：DSH 内置 subagent · Claude Code · Codex · OpenCode · pi · Hermes · Cospan；桌面设置页可视化编辑，落盘 `<storeDir>/agent-router.json`。路由表只存「怎么接」的说明，不存凭证，也不代为执行。
 - **会话级手机模式**：输入框旁开关只对当前会话生效——追加手机工具、审批倒计时降到 5 秒；状态落盘 `<storeDir>/phone-mode.json`，双端经 SSE 同步，子代理不继承。
 - **随时随地接入**：主公网（Cloudflare 快速 / 命名隧道）、备用公网（SakuraFrp TCP + 自动 HTTPS）、Tailscale、局域网按序自动回切；Wi-Fi ↔ 蜂窝切换秒级完成，PC 地址变化主动广播；QUIC 被管制时自动降级 http2，健康看护卡死自动重启。
 - **通知直达**：审批请求、会话完成、需要澄清经控制通道直推已配对 APP 的系统通知栏，点通知直达对应会话。无需配置任何第三方推送服务。
@@ -166,7 +166,7 @@ DSH Mobile Agent 由两部分组成：电脑端的边缘网关插件（本仓库
 
 桌面 **设置 → DSH Mobile Agent → Agent 路由表（委派前选人）** 可视化编辑，落盘 `<storeDir>/agent-router.json`。会话 Agent 在委派前调用 `agent_route` 查询：规则按任务关键词选首选，首选停用则退备选，未命中走兜底。
 
-- **出厂名单**：DSH 内置 subagent · Claude Code · Codex · OpenCode · pi · Hermes。
+- **出厂名单**：DSH 内置 subagent · Claude Code · Codex · OpenCode · pi · Hermes · Cospan（跨 harness 统一派活入口，八目标 `cospan ask --to <target>`）。
 - **扩展**：新增 Agent 填名称、接入方式（`builtin` / `cli` / `custom`）、说明与关键词；再配关键词 → 首选/备选规则。支持启停、删除、试路由、恢复出厂默认。
 - **生效**：保存后 `agent_route` 下次查询即读新表。路由表只存「怎么接」的说明（如 `claude -p "{task}"`），不存凭证，本插件只做建议、不代为执行 CLI。
 
