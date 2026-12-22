@@ -208,12 +208,13 @@ const client = read('../client.js')
   pass('C14 approval card timeout auto-allows once, with opt-out flag')
 }
 
-// 附加 C20：审批卡对每个工具给出中文说明/风险/选项，并在倒计时「前面」标明超时自动通过。
+// 附加 C20：审批卡对每个工具给出双语（T 表 zh/en）说明/风险/选项，并在倒计时「前面」
+// 标明超时后自动放行或自动拒绝（C1 timeoutOutcome）。
 {
   const client = read('../client.js')
   assert.match(client, /const TOOL_INFO = \{/)
-  assert.match(client, /pwsh: \{ desc: '在电脑上执行 PowerShell 命令'/)
-  assert.match(client, /phone_control: \{ desc: '在手机上执行操作/)
+  assert.match(client, /toolPwshDesc: ZH \? '在电脑上执行 PowerShell 命令'/)
+  assert.match(client, /toolPhoneControlDesc: ZH \? '在手机上执行操作/)
   assert.match(client, /function toolInfo\(name\)/)
   assert.match(client, /function toolOptions\(noAlways\)/)
   assert.match(client, /className: 'dmb-toolinfo'/)
@@ -223,7 +224,9 @@ const client = read('../client.js')
   assert.match(client, /\.dmb-toolinfo\{/)
   // 超时文案必须在秒数「前面」，且明确说明「自动通过（仅本次）」。
   assert.match(client, /timeoutAutoAllow: ZH \? '倒计时结束将自动通过（仅本次）：'/)
-  assert.match(client, /T\.timeoutAutoAllow \+ seconds \+ T\.seconds/)
+  // A-8：秒数拆成独立 TimerText 渲染单元，只更新文本节点；prefix 即超时文案
+  // （timeoutOutcome==='reject' 时为 timeoutAutoReject）。
+  assert.match(client, /prefix \+ seconds \+ T\.seconds/)
   pass('C20 approval card shows per-tool description/risk/options + pre-countdown auto-allow notice')
 }
 
@@ -466,16 +469,16 @@ const client = read('../client.js')
   pass('C23 single QR + collapsed password fallback + task-ordered settings groups')
 }
 
-// C24：手机模式开启时审批倒计时降到 5 秒（用户决定），通过动态超时覆盖实现。
+// C24 + C-4：手机模式开启时审批倒计时 15 秒（C-4 从 5 秒上调；高危已按 C-1 超时自动拒绝）。
 {
   const index = read('../index.js')
   const bridge = read('../lib/approval-bridge.js')
-  assert.match(index, /PHONE_MODE_APPROVAL_TIMEOUT_MS\s*=\s*5_000/)
+  assert.match(index, /PHONE_MODE_APPROVAL_TIMEOUT_MS\s*=\s*15_000/)
   assert.match(index, /timeoutMsOf: \(\{ baseTimeoutMs, sessionId \}\) => \(isPhoneModeOn\(sessionId\) \? PHONE_MODE_APPROVAL_TIMEOUT_MS : baseTimeoutMs\)/)
   assert.match(index, /timeoutMsOf:/)
   assert.match(bridge, /timeoutMsOf/)
   assert.match(bridge, /Number\.isFinite\(dynamic\) && dynamic > 0/)
-  pass('C24 phone-mode 5s approval countdown via dynamic timeout override')
+  pass('C24 phone-mode 15s approval countdown via dynamic timeout override (C-4)')
 }
 
 // C25：视觉链路去 magpie 依赖——callModel 走 ctx.llm + ctx.attachments + 当前会话视觉模型，
@@ -832,6 +835,29 @@ const client = read('../client.js')
   assert.match(labelTestKt, /channel label covers public backup/)
   assert.match(labelTestKt, /current channel label finds public backup/)
   pass('C39 public-backup channel has a reliable Android short label')
+}
+
+// C40（Slice C）：/sw.js 最小 service worker 契约 + /logs/tail.json 路由存在。
+{
+  const routesJs = read('../lib/routes.js')
+  const pwaJs = read('../lib/pwa.js')
+  const indexJs = read('../index.js')
+  // /sw.js 路由 + 正确 Content-Type + PWA 静态豁免名单收录 sw.js
+  assert.match(routesJs, /route === '\/sw\.js' && method === 'GET'/)
+  assert.match(routesJs, /'application\/javascript; charset=utf-8'/)
+  assert.match(routesJs, /sw\\\.js/)
+  // SW 源码契约：安装壳缓存 + fetch 兜底离线页（双语） + skipWaiting/clientsClaim
+  assert.match(pwaJs, /export function serviceWorkerJs\(routeBase\)/)
+  assert.match(pwaJs, /self\.skipWaiting/)
+  assert.match(pwaJs, /self\.clients\.claim/)
+  assert.match(pwaJs, /离线，请恢复网络/)
+  assert.match(pwaJs, /You are offline/)
+  assert.match(pwaJs, /caches\.match\(event\.request\)/)
+  // C-6：日志落盘与 /logs/tail.json（loopback only，最近 200 行）
+  assert.match(routesJs, /route === '\/logs\/tail\.json' && method === 'GET'/)
+  assert.match(indexJs, /createGatewayLog\(\{ dir: storeDir \}\)/)
+  assert.match(indexJs, /tailGatewayLog/)
+  pass('C40 sw.js service worker contract + /logs/tail.json loopback route')
 }
 
 console.log(`\n${passed} checks passed`)

@@ -46,8 +46,95 @@ window.__ModuleLoader__.load({
       high: ZH ? '高风险' : 'High risk',
       normal: ZH ? '需要确认' : 'Needs confirmation',
       timeoutAutoAllow: ZH ? '倒计时结束将自动通过（仅本次）：' : 'Auto-allows once when timer ends: ',
+      // C1：审批请求可携带 timeoutOutcome（'allow' | 'reject'），缺失时按现状回退 allow。
+      timeoutAutoReject: ZH ? '倒计时结束将自动拒绝：' : 'Auto-rejects when the timer ends: ',
       argsUnknown: ZH ? '（参数不可得，仅按工具名记忆）' : '(args unavailable; remembers tool only)',
       seconds: ZH ? '秒' : 's',
+      // A-8：审批卡 summary 折叠切换。
+      sumExpand: ZH ? '展开详情' : 'Show details',
+      sumCollapse: ZH ? '收起详情' : 'Hide details',
+      // Slice A 新增文案：决策发送态/失败提示、SSE 连接状态条、审批等待标题、
+      // 手机模式开关、目录选择反馈、网关日志、StarBar 恢复。全部走 T 表双语。
+      sending: ZH ? '发送中…' : 'Sending…',
+      decisionFailed: ZH ? '决策未送达，请重试' : 'Decision was not delivered — please try again',
+      decisionQueuedOffline: ZH ? '网络不可用，恢复在线后将自动重发一次' : 'Offline — it will be resent automatically once you are back online',
+      sseConnected: ZH ? '已连接' : 'Connected',
+      sseReconnecting: ZH ? '连接中断，重连中…' : 'Connection lost — reconnecting…',
+      titleApprovalWaiting: ZH ? '审批等待中' : 'Approval pending',
+      phoneModeSwitchFail: ZH ? '切换失败，已恢复原状态，请重试' : 'Switch failed — state restored, please try again',
+      phoneModeStateOn: ZH ? '（已开启）' : ' (on)',
+      phoneModeStateOff: ZH ? '（已关闭）' : ' (off)',
+      phoneModeTitleOn: ZH ? '手机模式：后续动作将在手机上执行' : 'Phone mode: further actions run on the phone',
+      phoneModeTitleOff: ZH ? '电脑模式：点击切换到手机模式' : 'Computer mode — tap to switch to phone mode',
+      dirPickStarted: ZH ? '已在电脑上打开目录选择窗口' : 'A folder picker has opened on your computer',
+      logsTitle: ZH ? '网关日志' : 'Gateway logs',
+      logsView: ZH ? '查看网关日志' : 'View gateway logs',
+      logsHint: ZH
+        ? '最近收到的网关日志行（只读，用于排查连接问题）。'
+        : 'Recent gateway log lines (read-only, for troubleshooting).',
+      logsEmpty: ZH ? '暂无日志。' : 'No log lines yet.',
+      logsLoadError: ZH ? '日志加载失败，请稍后重试' : 'Failed to load logs — try again later.',
+      starBarRestoreTitle: ZH ? '恢复 Star 提示条' : 'Restore the Star banner',
+      starBarRestoreHint: ZH
+        ? '重新显示设置页顶部的 Star/issue 提示条。'
+        : 'Show the Star/issue banner again at the top of this page.',
+      starBarRestoreDone: ZH ? '已恢复 Star 提示条。' : 'Star banner restored.',
+      // A-3 审批卡工具说明 i18n：与 TOOL_INFO 的键前缀映射配对（tool<Name>Desc/Risk）。
+      toolPurpose: ZH ? '用途：' : 'Purpose: ',
+      toolRiskLabel: ZH ? '风险：' : 'Risk: ',
+      toolOptionsLabel: ZH ? '选项：' : 'Options: ',
+      toolOptionsOnce: ZH ? '仅本次 = 只放行这一次；拒绝 = 不执行' : 'Once = allow this time only; Reject = do not run',
+      toolOptionsAlways: ZH
+        ? '仅本次 = 只放行这一次；始终允许 = 同类操作不再询问；拒绝 = 不执行'
+        : 'Once = allow this time only; Always allow = stop asking for this tool; Reject = do not run',
+      toolFallbackDesc: ZH ? '请求使用一个工具' : 'Requests the use of a tool',
+      toolFallbackRisk: ZH ? '请确认你了解这个操作会做什么' : 'Make sure you understand what this operation does',
+      toolPwshDesc: ZH ? '在电脑上执行 PowerShell 命令' : 'Runs PowerShell commands on your computer',
+      toolPwshRisk: ZH ? '会实际运行命令，可能改动系统或文件' : 'Actually runs commands and may change the system or files',
+      toolShellDesc: ZH ? '在电脑上执行 Shell 命令' : 'Runs shell commands on your computer',
+      toolShellRisk: ZH ? '会实际运行命令，可能改动系统或文件' : 'Actually runs commands and may change the system or files',
+      toolTerminalDesc: ZH ? '在电脑上执行终端命令' : 'Runs terminal commands on your computer',
+      toolTerminalRisk: ZH ? '会实际运行命令，可能改动系统或文件' : 'Actually runs commands and may change the system or files',
+      toolRunCodeDesc: ZH ? '在电脑上执行一段代码' : 'Runs a piece of code on your computer',
+      toolRunCodeRisk: ZH ? '会实际运行代码，可能改动系统或文件' : 'Actually runs the code and may change the system or files',
+      toolSubprocessDesc: ZH ? '在电脑上启动子进程' : 'Starts a child process on your computer',
+      toolSubprocessRisk: ZH ? '会实际运行程序，可能改动系统或文件' : 'Actually launches a program and may change the system or files',
+      toolWriteDesc: ZH ? '在电脑上新建或覆盖文件' : 'Creates or overwrites files on your computer',
+      toolWriteRisk: ZH ? '会改动或覆盖电脑上的文件' : 'Modifies or overwrites files on the computer',
+      toolEditDesc: ZH ? '修改电脑上的文件' : 'Edits files on your computer',
+      toolEditRisk: ZH ? '会改动电脑上的文件内容' : 'Changes the contents of files on the computer',
+      toolDeleteDesc: ZH ? '删除电脑上的文件' : 'Deletes files on your computer',
+      toolDeleteRisk: ZH ? '会永久删除电脑上的文件' : 'Permanently removes files from the computer',
+      toolMoveDesc: ZH ? '移动或重命名电脑上的文件' : 'Moves or renames files on your computer',
+      toolMoveRisk: ZH ? '会改变电脑上文件的位置' : 'Changes where files live on the computer',
+      toolApplyPatchDesc: ZH ? '给电脑上的文件打补丁' : 'Applies a patch to files on your computer',
+      toolApplyPatchRisk: ZH ? '会改动电脑上的文件内容' : 'Changes the contents of files on the computer',
+      toolPhoneControlDesc: ZH ? '在手机上执行操作（点击、输入、滑动等）' : 'Operates the phone (tap, type, swipe and more)',
+      toolPhoneControlRisk: ZH
+        ? '手机模式开启时非高危动作自动执行；关闭时逐条确认；删除/付款/关机/锁屏等 C3 操作永久禁止'
+        : 'With phone mode on, non-high-risk actions run automatically; when off, each needs your approval; C3 actions (delete, payment, power, lock) are always blocked',
+      toolRunPlanDesc: ZH ? '在手机上执行一组操作' : 'Runs a sequence of actions on the phone',
+      toolRunPlanRisk: ZH
+        ? '手机模式开启时非高危步骤自动执行；关闭时逐条确认；C3 高危步骤禁止'
+        : 'With phone mode on, non-high-risk steps run automatically; when off, each needs approval; high-risk C3 steps are blocked',
+      toolAppMemoryDesc: ZH ? '查询手机已学会的操作经验' : 'Looks up operating recipes learned on the phone',
+      toolAppMemoryRisk: ZH ? '只读取本机保存的操作配方，不改动手机' : 'Only reads recipes stored on this computer; nothing on the phone changes',
+      toolPhoneLearnDesc: ZH ? '记录手机上的操作示范' : 'Records an action demonstration on the phone',
+      toolPhoneLearnRisk: ZH ? '会读取界面内容并保存到本机配方' : 'Reads screen content and saves it as a local recipe',
+      toolPhoneProfileDesc: ZH ? '读取手机的能力与状态' : 'Reads the capabilities and state of the phone',
+      toolPhoneProfileRisk: ZH ? '只读取信息，不执行操作' : 'Read-only; performs no actions',
+      toolVisionLocateDesc: ZH ? '识图定位手机屏幕上的按钮' : 'Locates on-screen buttons from a screenshot',
+      toolVisionLocateRisk: ZH
+        ? '会把手机截图交给当前会话引用的视觉模型分析，截图会保存为附件'
+        : 'Sends the phone screenshot to the vision model used by this session; the screenshot is stored as an attachment',
+      toolWebFetchDesc: ZH ? '访问指定网页' : 'Fetches a given web page',
+      toolWebFetchRisk: ZH ? '会向外部网站发送请求' : 'Sends requests to an external website',
+      toolWebSearchDesc: ZH ? '联网搜索信息' : 'Searches the web',
+      toolWebSearchRisk: ZH ? '会把搜索词发送给外部搜索服务' : 'Sends your search terms to an external search service',
+      toolFetchDesc: ZH ? '访问网络地址' : 'Requests a network address',
+      toolFetchRisk: ZH ? '会向外部服务发送请求' : 'Sends requests to an external service',
+      toolPresentDesc: ZH ? '打开一个文件给你查看' : 'Opens a file for you to view',
+      toolPresentRisk: ZH ? '只展示文件，不修改内容' : 'View-only; nothing is modified',
       settingsTitle: 'Mobile Agent',
       settingsEyebrow: ZH ? 'Personal Agent · 设置' : 'Personal Agent · Settings',
       settingsLead: ZH
@@ -394,40 +481,42 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 审批卡里的「工具说明 / 风险」文案。key 是宿主工具名（小写）。
+     * 审批卡里的「工具说明 / 风险」文案。key 是宿主工具名（小写），值是 T 表键前缀：
+     * 每个前缀在 T 表里成对提供 tool<Prefix>Desc / tool<Prefix>Risk（zh/en 双语）。
      * 选项说明按 request.noAlways 在渲染时生成，保证与实际按钮一致。
      */
     const TOOL_INFO = {
-      pwsh: { desc: '在电脑上执行 PowerShell 命令', risk: '会实际运行命令，可能改动系统或文件' },
-      bash: { desc: '在电脑上执行 Shell 命令', risk: '会实际运行命令，可能改动系统或文件' },
-      shell: { desc: '在电脑上执行 Shell 命令', risk: '会实际运行命令，可能改动系统或文件' },
-      terminal: { desc: '在电脑上执行终端命令', risk: '会实际运行命令，可能改动系统或文件' },
-      run_code: { desc: '在电脑上执行一段代码', risk: '会实际运行代码，可能改动系统或文件' },
-      subprocess: { desc: '在电脑上启动子进程', risk: '会实际运行程序，可能改动系统或文件' },
-      write: { desc: '在电脑上新建或覆盖文件', risk: '会改动或覆盖电脑上的文件' },
-      edit: { desc: '修改电脑上的文件', risk: '会改动电脑上的文件内容' },
-      delete: { desc: '删除电脑上的文件', risk: '会永久删除电脑上的文件' },
-      move: { desc: '移动或重命名电脑上的文件', risk: '会改变电脑上文件的位置' },
-      apply_patch: { desc: '给电脑上的文件打补丁', risk: '会改动电脑上的文件内容' },
-      phone_control: { desc: '在手机上执行操作（点击、输入、滑动等）', risk: '手机模式开启时非高危动作自动执行；关闭时逐条确认；删除/付款/关机/锁屏等 C3 操作永久禁止' },
-      run_plan: { desc: '在手机上执行一组操作', risk: '手机模式开启时非高危步骤自动执行；关闭时逐条确认；C3 高危步骤禁止' },
-      app_memory: { desc: '查询手机已学会的操作经验', risk: '只读取本机保存的操作配方，不改动手机' },
-      phone_learn: { desc: '记录手机上的操作示范', risk: '会读取界面内容并保存到本机配方' },
-      phone_profile: { desc: '读取手机的能力与状态', risk: '只读取信息，不执行操作' },
-      vision_locate: { desc: '识图定位手机屏幕上的按钮', risk: '会把手机截图交给当前会话引用的视觉模型分析，截图会保存为附件' },
-      web_fetch: { desc: '访问指定网页', risk: '会向外部网站发送请求' },
-      web_search: { desc: '联网搜索信息', risk: '会把搜索词发送给外部搜索服务' },
-      fetch: { desc: '访问网络地址', risk: '会向外部服务发送请求' },
-      present: { desc: '打开一个文件给你查看', risk: '只展示文件，不修改内容' },
+      pwsh: 'Pwsh',
+      bash: 'Shell',
+      shell: 'Shell',
+      terminal: 'Terminal',
+      run_code: 'RunCode',
+      subprocess: 'Subprocess',
+      write: 'Write',
+      edit: 'Edit',
+      delete: 'Delete',
+      move: 'Move',
+      apply_patch: 'ApplyPatch',
+      phone_control: 'PhoneControl',
+      run_plan: 'RunPlan',
+      app_memory: 'AppMemory',
+      phone_learn: 'PhoneLearn',
+      phone_profile: 'PhoneProfile',
+      vision_locate: 'VisionLocate',
+      web_fetch: 'WebFetch',
+      web_search: 'WebSearch',
+      fetch: 'Fetch',
+      present: 'Present',
     }
-    const FALLBACK_TOOL_INFO = { desc: '请求使用一个工具', risk: '请确认你了解这个操作会做什么' }
     function toolInfo(name) {
-      return TOOL_INFO[String(name ?? '').toLowerCase()] || FALLBACK_TOOL_INFO
+      const prefix = TOOL_INFO[String(name ?? '').toLowerCase()]
+      if (prefix !== undefined && T['tool' + prefix + 'Desc'] !== undefined) {
+        return { desc: T['tool' + prefix + 'Desc'], risk: T['tool' + prefix + 'Risk'] }
+      }
+      return { desc: T.toolFallbackDesc, risk: T.toolFallbackRisk }
     }
     function toolOptions(noAlways) {
-      return noAlways
-        ? '仅本次 = 只放行这一次；拒绝 = 不执行'
-        : '仅本次 = 只放行这一次；始终允许 = 同类操作不再询问；拒绝 = 不执行'
+      return noAlways ? T.toolOptionsOnce : T.toolOptionsAlways
     }
 
     const CSS = `
@@ -454,7 +543,12 @@ window.__ModuleLoader__.load({
 .dmb-ti-risk b{color:#be123c}
 .dmb-ti-opt b{color:#3730a3}
 .dmb-sum{margin-top:8px;white-space:pre-wrap;word-break:break-all;font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;
-  color:#4b5563;background:rgba(127,127,127,.08);border-radius:8px;padding:8px 10px;max-height:22vh;overflow:auto}
+  color:#4b5563;background:rgba(127,127,127,.08);border-radius:8px;padding:8px 10px}
+/* A-8：审批卡 summary 默认折叠，「展开详情」切换；内层不再滚动（外层 .dmb-body 42vh 保留）。 */
+.dmb-sum-toggle{display:block;margin-top:4px;border:none;background:transparent;color:#2563eb;
+  font:600 12px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif;
+  padding:6px 2px;cursor:pointer;text-align:left}
+.dmb-sum-toggle:active{opacity:.7}
 /* DMB-010：摘要/计时器/元信息从 #555/#666 提到 #4b5563（≥7:1 on white，暗色叠加后仍 ≥4.5）。 */
 .dmb-pattern{margin-top:8px;font-size:12px;color:#115e59;background:rgba(13,148,136,.1);border-radius:8px;padding:6px 10px;word-break:break-all}
 /* DMB-010：#0f766e→#115e59（on 浅青底 ≈5.6:1）。暗色下 rgba 青底叠暗卡后，前景仍为深青会不可读——
@@ -482,6 +576,18 @@ window.__ModuleLoader__.load({
 .dmb-recent-hint{position:fixed;top:44px;left:50%;transform:translateX(-50%);z-index:2147483002;
   background:rgba(15,23,42,.82);color:#e2e8f0;font-size:12px;padding:5px 12px;border-radius:999px;
   pointer-events:none;max-width:90vw;text-align:center}
+/* A-1：决策提交失败提示（含 friendly 文案），非模态，恢复按钮后仍可重试。 */
+.dmb-decision-error{margin:8px 0 0;padding:8px 10px;border-radius:8px;font-size:12.5px;line-height:1.5;
+  background:#fff1f2;color:#9f1239;border:1px solid #fecdd3;word-break:break-word}
+/* A-2：SSE 连接状态条，非模态，portal 到 body，视觉与队列角标同体系。
+   onopen「已连接」1.5s 后淡出；onerror「连接中断，重连中」常驻。 */
+.dmb-connbar{position:fixed;top:10px;right:10px;z-index:2147483001;max-width:70vw;
+  font:12px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif;
+  padding:6px 12px;border-radius:999px;pointer-events:none;
+  background:rgba(15,23,42,.85);color:#e2e8f0;transition:opacity .25s ease}
+.dmb-connbar.ok{background:rgba(16,122,87,.9);color:#e6faf1}
+.dmb-connbar.lost{background:rgba(159,18,57,.92);color:#ffe4e9}
+.dmb-connbar.fade{opacity:0}
 /* DMB-012：全局按压反馈（触屏 pointerdown 即 :active；桌面 mousedown 同样生效）。
    只做亮度/透明度类安全属性，不改布局。媒体查询限定触屏/窄屏，避免桌面 hover 交互被拖累。 */
 @media (hover: none), (pointer: coarse){
@@ -551,6 +657,11 @@ window.__ModuleLoader__.load({
 .dmb-notify-row .dmb-btn{width:auto;max-width:none;margin-top:0;min-height:36px;padding:6px 14px}
 .dmb-steps{margin:8px 0 10px;padding-left:20px;font-size:12px;color:var(--dsw-alias-label-tertiary,#666);line-height:1.6}
 .dmb-steps li{margin-bottom:4px;overflow-wrap:anywhere}
+/* C2 契约：网关日志只读视图（loopback 专属），等宽小字，独立内滚。 */
+.dmb-logs{margin:8px 0;padding:8px 10px;border-radius:8px;background:rgba(127,127,127,.08);
+  font:11.5px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;color:#4b5563;
+  max-height:34vh;overflow:auto;white-space:pre-wrap;word-break:break-all}
+@media (prefers-color-scheme: dark){.dmb-logs{color:#d1d5db;background:rgba(127,127,127,.16)}}
 
 /* 设置面板分组卡片：把 8 个平铺区块归成 3 组，每组一张卡 */
 .dmb-group{border:1px solid rgba(127,127,127,.2);border-radius:12px;background:rgba(127,127,127,.03);margin-bottom:16px;overflow:hidden}
@@ -577,17 +688,17 @@ window.__ModuleLoader__.load({
 
 /* 应用自动学习（方案 A）：配方列表紧凑排版，避免按钮在设置抽屉里被拉成整行 */
 .dmb-learn-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:10px 0 8px;font-size:12px}
-.dmb-learn-head .dmb-btn{width:auto;max-width:none;margin:0;min-height:30px;padding:5px 10px;font-size:12px}
+.dmb-learn-head .dmb-btn{width:auto;max-width:none;margin:0;min-height:36px;padding:4px 10px;font-size:12px}
 .dmb-learn-list{margin:8px 0;display:flex;flex-direction:column;gap:6px}
 .dmb-learn-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border:1px solid rgba(127,127,127,.18);border-radius:8px;font-size:12px}
 .dmb-agent-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 8px;border:1px solid rgba(127,127,127,.18);border-radius:8px;font-size:12px}
-.dmb-agent-row .dmb-input{width:auto;max-width:none;margin:0;min-height:28px;padding:4px 6px;font-size:12px;flex:0 1 130px}
+.dmb-agent-row .dmb-input{width:auto;max-width:none;margin:0;min-height:36px;padding:5px 6px;font-size:12px;flex:0 1 130px}
 .dmb-agent-row .dmb-agent-kw{flex:1 1 200px}
 .dmb-agent-row .dmb-agent-note{flex:1 1 160px}
 .dmb-agent-row .dmb-input[type=checkbox]{flex:0 0 auto;width:auto;min-height:0}
 .dmb-agent-try{flex:1 1 240px}
-.dmb-agent-try{flex:1 1 260px;width:auto;max-width:none;margin:0;min-height:28px;padding:4px 8px;font-size:12px}
-.dmb-learn-row .dmb-btn{width:auto;max-width:none;margin:0;min-height:28px;padding:4px 8px;font-size:12px}
+.dmb-agent-try{flex:1 1 260px;width:auto;max-width:none;margin:0;min-height:36px;padding:5px 8px;font-size:12px}
+.dmb-learn-row .dmb-btn{width:auto;max-width:none;margin:0;min-height:36px;padding:5px 8px;font-size:12px}
 .dmb-learn-app{font-weight:600}
 .dmb-learn-status{color:var(--dsw-alias-label-tertiary,#666);font-size:11px}
 
@@ -1051,12 +1162,15 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
   background:var(--dsw-alias-state-error-primary,#e5484d);transition:background-color .18s ease,box-shadow .18s ease}
 .dmb-phone-mode[data-on="1"] .dmb-phone-dot{background:var(--dsw-alias-state-success-primary,#30a46c);
   box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-state-success-primary,#30a46c) 22%,transparent)}
+/* A-5：切换请求进行中——半透明 + 进度光标，快速连点由 JS busy 位挡掉。 */
+.dmb-phone-mode[data-busy="1"]{opacity:.55;cursor:progress}
 .dmb-phone-icon{width:14px;height:14px;flex:none;display:block}
 @media (max-width:860px){.dmb-phone-label{display:none}.dmb-phone-mode{padding:0 5px}}
 @media (prefers-reduced-motion:reduce){.dmb-phone-mode,.dmb-phone-dot{transition:none}}
-/* 模式切换提醒 toast */
-.dmb-phone-toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:99999;
-  padding:10px 16px;border-radius:10px;background:rgba(28,32,48,.92);color:#fff;font-size:13px;line-height:1.4;
+/* 模式切换提醒 toast：A-9 小型队列容器，最多两条并存，各自 2600ms 自动消亡。 */
+.dmb-phone-toasts{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:99999;
+  display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;width:max-content;max-width:82vw}
+.dmb-phone-toast{padding:10px 16px;border-radius:10px;background:rgba(28,32,48,.92);color:#fff;font-size:13px;line-height:1.4;
   box-shadow:0 6px 24px rgba(0,0,0,.24);max-width:82vw;text-align:center;pointer-events:none}
 /* 首屏欢迎卡：磨砂遮罩 + 玻璃卡，结构对齐桌面插件那张（eyebrow/标题/导语/三行/两按钮）。
    z-index 高于 .dmb-overlay(2147483000)：欢迎卡是「先读一遍」的前置信息，审批卡压在它下面时
@@ -1116,7 +1230,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
 .dmb-pa-meta{display:flex;flex-wrap:wrap;gap:4px 8px;margin-top:4px;min-width:0}
 .dmb-tag{font-size:11px;color:var(--dsw-alias-label-tertiary,#666);overflow-wrap:anywhere}
 .dmb-pa-actions{display:flex;flex-wrap:wrap;gap:6px}
-.dmb-settings .dmb-pa-actions .dmb-btn{width:auto;min-height:32px;margin:0;padding:5px 10px;font-size:12px}
+.dmb-settings .dmb-pa-actions .dmb-btn{width:auto;min-height:36px;margin:0;padding:4px 10px;font-size:12px}
 .dmb-pa-note{display:flex;gap:6px;margin-top:10px;font-size:12px;color:var(--dsw-alias-label-tertiary,#666);line-height:1.5}
 .dmb-pa-note svg{width:14px;height:14px;flex:none;margin-top:2px}
 .dmb-filter{display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin-bottom:10px}
@@ -1155,12 +1269,19 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
      * 插件自己的同源路由，由 Host 端直接调桌面 picker 能力。
      */
     async function pickDirectoryFromHost() {
-      const response = await fetch(BASE + '/directory/pick', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'content-type': 'application/json' },
-        body: '{}',
-      })
+      // A-10：发起即反馈 —— 目录窗口开在电脑上，手机端此前毫无迹象。
+      const dismissStarted = showPhoneModeToast(T.dirPickStarted)
+      let response
+      try {
+        response = await fetch(BASE + '/directory/pick', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: '{}',
+        })
+      } finally {
+        dismissStarted()
+      }
       let payload = {}
       try {
         payload = await response.json()
@@ -1269,16 +1390,89 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
 
     function postDecision(requestId, decision) {
       try {
+        // A-1/C4：非 2xx 不再当作「已送达」—— 解析 body 里的 code 与 friendly{zh,en}
+        // 并以错误对象上抛；调用方只在 2xx 时移除卡片、失败时展示 friendly 文案。
         return fetch(BASE + '/decision', {
           method: 'POST',
           credentials: 'same-origin',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ requestId, decision }),
+        }).then(async (response) => {
+          if (response.ok) return response
+          let payload = null
+          try {
+            payload = await response.json()
+          } catch { /* 非 JSON 响应按 HTTP 状态处理 */ }
+          const error = new Error(`HTTP ${response.status}`)
+          error.status = response.status
+          if (payload !== null && typeof payload === 'object') {
+            if (typeof payload.code === 'string') error.code = payload.code
+            if (payload.friendly !== null && typeof payload.friendly === 'object') error.friendly = payload.friendly
+          }
+          throw error
         })
       } catch (error) {
         return Promise.reject(error)
       }
     }
+
+    /** C4：决策错误优先取 409 body 的 friendly{zh,en}（按当前语言），缺失回退 raw code / HTTP 状态。 */
+    function decisionErrorMessage(error) {
+      const friendly = error !== null && typeof error === 'object' && typeof error.friendly === 'object' ? error.friendly : null
+      if (friendly !== null) {
+        const text = ZH ? friendly.zh : friendly.en
+        if (typeof text === 'string' && text !== '') return text
+      }
+      const code = error !== null && typeof error === 'object' && typeof error.code === 'string' && error.code !== ''
+        ? error.code
+        : error instanceof Error && typeof error.message === 'string'
+          ? error.message
+          : String(error ?? '')
+      return `${T.decisionFailed}（${code}）`
+    }
+
+    /* ------------------------------------------------------------------ *
+     * A-2：SSE 连接状态条（非模态，portal 到 body，视觉对齐队列角标体系）。
+     * 审批流与手机模式流共用同一实例：feeds 记录当前已连接的流 ——
+     * 任一在连 → 「已连接」1.5s 后淡出；全部中断 → 「连接中断，重连中…」常驻。
+     * ------------------------------------------------------------------ */
+    const connbar = (() => {
+      let el = null
+      let fadeTimer = null
+      const feeds = new Set()
+      const paint = () => {
+        try {
+          if (typeof document === 'undefined' || document.body === null) return
+          if (feeds.size === 0 && el === null) return
+          if (el === null) {
+            el = document.createElement('div')
+            el.className = 'dmb-connbar'
+            el.setAttribute('role', 'status')
+            document.body.appendChild(el)
+          }
+          if (fadeTimer !== null) {
+            clearTimeout(fadeTimer)
+            fadeTimer = null
+          }
+          if (feeds.size > 0) {
+            el.className = 'dmb-connbar ok'
+            el.textContent = T.sseConnected
+            fadeTimer = setTimeout(() => {
+              if (el !== null) el.classList.add('fade')
+            }, 1500)
+          } else {
+            el.className = 'dmb-connbar lost'
+            el.textContent = T.sseReconnecting
+          }
+        } catch { /* 状态条是提醒增强，失败不影响 SSE 主流程 */ }
+      }
+      return {
+        onOpen(id) { feeds.add(id); paint() },
+        onLost(id) { feeds.delete(id); paint() },
+        // A-9：5s 轮询在 SSE 健康时暂停的判定依据；无流信号（旧网关/未挂载）视为不健康。
+        isHealthy() { return feeds.size > 0 },
+      }
+    })()
 
     function useApprovalFeed() {
       const [items, setItems] = react.useState([])
@@ -1291,6 +1485,9 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
         let source
         let closed = false
         let retry
+        // A-2：断线重连改指数退避 3s→6s→12s→24s（上限 30s），onopen 后重置。
+        let retryDelay = 3000
+        let opened = false
 
         const debug = (event, detail) => {
           try { console.debug('[dmb] ' + event, detail) } catch { /* ignore */ }
@@ -1319,8 +1516,14 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
           try {
             source = new EventSource(BASE + '/events', { withCredentials: true })
           } catch {
-            retry = setTimeout(connect, 3000)
+            retry = setTimeout(connect, retryDelay)
+            retryDelay = Math.min(retryDelay * 2, 30000)
             return
+          }
+          source.onopen = () => {
+            opened = true
+            retryDelay = 3000
+            connbar.onOpen('approval')
           }
           source.onmessage = (event) => {
             let message
@@ -1365,13 +1568,21 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
             } catch {
               /* ignore */
             }
-            if (!closed) retry = setTimeout(connect, 3000)
+            if (opened) {
+              opened = false
+              connbar.onLost('approval')
+            }
+            if (!closed) {
+              retry = setTimeout(connect, retryDelay)
+              retryDelay = Math.min(retryDelay * 2, 30000)
+            }
           }
         }
 
         connect()
         return () => {
           closed = true
+          if (opened) connbar.onLost('approval')
           if (hintTimer.current !== null) {
             clearTimeout(hintTimer.current)
             hintTimer.current = null
@@ -1388,14 +1599,29 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
     }
 
     function useCountdown(expiresAt) {
-      const [left, setLeft] = react.useState(() => Math.max(0, Number(expiresAt ?? 0) - Date.now()))
+      /* A-8：倒计时只驱动「是否已超时」这一个布尔状态（1s 一拍）；秒数文本拆到
+         TimerText 独立小渲染单元自更新，审批卡不再每 500ms 整卡重渲。 */
+      const [expired, setExpired] = react.useState(() => Number(expiresAt ?? 0) - Date.now() <= 0)
       react.useEffect(() => {
-        const tick = () => setLeft(Math.max(0, Number(expiresAt ?? 0) - Date.now()))
+        const tick = () => setExpired(Number(expiresAt ?? 0) - Date.now() <= 0)
         tick()
-        const timer = setInterval(tick, 500)
+        const timer = setInterval(tick, 1000)
         return () => clearInterval(timer)
       }, [expiresAt])
-      return left
+      return expired
+    }
+
+    /** A-8：秒数文本独立小渲染单元 —— 只更新这个文本节点，不整卡重渲。 */
+    function TimerText(props) {
+      const { expiresAt, prefix } = props
+      const [seconds, setSeconds] = react.useState(() => Math.ceil(Math.max(0, Number(expiresAt ?? 0) - Date.now()) / 1000))
+      react.useEffect(() => {
+        const tick = () => setSeconds(Math.ceil(Math.max(0, Number(expiresAt ?? 0) - Date.now()) / 1000))
+        tick()
+        const timer = setInterval(tick, 1000)
+        return () => clearInterval(timer)
+      }, [expiresAt])
+      return h('span', { className: 'dmb-timer' }, prefix + seconds + T.seconds)
     }
 
     function Card(props) {
@@ -1403,9 +1629,13 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       const [busy, setBusy] = react.useState(false)
       // #6 always 二次确认：第一次点「始终允许」只进入待确认态，再次点按才真正提交。
       const [alwaysArmed, setAlwaysArmed] = react.useState(false)
-      const remaining = useCountdown(request.expiresAt)
-      const expired = remaining <= 0
-      const seconds = Math.ceil(remaining / 1000)
+      // A-1：提交失败的错误文案（含 C4 friendly）；成功送达时不展示。
+      const [decisionError, setDecisionError] = react.useState(null)
+      // A-8：summary 默认折叠，「展开详情」切换，去掉卡内双层滚动。
+      const [sumOpen, setSumOpen] = react.useState(false)
+      // A-1：离线时的一次性 online 补发监听句柄。
+      const onlineRetry = react.useRef(null)
+      const expired = useCountdown(request.expiresAt)
       const high = request.risk === 'high'
 
       react.useEffect(() => {
@@ -1415,13 +1645,53 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
         return () => clearTimeout(t)
       }, [expired])
 
+      react.useEffect(() => {
+        // A-6：审批到达（倒计时启动）时若锁屏/后台（document.hidden），振动提示一次；
+        // 不支持 vibrate 的设备静默跳过。
+        if (document.hidden) {
+          try {
+            navigator.vibrate([200, 100, 200])
+          } catch { /* ignore */ }
+        }
+        return () => {
+          if (onlineRetry.current !== null) {
+            window.removeEventListener('online', onlineRetry.current)
+            onlineRetry.current = null
+          }
+        }
+      }, [])
+
+      // A-1：提交决策 —— 请求期间按钮进入「发送中…」态；只有确认送达（2xx）才移除卡片
+      // （移除动作在 onDecide 里做）；失败恢复可点并展示错误，离线时挂一次性自动补发。
+      const submit = (decision) => {
+        setBusy(true)
+        setDecisionError(null)
+        onDecide(request.requestId, decision).then((result) => {
+          if (result.ok) return
+          setBusy(false)
+          setAlwaysArmed(false)
+          const offline = typeof navigator !== 'undefined' && navigator.onLine === false
+          setDecisionError(offline ? T.decisionQueuedOffline : result.message)
+          if (offline) {
+            if (onlineRetry.current !== null) window.removeEventListener('online', onlineRetry.current)
+            onlineRetry.current = () => {
+              if (onlineRetry.current !== null) {
+                window.removeEventListener('online', onlineRetry.current)
+                onlineRetry.current = null
+              }
+              submit(decision)
+            }
+            window.addEventListener('online', onlineRetry.current, { once: true })
+          }
+        })
+      }
+
       const decide = (decision) => {
         if (busy || expired) return
         // 设备控制（phone_control）强制逐次审批：即便有人为构造 always 决策，也降级为 once，
         // 永不落 always 规则（后端 decide 仍独立拒绝 always 作第二道防线）。
         if (decision === 'always' && request.noAlways) {
-          setBusy(true)
-          onDecide(request.requestId, 'once').finally(() => setBusy(false))
+          submit('once')
           return
         }
         // #6 二次确认：未武装时第一次点只进入待确认态。key 隔离（requestId）保证换卡后
@@ -1430,8 +1700,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
           setAlwaysArmed(true)
           return
         }
-        setBusy(true)
-        onDecide(request.requestId, decision).finally(() => setBusy(false))
+        submit(decision)
       }
 
       return h(
@@ -1460,12 +1729,25 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
               return h(
                 'div',
                 { className: 'dmb-toolinfo' },
-                h('div', { className: 'dmb-ti-row' }, h('b', null, '用途：'), info.desc),
-                h('div', { className: 'dmb-ti-row dmb-ti-risk' }, h('b', null, '风险：'), info.risk),
-                h('div', { className: 'dmb-ti-row dmb-ti-opt' }, h('b', null, '选项：'), toolOptions(request.noAlways === true)),
+                h('div', { className: 'dmb-ti-row' }, h('b', null, T.toolPurpose), info.desc),
+                h('div', { className: 'dmb-ti-row dmb-ti-risk' }, h('b', null, T.toolRiskLabel), info.risk),
+                h('div', { className: 'dmb-ti-row dmb-ti-opt' }, h('b', null, T.toolOptionsLabel), toolOptions(request.noAlways === true)),
               )
             })(),
-            request.summary ? h('div', { className: 'dmb-sum' }, request.summary) : null,
+            (() => {
+              // A-8：summary 默认折叠，「展开详情」切换；内层不再单独滚动（外层 .dmb-body 42vh 保留）。
+              if (!request.summary) return null
+              return h(
+                'div',
+                null,
+                sumOpen ? h('div', { className: 'dmb-sum' }, request.summary) : null,
+                h(
+                  'button',
+                  { className: 'dmb-sum-toggle', type: 'button', onClick: () => setSumOpen(!sumOpen) },
+                  sumOpen ? T.sumCollapse : T.sumExpand,
+                ),
+              )
+            })(),
             request.pattern && !request.noAlways
               ? h('div', { className: 'dmb-pattern' }, T.remember + ' ' + request.pattern.label)
               : null,
@@ -1476,14 +1758,23 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
               ? h('div', { className: 'dmb-pattern dmb-armed' }, T.alwaysAsk)
               : null,
           ),
+          decisionError !== null
+            ? h('div', { className: 'dmb-decision-error', role: 'alert' }, decisionError)
+            : null,
           h(
             'div',
             { className: 'dmb-foot' },
-            h('span', { className: 'dmb-timer' }, expired ? T.timeout : T.timeoutAutoAllow + seconds + T.seconds),
+            expired
+              ? h('span', { className: 'dmb-timer' }, T.timeout)
+              : h(TimerText, {
+                  expiresAt: request.expiresAt,
+                  // C1：timeoutOutcome='reject' 显示「超时将自动拒绝」；缺失回退 allow（与后端判定一致）。
+                  prefix: request.timeoutOutcome === 'reject' ? T.timeoutAutoReject : T.timeoutAutoAllow,
+                }),
             h(
               'button',
               { className: 'dmb-btn primary', disabled: busy || expired, onClick: () => decide('once'), type: 'button' },
-              T.once,
+              busy ? T.sending : T.once,
             ),
             request.noAlways
               ? null
@@ -1495,12 +1786,12 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
                     onClick: () => decide('always'),
                     type: 'button',
                   },
-                  alwaysArmed ? '✓ ' + T.always : T.always,
+                  busy ? T.sending : alwaysArmed ? '✓ ' + T.always : T.always,
                 ),
             h(
               'button',
               { className: 'dmb-btn danger', disabled: busy || expired, onClick: () => decide('reject'), type: 'button' },
-              T.reject,
+              busy ? T.sending : T.reject,
             ),
           ),
         ),
@@ -1510,13 +1801,55 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
     function ApprovalOverlay() {
       ensureStyle()
       const [items, setItems, recentHint] = useApprovalFeed()
+      // A-6：有审批在等且页面失焦/后台时，把等待状态写进标签页标题（2s 轮询对齐）；
+      // 恢复聚焦立即还原原标题。
+      react.useEffect(() => {
+        if (items.length === 0) return undefined
+        let original = null
+        const apply = () => {
+          let away = false
+          try {
+            away = document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus())
+          } catch { /* ignore */ }
+          if (away && original === null) {
+            original = document.title
+            document.title = T.titleApprovalWaiting
+          } else if (!away && original !== null) {
+            document.title = original
+            original = null
+          }
+        }
+        apply()
+        const timer = setInterval(apply, 2000)
+        const onWake = () => apply()
+        window.addEventListener('focus', onWake)
+        document.addEventListener('visibilitychange', onWake)
+        return () => {
+          clearInterval(timer)
+          window.removeEventListener('focus', onWake)
+          document.removeEventListener('visibilitychange', onWake)
+          if (original !== null) {
+            document.title = original
+            original = null
+          }
+        }
+      }, [items.length > 0])
       let tree = null
       if (items.length > 0) {
         const request = items[0]
         const onDecide = (requestId, decision) => {
-          setItems((previous) => previous.filter((entry) => entry.requestId !== requestId))
-          if (decision === 'dismiss') return Promise.resolve()
-          return postDecision(requestId, decision).catch(() => undefined)
+          if (decision === 'dismiss') {
+            setItems((previous) => previous.filter((entry) => entry.requestId !== requestId))
+            return Promise.resolve({ ok: true })
+          }
+          // A-1：不再「先移除再尽力 POST」—— 只有确认送达（2xx）才移除卡片；
+          // 失败把错误（含 C4 friendly 文案）交回卡片展示并恢复可点。
+          return postDecision(requestId, decision)
+            .then(() => {
+              setItems((previous) => previous.filter((entry) => entry.requestId !== requestId))
+              return { ok: true }
+            })
+            .catch((error) => ({ ok: false, message: decisionErrorMessage(error) }))
         }
         // #6 队列角标：后续待审批数量直接显示在卡头上方，不再被队列吞掉。
         const queuedMore = items.length - 1
@@ -1569,8 +1902,11 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       try {
         const ua = String((typeof navigator !== 'undefined' && navigator.userAgent) || '')
         if (/;\s*wv\)/.test(ua) || /DshMobile|DshApp/i.test(ua)) return true
-        const screenWidth = typeof window.screen === 'object' ? Number(window.screen.width) || 0 : 0
-        return screenWidth > 0 && screenWidth <= 600
+        // A-4：横屏时 screen.width 是长边，窄屏会漏判；统一取短边判定。
+        const screenShort = typeof window.screen === 'object'
+          ? Math.min(Number(window.screen.width) || 0, Number(window.screen.height) || 0)
+          : 0
+        return screenShort > 0 && screenShort <= 600
       } catch {
         return false
       }
@@ -1930,7 +2266,10 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       const [data, setData] = react.useState(undefined)
       react.useEffect(() => {
         let alive = true
+        let timer = null
+        let lastAlign = 0
         const load = () => {
+          lastAlign = Date.now()
           fetch(BASE + '/overview', { credentials: 'same-origin' })
             .then((response) => (response.ok ? response.json() : undefined))
             .then((json) => {
@@ -1938,11 +2277,21 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
             })
             .catch(() => undefined)
         }
+        // A-9：SSE 健康时暂停 5s 轮询；SSE 断流（connbar 无在连流）立即恢复一轮并持续；
+        // 保底每 60s 全量对齐一次防漂移。无 SSE 信号的旧网关维持原 5s 节奏。
+        const tick = () => {
+          if (!alive) return
+          if (!connbar.isHealthy() || Date.now() - lastAlign >= 60000) {
+            lastAlign = Date.now()
+            load()
+          }
+          timer = setTimeout(tick, 5000)
+        }
         load()
-        const timer = setInterval(load, 5000)
+        tick()
         return () => {
           alive = false
-          clearInterval(timer)
+          if (timer !== null) clearTimeout(timer)
         }
       }, [])
       return data
@@ -1981,10 +2330,21 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
             })
         }
         load()
-        const timer = setInterval(load, 5000)
+        // A-9：SSE 健康时暂停 5s 轮询；断流立即恢复并持续；保底 60s 对齐一次防漂移。
+        let timer = null
+        let lastAlign = Date.now()
+        const tick = () => {
+          if (!alive) return
+          if (!connbar.isHealthy() || Date.now() - lastAlign >= 60000) {
+            lastAlign = Date.now()
+            load()
+          }
+          timer = setTimeout(tick, 5000)
+        }
+        tick()
         return () => {
           alive = false
-          clearInterval(timer)
+          if (timer !== null) clearTimeout(timer)
         }
       }, [enabled, nonce])
       return { ...data, error, reload }
@@ -3338,6 +3698,12 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
 
     function StarBar() {
       const [hidden, setHidden] = react.useState(() => starBarHidden())
+      react.useEffect(() => {
+        // A-7：SettingsPanel 里的恢复开关写掉同一个键后广播一次，本条立即重新出现。
+        const onRestore = () => setHidden(false)
+        window.addEventListener('dmb-starbar-restore', onRestore)
+        return () => window.removeEventListener('dmb-starbar-restore', onRestore)
+      }, [])
       if (hidden) return null
       const hide = () => {
         try {
@@ -3385,6 +3751,69 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
           ),
           h('button', { type: 'button', className: 'dmb-btn dmb-starbar-hide', onClick: hide }, T.starCardHide),
         ),
+      )
+    }
+
+    /** A-7：StarBar「不再显示」的恢复入口 —— 读写 STAR_BAR_HIDDEN_KEY，与 StarBar 同一持久化键。 */
+    function StarBarRestore() {
+      const [hidden, setHidden] = react.useState(() => starBarHidden())
+      return h(
+        'div',
+        null,
+        h('div', { className: 'dmb-muted' }, T.starBarRestoreHint),
+        hidden
+          ? h(
+              'button',
+              {
+                type: 'button',
+                className: 'dmb-btn',
+                onClick: () => {
+                  try {
+                    window.localStorage.removeItem(STAR_BAR_HIDDEN_KEY)
+                  } catch { /* 隐私模式：本次会话内恢复 */ }
+                  setHidden(false)
+                  showPhoneModeToast(T.starBarRestoreDone)
+                  try {
+                    window.dispatchEvent(new CustomEvent('dmb-starbar-restore'))
+                  } catch { /* ignore */ }
+                },
+              },
+              T.starBarRestoreTitle,
+            )
+          : null,
+      )
+    }
+
+    /** C2 契约：网关日志入口 —— GET <routePrefix>/logs/tail.json（loopback-only），失败显示错误提示。 */
+    function LogsCard() {
+      const [state, setState] = react.useState(null) // null=未加载；{lines}|{error}
+      const view = () => {
+        fetch(BASE + '/logs/tail.json', { credentials: 'same-origin' })
+          .then((response) => (response.ok ? response.json() : null))
+          .then((json) => {
+            const lines = Array.isArray(json?.lines) ? json.lines : Array.isArray(json) ? json : null
+            setState(lines !== null ? { lines } : { error: true })
+          })
+          .catch(() => setState({ error: true }))
+      }
+      return h(
+        'div',
+        null,
+        h('button', { type: 'button', className: 'dmb-btn', onClick: view }, T.logsView),
+        state?.error === true
+          ? h('div', { className: 'dmb-muted' }, T.logsLoadError)
+          : state?.lines
+            ? h(
+                'div',
+                null,
+                h('div', { className: 'dmb-muted' }, T.logsHint),
+                h(
+                  'div',
+                  { className: 'dmb-logs' },
+                  state.lines.length === 0 ? T.logsEmpty : state.lines.map((line) => String(line)).join('\n'),
+                ),
+              )
+            : null,
       )
     }
 
@@ -3828,6 +4257,8 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
               group(T.groupNetwork, false, h(TailscaleCard, null), h(CloudflareCard, null), h(SakuraCard, null), h(ChannelSwitchCard, null)),
               group(T.groupAgents, false, h(AgentRouteCard, null)),
               group(T.groupLearn, false, h(AppLearningCard, null)),
+              // A-7：兑现 StarBar「不再显示后可在插件功能恢复」的承诺；C2：网关日志入口（loopback-only）。
+              group(T.groupFeature, false, h(StarBarRestore, null), h(LogsCard, null)),
               group(T.paRulesTitle, false, h(PaBoundary, null, h(PersonalRulesCard, { state: agentState, reload: reloadAgent }))),
               group(T.paSkillsTitle, false, h(PaBoundary, null, h(PersonalSkillsCard, null))),
               group(T.paWhitelistTitle, false, h(PaBoundary, null, h(PersonalWhitelistCard, { state: agentState }))),
@@ -3839,6 +4270,8 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
               h('div', { className: 'dmb-muted' }, T.desktopOnly),
               h('div', { className: 'dmb-muted' }, T.deviceDesktopOnly),
               h(UnbindSelf, null),
+              // A-7：手机面同样提供 StarBar 恢复入口（StarBar 在两端都可能出现并隐藏）。
+              group(T.groupFeature, false, h(StarBarRestore, null)),
             ),
       )
     }
@@ -3862,8 +4295,11 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       // 真机实测：华为浏览器开「桌面版网站」时 UA 为桌面、viewport meta 被忽略，
       // 布局宽度固定 980 再缩放，media query 判不出来。改用 screen.width 判设备宽度。
       const isNarrow = () => {
-        const screenWidth = typeof window.screen === 'object' ? Number(window.screen.width) || 0 : 0
-        return screenWidth > 0 && screenWidth <= 600 ? true : window.innerWidth <= 520
+        // A-4：横屏时 screen.width 是长边，窄屏会漏判；统一取短边判定。
+        const screenShort = typeof window.screen === 'object'
+          ? Math.min(Number(window.screen.width) || 0, Number(window.screen.height) || 0)
+          : 0
+        return screenShort > 0 && screenShort <= 600 ? true : window.innerWidth <= 520
       }
       let root
       let back
@@ -4174,8 +4610,11 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return
       // 同 installSettingsNav：桌面版网站模式下列局宽 980，media query 不可靠。
       const isNarrow = () => {
-        const screenWidth = typeof window.screen === 'object' ? Number(window.screen.width) || 0 : 0
-        return screenWidth > 0 && screenWidth <= 600 ? true : window.innerWidth <= 900
+        // A-4：横屏时 screen.width 是长边，窄屏会漏判；统一取短边判定。
+        const screenShort = typeof window.screen === 'object'
+          ? Math.min(Number(window.screen.width) || 0, Number(window.screen.height) || 0)
+          : 0
+        return screenShort > 0 && screenShort <= 600 ? true : window.innerWidth <= 900
       }
       let frame = 0
       // 分裂按钮组的半边（如插件页「添加插件」的下拉触发钮）：宿主给一侧
@@ -4624,6 +5063,8 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       // 所以这里的 sessionId 由宿主给定，不是我们自己猜的。
       const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
       const [enabled, setEnabled] = react.useState(false)
+      // A-5：切换请求进行中的 busy 位 —— 请求期间按钮不可再点，快速连点只发一次。
+      const [busy, setBusy] = react.useState(false)
 
       // 同一会话可以同时开在桌面页和手机上：两端各持一份 React state，
       // 谁拨动开关都要让另一端看见。三条通道一起用——
@@ -4652,13 +5093,22 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
         readMode(isLive)
         let source
         let retry
+        // A-2：与审批流同款指数退避 3s→6s→12s→24s（上限 30s），onopen 重置。
+        let retryDelay = 3000
+        let opened = false
         const connect = () => {
           if (!live || typeof EventSource === 'undefined') return
           try {
             source = new EventSource(BASE + '/events', { withCredentials: true })
           } catch {
-            retry = setTimeout(connect, 5000)
+            retry = setTimeout(connect, retryDelay)
+            retryDelay = Math.min(retryDelay * 2, 30000)
             return
+          }
+          source.onopen = () => {
+            opened = true
+            retryDelay = 3000
+            connbar.onOpen('phone-mode')
           }
           source.onmessage = (event) => {
             let message
@@ -4677,14 +5127,33 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
             try {
               source.close()
             } catch { /* ignore */ }
-            if (live) retry = setTimeout(connect, 5000)
+            if (opened) {
+              opened = false
+              connbar.onLost('phone-mode')
+            }
+            if (live) {
+              // A-9：SSE 断流立即恢复一轮轮询对齐。
+              readMode(isLive)
+              retry = setTimeout(connect, retryDelay)
+              retryDelay = Math.min(retryDelay * 2, 30000)
+            }
           }
         }
         connect()
-        // SSE 是即时通道；轮询是兜底通道。两通道同时存在的原因：宿主后端
-        // 热重载不一定重新导入 routes.js，广播可能根本没发出来，这时只有
-        // 轮询能收敛。5s 一次对一个小 JSON 来说代价可以忽略。
-        const timer = setInterval(() => { if (live) readMode(isLive) }, 5000)
+        // SSE 是即时通道；轮询是兜底通道。A-9：本流健康时暂停 5s 轮询，断流立即恢复
+        // 并持续；保底每 60s 全量对齐一次，防热重载丢广播造成漂移（本流断没断只看
+        // 自己的 opened 标志，不受审批流影响）。
+        let timer = null
+        let lastAlign = Date.now()
+        const pollTick = () => {
+          if (!live) return
+          if (!opened || Date.now() - lastAlign >= 60000) {
+            lastAlign = Date.now()
+            readMode(isLive)
+          }
+          timer = setTimeout(pollTick, 5000)
+        }
+        pollTick()
         // 手机切回前台、桌面切回标签页时立刻对齐一次，避免看到过期状态。
         const onVisible = () => {
           if (live && (typeof document === 'undefined' || document.visibilityState !== 'hidden')) readMode(isLive)
@@ -4695,7 +5164,8 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
         }
         return () => {
           live = false
-          clearInterval(timer)
+          if (timer !== null) clearTimeout(timer)
+          if (opened) connbar.onLost('phone-mode')
           if (retry !== undefined) clearTimeout(retry)
           if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
             document.removeEventListener('visibilitychange', onVisible)
@@ -4708,10 +5178,17 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       }, [sessionId, readMode])
 
       const toggle = () => {
+        // A-5：请求期间按钮禁点，快速连点只发一次。
+        if (busy) return
         const next = !enabled
-        setEnabled(next)
-        showPhoneModeToast(next ? T.phoneModeOnToast : T.phoneModeOffToast)
-        if (sessionId === '') return
+        if (sessionId === '') {
+          // 无会话上下文（宿主未传 sessionId）：维持本地开关 + 提示的旧行为。
+          setEnabled(next)
+          showPhoneModeToast(next ? T.phoneModeOnToast : T.phoneModeOffToast)
+          return
+        }
+        setBusy(true)
+        setEnabled(next) // 乐观更新；失败在响应后回滚。
         try {
           void fetch(BASE + '/phone-control/mode', {
             method: 'POST',
@@ -4721,10 +5198,26 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
           })
             .then((response) => (response.ok ? response.json() : null))
             .then((data) => {
-              if (data !== null && typeof data.enabled === 'boolean') setEnabled(data.enabled)
+              if (data !== null && typeof data.enabled === 'boolean') {
+                // A-5：成功响应后再提示，避免「提示已弹、实际没切成」。
+                setEnabled(data.enabled)
+                showPhoneModeToast(data.enabled ? T.phoneModeOnToast : T.phoneModeOffToast)
+              } else {
+                setEnabled(!next)
+                showPhoneModeToast(T.phoneModeSwitchFail)
+              }
             })
-            .catch(() => { /* 后端未重载时 UI 状态仍本地生效，提示已弹出 */ })
-        } catch { /* noop */ }
+            .catch(() => {
+              // A-5：失败回滚开关状态并如实提示，不再静默。
+              setEnabled(!next)
+              showPhoneModeToast(T.phoneModeSwitchFail)
+            })
+            .finally(() => setBusy(false))
+        } catch {
+          setBusy(false)
+          setEnabled(!next)
+          showPhoneModeToast(T.phoneModeSwitchFail)
+        }
       }
 
       return h(
@@ -4733,10 +5226,13 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
           type: 'button',
           className: 'dmb-phone-mode',
           'data-on': enabled ? '1' : '0',
+          'data-busy': busy ? '1' : '0',
+          disabled: busy,
           role: 'switch',
           'aria-checked': enabled ? 'true' : 'false',
-          'aria-label': T.phoneModeBtn + (enabled ? '（开）' : '（关）'),
-          title: T.phoneModeBtn + (enabled ? '：手机模式（当前在手机上执行）' : '：电脑模式（点击切到手机）'),
+          // A-3：aria-label / title 双语化（原先硬编码中文）。
+          'aria-label': T.phoneModeBtn + (enabled ? T.phoneModeStateOn : T.phoneModeStateOff),
+          title: enabled ? T.phoneModeTitleOn : T.phoneModeTitleOff,
           onClick: toggle,
         },
         h('span', { className: 'dmb-phone-dot', 'aria-hidden': 'true' }),
@@ -4997,6 +5493,14 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
     function apply(ctx) {
       if (typeof document === 'undefined') return
       ensureStyle()
+      // C3 契约：注册网关提供的 service worker（GET <routePrefix>/sw.js）。
+      // try/catch + promise catch 双重静默失败，不影响主流程；SW 仅 https/localhost
+      // 下生效是浏览器天性，无需特判。
+      try {
+        if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+          void navigator.serviceWorker.register(BASE + '/sw.js').catch(() => undefined)
+        }
+      } catch { /* ignore */ }
       installNarrowFlag()
       installSidebarState()
       installSeatHeightProbe()
