@@ -1,0 +1,9 @@
+ts	phase	decision	why	evidence	result
+2026-12-22 21:37	gate1	高危审批超时改自动拒绝（fail-closed），其余保持自动放行并补实时通知	用户拍板选择更强安全语义；README/文案同步	ask_user_question 答复 m00093	定稿
+2026-12-22 21:37	gate1	根目录杂物全部归档移出仓库（含个人文档）	用户拍板；只移 git 未跟踪且未被 tracked 源引用者	ask_user_question 答复 m00093	定稿
+2026-12-22 21:39	gate1	Android 走 gradle 构建+单测验证，真机回归留待连线	phone mode OFF 无真机；构建环境历史可用	docs/RELEASE-READINESS-REPORT.md:46	定稿
+2026-12-22 21:39	gate2	四切片并行（A=client.js / B=android / C=lib+index.js / D=CI+docs+归档），文件不相交，orchestrator 集成提交	diffs 无冲突面；原子 commit 纪律	docs/solution-design.md	定稿
+2026-12-22 21:39	gate2	跨切片契约 C1–C5（timeoutOutcome / logs tail / sw.js / decide friendly / 结算通知）一次性定义避免双端漂移	solution-design.md「契约」节	docs/solution-design.md	定稿
+2026-12-22 22:42	gate3	集成终裁：npm test 406/406 全绿、npm run check exit 0、assembleDebug+testDebugUnitTest 394 例全绿；四切片按 A→B→C→D 原子提交 bef1ac7/69d421d/c2176a5/ff0c23d	验收谓词全满足；在途红测试均裁决为语义变更而非回归	本会话集成阶段实测	done
+2026-12-22 22:44	gate3	版本 bump：插件 0.8.12→0.8.13（package.json），APP 0.8.10→0.8.13/versionCode 18→19；README 徽章已自动跟随无需改	插件与 APP 本轮均有实质改动；README 徽章 D-2 已自动化	android/app/build.gradle.kts:27-28	done
+2026-12-22 22:44	gate3	已知限界移交：B 报告 7 项需真机验证项+C 报告 6 项新发现问题记录在案不阻塞收敛	本环境无真机（gate1 边界）；C 新发现项均为低危一致性债	四切片最终报告	done
