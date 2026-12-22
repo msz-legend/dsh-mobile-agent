@@ -7,3 +7,4 @@ ts	phase	decision	why	evidence	result
 2026-12-22 22:42	gate3	集成终裁：npm test 406/406 全绿、npm run check exit 0、assembleDebug+testDebugUnitTest 394 例全绿；四切片按 A→B→C→D 原子提交 bef1ac7/69d421d/c2176a5/ff0c23d	验收谓词全满足；在途红测试均裁决为语义变更而非回归	本会话集成阶段实测	done
 2026-12-22 22:44	gate3	版本 bump：插件 0.8.12→0.8.13（package.json），APP 0.8.10→0.8.13/versionCode 18→19；README 徽章已自动跟随无需改	插件与 APP 本轮均有实质改动；README 徽章 D-2 已自动化	android/app/build.gradle.kts:27-28	done
 2026-12-22 22:44	gate3	已知限界移交：B 报告 7 项需真机验证项+C 报告 6 项新发现问题记录在案不阻塞收敛	本环境无真机（gate1 边界）；C 新发现项均为低危一致性债	四切片最终报告	done
+2026-12-23 03:55	gate3	Codex 复核 5 P1 + 5 P2 全部修复并提交 012aec2：审批槽移出 2100 段→2500 段（防系统通知顶掉待审批）；可靠通知队列键=槽号+会话（离线多会话结算不互覆盖）；设置页展示 edge 启动失败/隧道重建失败/部分绑定失败；409 already-settled/unknown-request 直接撤死卡；网关日志 flush() 收尾；C20 断言收紧；三语 README 5 秒→15 秒	复核属实；逐条按最小改动落地并补 N3/flush 回归	实测	npm test 406/406、npm run check exit 0；代码 commit 012aec2	done
