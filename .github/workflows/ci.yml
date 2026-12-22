@@ -38,3 +38,5 @@ jobs:
           done
       - name: Approval bridge behaviour tests
         run: node test/approval-bridge.test.mjs
+      - name: Unit & integration tests
+        run: node --test "test/*.test.mjs"

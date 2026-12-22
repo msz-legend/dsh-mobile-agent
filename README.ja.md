@@ -14,7 +14,7 @@
   <a href="https://github.com/msz-legend/dsh-mobile-agent/releases/latest"><img alt="Android 10+" src="https://img.shields.io/badge/Android-10%2B-4B67B4?style=flat-square&logo=android&logoColor=white&labelColor=2B3245"></a>
   <a href="https://nodejs.org"><img alt="Node v22+" src="https://img.shields.io/badge/Node-v22%2B-4B67B4?style=flat-square&logo=node.js&logoColor=white&labelColor=2B3245"></a>
   <a href="./LICENSE"><img alt="ライセンス Apache-2.0" src="https://img.shields.io/badge/%E3%83%A9%E3%82%A4%E3%82%BB%E3%83%B3%E3%82%B9-Apache--2.0-4B67B4?style=flat-square&labelColor=2B3245"></a>
-  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases"><img alt="バージョン v0.8.10" src="https://img.shields.io/badge/%E3%83%90%E3%83%BC%E3%82%B8%E3%83%A7%E3%83%B3-v0.8.10-4B67B4?style=flat-square&labelColor=2B3245"></a>
+  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases"><img alt="バージョン" src="https://img.shields.io/github/v/release/msz-legend/dsh-mobile-agent?style=flat-square&color=4B67B4&labelColor=2B3245"></a>
 </p>
 
 <p align="center">
@@ -26,10 +26,10 @@
 <a id="download"></a>
 <h3 align="center">Android APP をダウンロード</h3>
 
-<p align="center">最新の APK は GitHub Releases から入手できます（v0.8.10、約 29 MB、Android 10+）。</p>
+<p align="center">最新の APK は GitHub Releases から入手できます（Android 10+）。</p>
 
 <p align="center">
-  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.8.10/dsh-mobile-agent-v0.8.10.apk"><img alt="GitHub Releases からダウンロード" src="https://img.shields.io/badge/GitHub%20Releases-%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89%20APK-4B67B4?style=for-the-badge&logo=github&logoColor=white&labelColor=2B3245"></a>
+  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases/latest"><img alt="GitHub Releases からダウンロード" src="https://img.shields.io/badge/GitHub%20Releases-%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89%20APK-4B67B4?style=for-the-badge&logo=github&logoColor=white&labelColor=2B3245"></a>
 </p>
 
 <p align="center">
@@ -37,7 +37,7 @@
 </p>
 
 <p align="center">
-  <sub>APK は本プロジェクト独自の鍵で署名されており、Google Play 掲載版ではありません。過去バージョンは <a href="https://github.com/msz-legend/dsh-mobile-agent/releases">Releases</a> を参照。</sub>
+  <sub>APK は本プロジェクト独自の鍵で署名されており、Google Play 掲載版ではありません。過去バージョンは <a href="https://github.com/msz-legend/dsh-mobile-agent/releases">Releases</a> を参照。プラグイン（npm）と APP（GitHub Releases）は独立にリリースされるため、バージョン番号は一致している必要はありません。</sub>
 </p>
 
 <br>
@@ -55,6 +55,19 @@ DSH Mobile Agent は二つの部分から成ります。PC 側のエッジゲー
 - **通知の直送**：承認リクエスト・セッション完了・追加確認の依頼を、制御チャネル経由でペアリング済み APP のシステム通知バーへ直送。通知をタップすると該当セッションへ直行します。サードパーティのプッシュサービス設定は一切不要です。
 
 現時点の境界：発信と SMS は APP 側のみの実装で、対応する PC ツールは存在せず、自動許可にもフロー実行にも入りません。決済・パスワード・連絡先などの機微ページは禁学区として学習対象から除外され、スクリーンショット・ディスク保存・AppMemory 登録のいずれも行いません。スマホモードは現在のセッションにのみ適用され、サブエージェントは継承しません。
+
+## スクリーンショット
+
+<p align="center">
+  <img src="docs/screenshots/01-home.png" width="170" alt="スマホのホーム">
+  <img src="docs/screenshots/06-m-pairing.png" width="170" alt="QR スキャンでペアリング">
+  <img src="docs/screenshots/07-m-streaming.png" width="170" alt="スマホでのストリーミング実行">
+  <img src="docs/screenshots/08-m-approval.png" width="170" alt="スマホの承認カード">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/09-desktop-bridge-settings.png" width="480" alt="デスクトップ設定：ペアリングコードとデバイス管理">
+</p>
 
 ## 接続の信頼性（現在の状況）
 
@@ -93,6 +106,8 @@ DSH Mobile Agent は二つの部分から成ります。PC 側のエッジゲー
    ```text
    plugin_manager action=install_bundle target=<本リポジトリの絶対パス>
    ```
+
+   上の「plugin_manager …」は DSH Desktop の会話内で Agent に実行させる**ツール呼び出し**であり、ターミナルコマンドではありません。
 
    実行に必要なのは `ws`・`qrcode`・`yaml` のみ。プラグインは `cordis.patch.yml` で 1 行だけ設定を追記する形でホストに組み込まれ、既存設定を上書きしません。再起動後、エッジゲートウェイが自動起動します（既定 `tunnelEnabled: false`、まず LAN）。
 
@@ -197,7 +212,7 @@ DSH Mobile Agent は二つの部分から成ります。PC 側のエッジゲー
 <summary><b>再起動後にスマホで Cloudflare のエラーが出る？</b></summary>
 <br>
 
-クイックトンネルのアドレスが変わっています。固定入口（Cloudflare ネームトンネルまたは Tailscale）に切り替えてください。
+クイックトンネルのアドレスが変わっています——trycloudflare の一時アドレスは再起動のたびに再割り当てされます。固定入口が必要な場合は Cloudflare ネームトンネルまたは Tailscale に切り替えてください。
 
 </details>
 
@@ -221,7 +236,15 @@ frpc プロセスが生存していてログにトンネル起動成功が出て
 <summary><b>接続できない？</b></summary>
 <br>
 
-edge 8787 に到達できるか、チャネルアドレスが正しいか、バインド済みかを確認。スマホ側はユーザー補助サービスが有効か確認してください。
+edge 8787 に到達できるか、チャネルアドレスが正しいか、バインド済みかを確認。スマホ側はユーザー補助サービスが有効か確認してください。それでも直らない場合は [scripts/repair-connection.ps1](./scripts/repair-connection.ps1) を実行してください（使い方は [docs/repair-connection.md](./docs/repair-connection.md)、完全な切り分けマトリクスは [docs/reconnect-test-matrix.md](./docs/reconnect-test-matrix.md) 参照）。
+
+</details>
+
+<details>
+<summary><b>ファイアウォール / サードパーティ製セキュリティソフトにブロックされる？</b></summary>
+<br>
+
+一部のセキュリティソフトはサービスポートへの受信ブロックルールを密かに追加し、スマホが突然接続できなくなることがあります。設定ページの「受信ファイアウォール保護」でそのようなルールをワンクリックで検出・削除できます（上の「接続の信頼性」を参照）。該当ルールがなければ「接続できない？」の手順に進んでください。
 
 </details>
 
@@ -294,7 +317,6 @@ cd android && ./gradlew assembleDebug
 | `scripts/` | 依存インストール、接続修復などの補助スクリプト |
 | `test/` | ユニット・統合テスト |
 | `docs/` | 設計ドキュメント、パーソナルエージェント MVP、リリース資料とスクリーンショット |
-| `e2e/` | エンドツーエンド検証 |
 
 ## コントリビュート
 

@@ -14,11 +14,7 @@ baseline3/
 codex-tmp/
 device-shots/
 shots/
-e2e/shots/
 /baseline-ios-pairing-qr.png
-/e2e/device-check.mjs
-/e2e/fix3-pair-render.mjs
-/e2e/fix3-verify.mjs
 /test/auto-approve.test.mjs
 
 # 本地调试 / 宿主解包 / 推广产物（不参与插件运行，不入库）
@@ -36,12 +32,7 @@ docs/screenshots/cover-3x4.png
 docs/screenshots/mobile-chat.png
 docs/screenshots/promo-v06/
 
-# 本地 e2e 探针与实验性测试（正式回归用例保持入库）
-/e2e/*.mjs
-!/e2e/reg4-batch1-access.mjs
-!/e2e/reg4-batch2-sessions.mjs
-!/e2e/reg4-batch3-approval-settings.mjs
-!/e2e/reg4-batch4-ux-stability.mjs
+# 本地 e2e 探针与实验性测试（正式回归用例保持入库；/e2e/ 整目录忽略，见下方发布清理段）
 /test/always-fingerprint.test.mjs
 /test/edge-relogin.test.mjs
 /test/integration-edge.mjs

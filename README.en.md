@@ -14,7 +14,7 @@
   <a href="https://github.com/msz-legend/dsh-mobile-agent/releases/latest"><img alt="Android 10+" src="https://img.shields.io/badge/Android-10%2B-4B67B4?style=flat-square&logo=android&logoColor=white&labelColor=2B3245"></a>
   <a href="https://nodejs.org"><img alt="Node v22+" src="https://img.shields.io/badge/Node-v22%2B-4B67B4?style=flat-square&logo=node.js&logoColor=white&labelColor=2B3245"></a>
   <a href="./LICENSE"><img alt="License Apache-2.0" src="https://img.shields.io/badge/License-Apache--2.0-4B67B4?style=flat-square&labelColor=2B3245"></a>
-  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases"><img alt="Version v0.8.10" src="https://img.shields.io/badge/Version-v0.8.10-4B67B4?style=flat-square&labelColor=2B3245"></a>
+  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases"><img alt="Version" src="https://img.shields.io/github/v/release/msz-legend/dsh-mobile-agent?style=flat-square&color=4B67B4&labelColor=2B3245"></a>
 </p>
 
 <p align="center">
@@ -26,10 +26,10 @@
 <a id="download"></a>
 <h3 align="center">Download the Android APP</h3>
 
-<p align="center">Get the latest APK from GitHub Releases (v0.8.10, about 29 MB, Android 10+).</p>
+<p align="center">Get the latest APK from GitHub Releases (Android 10+).</p>
 
 <p align="center">
-  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.8.10/dsh-mobile-agent-v0.8.10.apk"><img alt="Download from GitHub Releases" src="https://img.shields.io/badge/GitHub%20Releases-Download%20APK-4B67B4?style=for-the-badge&logo=github&logoColor=white&labelColor=2B3245"></a>
+  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases/latest"><img alt="Download from GitHub Releases" src="https://img.shields.io/badge/GitHub%20Releases-Download%20APK-4B67B4?style=for-the-badge&logo=github&logoColor=white&labelColor=2B3245"></a>
 </p>
 
 <p align="center">
@@ -37,7 +37,7 @@
 </p>
 
 <p align="center">
-  <sub>The APK is signed with this project's own key and is not a Google Play listing; older versions live in <a href="https://github.com/msz-legend/dsh-mobile-agent/releases">Releases</a>.</sub>
+  <sub>The APK is signed with this project's own key and is not a Google Play listing; older versions live in <a href="https://github.com/msz-legend/dsh-mobile-agent/releases">Releases</a>. The plugin (npm) and the APP (GitHub Releases) are released independently — their version numbers do not need to match.</sub>
 </p>
 
 <br>
@@ -55,6 +55,19 @@ DSH Mobile Agent has two parts: the edge-gateway plugin on the PC (this repo) an
 - **Notifications, delivered**: approval requests, session completion and clarification needs are pushed straight to the paired APP's system notification bar over the control channel; tapping a notification opens the matching session. No third-party push service to configure.
 
 Current boundaries: calling and SMS exist only on the APP side — there are no PC tools for them, and they never enter auto-allow or flow execution; sensitive pages (payment / password / contacts) are excluded from learning — no screenshots, no disk writes, no AppMemory; phone mode applies to the current session only, and subagents do not inherit it.
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/01-home.png" width="170" alt="Mobile home">
+  <img src="docs/screenshots/06-m-pairing.png" width="170" alt="Scan-to-pair">
+  <img src="docs/screenshots/07-m-streaming.png" width="170" alt="Streaming on the phone">
+  <img src="docs/screenshots/08-m-approval.png" width="170" alt="Approval card on the phone">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/09-desktop-bridge-settings.png" width="480" alt="Desktop settings: pairing code and device management">
+</p>
 
 ## Connection reliability (current state)
 
@@ -93,6 +106,8 @@ Requirements: Node.js ≥ 22 and DSH Desktop ≥ 0.2.3 on the PC; Android 10 or 
    ```text
    plugin_manager action=install_bundle target=<absolute path of this repo>
    ```
+
+   The `plugin_manager` line above is a tool call you ask the Agent to run inside a DSH Desktop conversation — not a terminal command.
 
    Runtime needs only `ws`, `qrcode` and `yaml`; the plugin hooks into the host by appending one line via `cordis.patch.yml` and never overwrites existing config. After the restart the edge gateway starts automatically (default `tunnelEnabled: false`, LAN first).
 
@@ -197,7 +212,7 @@ Approval requests / session completion / clarification needs are pushed **straig
 <summary><b>Cloudflare error after a restart?</b></summary>
 <br>
 
-The quick-tunnel address changed. Switch to a fixed entry: a Cloudflare named tunnel or Tailscale.
+The quick-tunnel address changed — trycloudflare quick-tunnel addresses are re-assigned on every restart. For a fixed entry, switch to a Cloudflare named tunnel or Tailscale.
 
 </details>
 
@@ -221,7 +236,15 @@ Confirm the frpc process is alive and its log shows the tunnel started; the publ
 <summary><b>Cannot connect?</b></summary>
 <br>
 
-Check edge 8787 is reachable, the channel address is correct, and pairing is done; on the phone, check the accessibility service is on.
+Check edge 8787 is reachable, the channel address is correct, and pairing is done; on the phone, check the accessibility service is on. If it still fails, run [scripts/repair-connection.ps1](./scripts/repair-connection.ps1) (usage in [docs/repair-connection.md](./docs/repair-connection.md)); the full troubleshooting matrix is in [docs/reconnect-test-matrix.md](./docs/reconnect-test-matrix.md).
+
+</details>
+
+<details>
+<summary><b>Blocked by a firewall / third-party security software?</b></summary>
+<br>
+
+Some security tools silently add inbound block rules on the service port, which suddenly breaks the phone connection. The settings page's "inbound firewall guard" detects and removes such rules in one click (see Connection reliability above); if no such rule is found, continue with the "Cannot connect?" steps.
 
 </details>
 
@@ -294,7 +317,6 @@ cd android && ./gradlew assembleDebug
 | `scripts/` | helper scripts: dependency install, connection repair, … |
 | `test/` | unit & integration tests |
 | `docs/` | design docs, the personal-agent MVP, release materials and screenshots |
-| `e2e/` | end-to-end checks |
 
 ## Contributing
 

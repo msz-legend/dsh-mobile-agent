@@ -31,8 +31,10 @@ plugin_manager action=install_bundle target=<本仓库绝对路径>
 ## 4. 测试
 
 ```sh
-node --test test/*.test.mjs
+node --test "test/*.test.mjs"
 ```
+
+PowerShell（Windows）下通配符必须带引号，否则 `test/*.test.mjs` 会被当作字面路径而找不到文件；bash / CI 里加引号同样安全。
 
 变更 Agent 路由表、审批闸门、手机控制、配置路由后必须跑全量回归。测试全部为本地单元测试，不需要真机。
 
@@ -48,7 +50,7 @@ lib/phone-control.js / plan-runner.js / flow-runner.js  手机原子能力 / 规
 lib/app-memory-store.js / skill-store.js / skill-runner.js / verify-loop.js  配方学习与重放
 lib/edge.js / channels.js / tunnel.js / pairing.js / binding.js  网关 / 通道 / 配对 / 凭据
 lib/approval-bridge.js / phone-notify.js / phone-mode-store.js  审批 / 通知 / 手机模式
-android/                        Android APP 源码（com.dsh.mobile.agent）
+android/                        Android APP 源码（applicationId：com.dsh.mobilebridge）
 test/                           node:test 回归用例
 scripts/                        依赖安装与本地工具
 ```
@@ -71,7 +73,7 @@ cd android
 
 ## 7. 提交前检查
 
-1. `node --test test/*.test.mjs` 全绿。
+1. `node --test "test/*.test.mjs"` 全绿。
 2. `git status --short` 只出现本次相关文件；个人 MD / 截图 / 日志不要 `git add`。
 3. 不在文档 / 代码里写真实 token、密码、手机号、设备 ID（用占位符举例）。
 4. 提交信息用 Conventional Commits（`feat:` / `fix:` / `docs:`），一提交一目的。

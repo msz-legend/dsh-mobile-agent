@@ -14,7 +14,7 @@
   <a href="https://github.com/msz-legend/dsh-mobile-agent/releases/latest"><img alt="Android 10+" src="https://img.shields.io/badge/Android-10%2B-4B67B4?style=flat-square&logo=android&logoColor=white&labelColor=2B3245"></a>
   <a href="https://nodejs.org"><img alt="Node v22+" src="https://img.shields.io/badge/Node-v22%2B-4B67B4?style=flat-square&logo=node.js&logoColor=white&labelColor=2B3245"></a>
   <a href="./LICENSE"><img alt="许可证 Apache-2.0" src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-Apache--2.0-4B67B4?style=flat-square&labelColor=2B3245"></a>
-  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases"><img alt="版本 v0.8.10" src="https://img.shields.io/badge/%E7%89%88%E6%9C%AC-v0.8.10-4B67B4?style=flat-square&labelColor=2B3245"></a>
+  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases"><img alt="版本" src="https://img.shields.io/github/v/release/msz-legend/dsh-mobile-agent?style=flat-square&color=4B67B4&labelColor=2B3245"></a>
 </p>
 
 <p align="center">
@@ -26,10 +26,10 @@
 <a id="download"></a>
 <h3 align="center">下载安卓 APP</h3>
 
-<p align="center">从 GitHub Releases 获取最新 APK（v0.8.10，约 29 MB，Android 10+）。</p>
+<p align="center">从 GitHub Releases 获取最新版 APK（Android 10+）。</p>
 
 <p align="center">
-  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases/download/v0.8.10/dsh-mobile-agent-v0.8.10.apk"><img alt="从 GitHub Releases 下载" src="https://img.shields.io/badge/GitHub%20Releases-%E4%B8%8B%E8%BD%BD%20APK-4B67B4?style=for-the-badge&logo=github&logoColor=white&labelColor=2B3245"></a>
+  <a href="https://github.com/msz-legend/dsh-mobile-agent/releases/latest"><img alt="从 GitHub Releases 下载" src="https://img.shields.io/badge/GitHub%20Releases-%E4%B8%8B%E8%BD%BD%20APK-4B67B4?style=for-the-badge&logo=github&logoColor=white&labelColor=2B3245"></a>
 </p>
 
 <p align="center">
@@ -37,7 +37,7 @@
 </p>
 
 <p align="center">
-  <sub>APK 使用本项目自签名密钥，非 Google Play 上架版本；历史版本见 <a href="https://github.com/msz-legend/dsh-mobile-agent/releases">Releases</a>。</sub>
+  <sub>APK 使用本项目自签名密钥，非 Google Play 上架版本；历史版本见 <a href="https://github.com/msz-legend/dsh-mobile-agent/releases">Releases</a>。插件（npm）与 APP（GitHub Releases）独立发版，版本号无需一致。</sub>
 </p>
 
 <br>
@@ -55,6 +55,19 @@ DSH Mobile Agent 由两部分组成：电脑端的边缘网关插件（本仓库
 - **通知直达**：审批请求、会话完成、需要澄清经控制通道直推已配对 APP 的系统通知栏，点通知直达对应会话。无需配置任何第三方推送服务。
 
 当前边界：拨号与短信只在 APP 侧实现，没有对应的电脑工具，也不会进入自动放行与流程执行；支付、密码、通讯录等敏感页被列入禁学区，不截图、不落盘、不进 AppMemory；手机模式只对当前会话生效，子代理不继承。
+
+## 截图
+
+<p align="center">
+  <img src="docs/screenshots/01-home.png" width="170" alt="手机端主页">
+  <img src="docs/screenshots/06-m-pairing.png" width="170" alt="扫码配对">
+  <img src="docs/screenshots/07-m-streaming.png" width="170" alt="手机端流式执行">
+  <img src="docs/screenshots/08-m-approval.png" width="170" alt="手机端审批卡">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/09-desktop-bridge-settings.png" width="480" alt="桌面设置页：配对码与设备管理">
+</p>
 
 ## 连接可靠性（现状）
 
@@ -93,6 +106,8 @@ DSH Mobile Agent 由两部分组成：电脑端的边缘网关插件（本仓库
    ```text
    plugin_manager action=install_bundle target=<本仓库绝对路径>
    ```
+
+   「plugin_manager …」是在 DSH Desktop 对话里让 Agent 执行的**工具调用**，不是终端命令。
 
    运行只依赖 `ws`、`qrcode` 与 `yaml`；插件以 `cordis.patch.yml` 追加一行配置的方式接入宿主，不覆写已有配置。重启后边缘网关自动拉起（默认 `tunnelEnabled: false`，先走局域网）。
 
@@ -197,7 +212,7 @@ DSH Mobile Agent 由两部分组成：电脑端的边缘网关插件（本仓库
 <summary><b>重启后手机显示 Cloudflare 报错？</b></summary>
 <br>
 
-临时隧道地址变了。改用固定入口：Cloudflare 命名隧道或 Tailscale。
+临时隧道地址变了——trycloudflare 临时地址每次重启都会重新分配。固定入口请改用 Cloudflare 命名隧道或 Tailscale。
 
 </details>
 
@@ -221,7 +236,15 @@ DSH Mobile Agent 由两部分组成：电脑端的边缘网关插件（本仓库
 <summary><b>连不上？</b></summary>
 <br>
 
-确认 edge 8787 可访问、通道地址正确、已完成绑定；手机端检查无障碍服务是否开启。
+确认 edge 8787 可访问、通道地址正确、已完成绑定；手机端检查无障碍服务是否开启。仍未恢复时运行 [scripts/repair-connection.ps1](./scripts/repair-connection.ps1)（用法见 [docs/repair-connection.md](./docs/repair-connection.md)），完整排查矩阵见 [docs/reconnect-test-matrix.md](./docs/reconnect-test-matrix.md)。
+
+</details>
+
+<details>
+<summary><b>防火墙 / 第三方安全软件拦截？</b></summary>
+<br>
+
+部分安全软件会静默添加服务端口的入站阻断规则，手机会突然连不上。设置页的「入站防火墙守卫」可一键检出并移除这类规则（见上文「连接可靠性」）；确认没有这类规则仍不通，再按「连不上？」条目排查。
 
 </details>
 
@@ -294,7 +317,6 @@ cd android && ./gradlew assembleDebug
 | `scripts/` | 依赖安装、连接修复等辅助脚本 |
 | `test/` | 单元与集成测试 |
 | `docs/` | 设计文档、个人代理 MVP、发布材料与截图 |
-| `e2e/` | 端到端验证 |
 
 ## 参与贡献
 
