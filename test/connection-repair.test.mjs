@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 
 import {
   parseRegEnvValue,
+  permissionDenied,
   repairCloudflaredConnection,
   restartService,
   TRANSPORT_ENV_NAME,
@@ -108,4 +109,47 @@ test('repair rolls back env and restarts again when verification fails after cha
   assert.equal(result.changed, false)
   assert.deepEqual(envWrites, [TRANSPORT_ENV_VALUE, 'quic'])
   assert.equal(restarts, 2)
+})
+
+// C-11b：reg/sc 权限失败码识别（zh/en 常见形态）。
+test('permissionDenied recognizes Windows access-denied / elevation markers', () => {
+  assert.equal(permissionDenied('ERROR: Access is denied.'), true)
+  assert.equal(permissionDenied('系统错误 5。拒绝访问。'), true)
+  assert.equal(permissionDenied('The requested operation requires elevation'), true)
+  assert.equal(permissionDenied('You must run this as an administrator'), true)
+  assert.equal(permissionDenied('以管理员身份运行'), true)
+  assert.equal(permissionDenied('cmd.exe exited with code 5'), true)
+  assert.equal(permissionDenied('service stopped'), false)
+  assert.equal(permissionDenied(''), false)
+  assert.equal(permissionDenied(undefined), false)
+})
+
+// C-11b：reg add 被拒（非管理员宿主）→ 修复结果带 needsAdmin，前端据此给指引。
+test('repair reports needsAdmin when machine env write is access-denied', async () => {
+  const deps = {
+    serviceState: async () => 'running',
+    readMachineEnv: async () => 'quic',
+    runFn: async () => ({ ok: false, stdout: '', stderr: 'ERROR: Access is denied.', error: 'reg.exe exited with code 5' }),
+  }
+  const result = await repairCloudflaredConnection({ publicBase: 'https://tunnel.example', deps })
+  assert.equal(result.ok, false)
+  assert.match(result.error, /env-write-failed/)
+  assert.equal(result.needsAdmin, true)
+})
+
+// C-11b：sc stop/start 被拒同样归因为 needsAdmin（重启环内逐次探测）。
+test('repair reports needsAdmin when sc start is access-denied during restart', async () => {
+  const deps = {
+    serviceState: async () => 'running',
+    readMachineEnv: async () => TRANSPORT_ENV_VALUE,
+    verifyPublic: async () => false,
+    runFn: async (bin, args) => (args[0] === 'start' || args[0] === 'stop'
+      ? { ok: false, stdout: '', stderr: '系统错误 5。拒绝访问。', error: 'sc.exe exited with code 5' }
+      : { ok: true, stdout: '', stderr: '' }),
+    stateFn: async () => 'stopped',
+    waitFn: async () => false,
+  }
+  const result = await repairCloudflaredConnection({ publicBase: 'https://tunnel.example', deps })
+  assert.equal(result.ok, false)
+  assert.equal(result.needsAdmin, true)
 })

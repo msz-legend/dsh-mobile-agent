@@ -8,7 +8,15 @@
  *   3. 未启用时 start() 是 no-op。
  */
 import assert from 'node:assert/strict'
-import { parseTunnelUrl, createCloudflared } from '../lib/cloudflared.js'
+import {
+  parseTunnelUrl,
+  createCloudflared,
+  tunnelSpawnPlan,
+  tunnelUrlChangedEvent,
+  tunnelRestartEvent,
+  tunnelProtocolFallbackEvent,
+  tunnelRecoveredEvent,
+} from '../lib/cloudflared.js'
 
 const SAMPLE_LOG = [
   '2026-10-31T12:00:00Z INF +--------------------------------------------------------------------------------------------+',
@@ -46,6 +54,11 @@ console.log('parseTunnelUrl: ok')
   assert.equal(state.enabled, true)
   assert.equal(state.url, undefined)
   assert.ok(typeof state.lastError === 'string' && state.lastError.length > 0, 'lastError should be recorded')
+  // C-11a：状态携带本地化安装指引（zh/en 双语，设置页直接展示）
+  assert.equal(state.binaryMissing, true)
+  assert.equal(typeof state.installHint?.zh, 'string')
+  assert.equal(typeof state.installHint?.en, 'string')
+  assert.match(state.installHint.zh, /winget install Cloudflare\.cloudflared/)
   await tunnel.stop()
   console.log('unavailable binary handled: ok ->', state.lastError.slice(0, 60))
 }
@@ -66,3 +79,41 @@ console.log('parseTunnelUrl: ok')
 }
 
 console.log('cloudflared tests passed')
+
+// 4) C-5b：token 模式 token 只进 env，绝不进 argv
+{
+  const plan = tunnelSpawnPlan({ tunnelMode: 'token', tunnelToken: 'sekret-token', tunnelProtocol: 'quic', protocolOverride: undefined, targetPort: 8787 })
+  assert.equal(plan.args.includes('--token'), false, 'token 不得出现在 argv')
+  assert.equal(plan.args.includes('sekret-token'), false, 'token 值不得出现在 argv')
+  assert.deepEqual(plan.args, ['tunnel', '--no-autoupdate', '--protocol', 'quic', 'run'])
+  assert.equal(plan.env.TUNNEL_TOKEN, 'sekret-token')
+  const quick = tunnelSpawnPlan({ tunnelMode: 'quick', tunnelToken: '', tunnelProtocol: '', protocolOverride: 'http2', targetPort: 8123 })
+  assert.deepEqual(quick.args, ['tunnel', '--no-autoupdate', '--protocol', 'http2', '--url', 'http://127.0.0.1:8123'])
+  assert.deepEqual(quick.env, {})
+  console.log('token via TUNNEL_TOKEN env (never argv): ok')
+}
+
+// 5) C-3/C-7：通知事件纯函数形状
+{
+  const changed = tunnelUrlChangedEvent({ previousUrl: 'https://old.trycloudflare.com', url: 'https://new.trycloudflare.com' })
+  assert.equal(changed.kind, 'system')
+  assert.match(changed.body, /https:\/\/new\.trycloudflare\.com/)
+  assert.match(changed.body, /old\.trycloudflare\.com.*已失效/)
+  assert.match(changed.body, /no longer valid/)
+
+  const restart = tunnelRestartEvent({ code: 1, signal: null, delayMs: 4000 })
+  assert.equal(restart.kind, 'system')
+  assert.match(restart.body, /4 秒后自动重启/)
+  assert.match(restart.body, /restart in 4s/)
+
+  const fallback = tunnelProtocolFallbackEvent()
+  assert.equal(fallback.kind, 'system')
+  assert.match(fallback.body, /http2/)
+  assert.match(fallback.body, /QUIC/)
+
+  const recovered = tunnelRecoveredEvent({ url: 'https://x.trycloudflare.com' })
+  assert.equal(recovered.kind, 'system')
+  assert.match(recovered.body, /隧道重新可达/)
+  assert.match(recovered.body, /reachable again/)
+  console.log('tunnel notify event shapes: ok')
+}

@@ -54,6 +54,7 @@ function makeHarness(options = {}) {
   const args = { take: () => options.observed }
   const bridge = createApprovalBridge({
     config, hub, always, args, origins, log, now: Date.now,
+    notifyTimeoutSettled: options.onTimeoutSettled,
     getTitle: options.getTitle,
     timeoutMsOf: options.timeoutMsOf,
     isPhoneModeEnabled: (sessionId) => options.phoneMode === true
@@ -130,18 +131,67 @@ await test('always → allowed-once + remembered rule short-circuits', async () 
   assert.equal(h.events.length, before, '命中规则时不再向任何端推送卡片')
 })
 
-// 4) 审批卡倒计时走完 → allowed-once（用户 2026-11-28 决定：自动按「仅本次」通过）
-await test('card timeout → allowed-once (auto-allow)', async () => {
-  const h = makeHarness({ timeoutMs: 40 })
-  const outcome = await h.bridge.handler(req(), async () => 'next-value')
-  assert.equal(outcome, 'allowed-once')
+// 4) 审批卡倒计时走完：高危工具（bash 属执行级）→ rejected（C-1：fail-closed）
+await test('card timeout, high-risk tool → rejected (fail closed) + timeoutOutcome=reject', async () => {
+  const settled = []
+  const h = makeHarness({ timeoutMs: 40, onTimeoutSettled: (info) => settled.push(info) })
+  const pending = h.bridge.handler(req(), async () => 'next-value')
+  const request = approvalOf(h.events)
+  assert.equal(request.timeoutOutcome, 'reject', 'C1：高危卡预告自动拒绝结局')
+  assert.equal(request.risk, 'high')
+  assert.equal(await pending, 'rejected')
+  assert.equal(settled.length, 1, 'C5：超时结算推一条通知')
+  assert.equal(settled[0].outcome, 'rejected')
+  assert.equal(settled[0].toolName, 'bash')
 })
 
-// 4b) approvalTimeoutAutoAllow:false 可退回 fail-closed（保留开关）
+// 4a) 普通工具超时维持「仅本次自动放行」（用户 2026-11-28 决定保留）
+await test('card timeout, normal tool → allowed-once + timeoutOutcome=allow', async () => {
+  const settled = []
+  const h = makeHarness({ timeoutMs: 40, onTimeoutSettled: (info) => settled.push(info) })
+  const pending = h.bridge.handler(req({ toolName: 'present' }), async () => 'next-value')
+  const request = approvalOf(h.events)
+  assert.equal(request.timeoutOutcome, 'allow', 'C1：普通卡预告自动放行结局')
+  assert.equal(request.risk, 'normal')
+  assert.equal(await pending, 'allowed-once')
+  assert.equal(settled.length, 1, 'C5：放行结局同样推通知')
+  assert.equal(settled[0].outcome, 'allowed-once')
+})
+
+// 4b) approvalTimeoutAutoAllow:false 可退回 fail-closed（保留开关；仅作用于非高危卡）
 await test('card timeout with auto-allow disabled → unavailable (fail closed)', async () => {
   const h = makeHarness({ timeoutMs: 40, autoAllow: false })
-  const outcome = await h.bridge.handler(req(), async () => 'next-value')
+  const outcome = await h.bridge.handler(req({ toolName: 'present' }), async () => 'next-value')
   assert.equal(outcome, 'unavailable')
+})
+
+// 4b-2) auto-allow 关闭也不放宽高危：高危仍自动拒绝
+await test('card timeout, high-risk tool with auto-allow disabled → still rejected', async () => {
+  const h = makeHarness({ timeoutMs: 40, autoAllow: false })
+  const outcome = await h.bridge.handler(req(), async () => 'next-value')
+  assert.equal(outcome, 'rejected')
+})
+
+// 4d) decide 409 携带 friendly 双语文案（C4 契约）
+await test('decide 409 responses carry friendly {zh,en}', async () => {
+  const h = makeHarness()
+  const unknown = h.bridge.decide({ requestId: 'missing', decision: 'once' })
+  assert.equal(unknown.error, 'unknown-request')
+  assert.equal(typeof unknown.friendly?.zh, 'string')
+  assert.equal(typeof unknown.friendly?.en, 'string')
+  const pending = h.bridge.handler(req(), async () => 'next-value')
+  const request = approvalOf(h.events)
+  h.bridge.decide({ requestId: request.requestId, decision: 'once' })
+  const settled = h.bridge.decide({ requestId: request.requestId, decision: 'once' })
+  assert.equal(settled.error, 'unknown-request', '结算后 pending 已移除，退化为 unknown-request')
+  assert.match(settled.friendly.zh, /不存在或已过期/)
+  const badPending = h.bridge.handler(req({ callId: 'call-bad' }), async () => 'next-value')
+  const badRequest = approvalOf(h.events)
+  const bad = h.bridge.decide({ requestId: badRequest.requestId, decision: 'maybe' })
+  assert.equal(bad.error, 'bad-decision')
+  assert.match(bad.friendly.zh, /决策值无效/)
+  h.bridge.decide({ requestId: badRequest.requestId, decision: 'reject' })
+  await Promise.all([pending, badPending])
 })
 
 // 4c) 动态超时覆盖：timeoutMsOf 的返回值同时作用于卡片展示与 timer（手机模式 5s 的基础）
@@ -154,12 +204,12 @@ await test('dynamic timeout override applies to card and timer', async () => {
       return 30
     },
   })
-  const pending = h.bridge.handler(req(), async () => 'next-value')
+  const pending = h.bridge.handler(req({ toolName: 'present' }), async () => 'next-value')
   const request = approvalOf(h.events)
   assert.equal(request.timeoutMs, 30, '卡片 timeoutMs 使用覆盖值')
   assert.equal(request.expiresAt - request.issuedAt, 30, 'expiresAt 同步覆盖值')
   assert.equal(observed.baseTimeoutMs, 60_000, '回调收到配置基准值')
-  assert.equal(observed.toolName, 'bash')
+  assert.equal(observed.toolName, 'present')
   assert.equal(await pending, 'allowed-once', 'timer 按覆盖值走完自动放行')
 })
 
@@ -205,7 +255,7 @@ await test('phone mode off still requires a card and decision', async () => {
   })
   const request = await new Promise((resolve) => setImmediate(() => resolve(approvalOf(h.events))))
   assert.ok(request?.requestId, 'card must be pushed when phone mode is off')
-  h.bridge.decide(request.requestId, 'once')
+  h.bridge.decide({ requestId: request.requestId, decision: 'once' })
   assert.equal(await pending, 'allowed-once')
 })
 
@@ -240,13 +290,13 @@ await test('phone mode auto-approval for atomic tools is session-scoped', async 
   const pending = off.bridge.handler(req({ toolName: 'phone_get_state' }), async () => 'next-value')
   const request = await new Promise((resolve) => setImmediate(() => resolve(approvalOf(off.events))))
   assert.ok(request?.requestId, 'other session still needs a card')
-  off.bridge.decide(request.requestId, 'once')
+  off.bridge.decide({ requestId: request.requestId, decision: 'once' })
   assert.equal(await pending, 'allowed-once')
 })
 
 await test('invalid dynamic timeout falls back to base', async () => {
   const h = makeHarness({ timeoutMs: 40, timeoutMsOf: () => NaN })
-  const pending = h.bridge.handler(req(), async () => 'next-value')
+  const pending = h.bridge.handler(req({ toolName: 'present' }), async () => 'next-value')
   assert.equal(approvalOf(h.events).timeoutMs, 40)
   assert.equal(await pending, 'allowed-once')
 })
@@ -299,16 +349,40 @@ await test('unknown or duplicate decision is rejected safely', async () => {
   assert.equal(h.bridge.decide({ requestId: request.requestId, decision: 'reject' }).ok, false)
 })
 
-// 9) 参数不可得时退化为「仅工具名」规则，并如实标注
-await test('unrecognized args degrade to tool-only rule', async () => {
+// 9) 参数不可识别时拒绝 always 落库（C-5a：fail-closed，不降级成仅工具名规则）
+await test('unrecognized args refuse always (fail closed, no tool-only rule)', async () => {
   const h = makeHarness({ observed: { args: { foo: 'bar' }, tool: 'mystery' } })
   const pending = h.bridge.handler(req({ toolName: 'mystery', callId: 'call-9' }), async () => 'next-value')
   const request = approvalOf(h.events)
-  assert.equal(request.pattern.key, 'tool:mystery')
-  h.bridge.decide({ requestId: request.requestId, decision: 'always' })
-  await pending
-  const rules = h.always.list()
-  assert.equal(rules.at(-1).label.includes('仅工具名'), true)
+  assert.equal(request.noAlways, true, '卡片隐藏「始终允许」按钮')
+  const before = h.always.list().length
+  const result = h.bridge.decide({ requestId: request.requestId, decision: 'always' })
+  assert.equal(result.ok, false)
+  assert.equal(result.error, 'always-fingerprint-unavailable')
+  assert.match(result.friendly.zh, /不能记住/)
+  assert.equal(h.always.list().length, before, '不新增任何规则')
+  // 卡片保留：仍可 once 放行
+  const once = h.bridge.decide({ requestId: request.requestId, decision: 'once' })
+  assert.equal(once.ok, true)
+  assert.equal(await pending, 'allowed-once')
+})
+
+// 9b) 指纹回归（C-5a）：flag 纳入指纹，rm -rf 与裸 rm 指纹必须不同，规则互不越权匹配
+await test('fingerprint keeps flags: rm rule never matches rm -rf', async () => {
+  const h = makeHarness()
+  const fpRf = h.always.fingerprint('bash', { command: 'rm -rf /tmp/cache' })
+  assert.equal(fpRf.key, 'cmd:rm -rf', '-rf 标志保留在指纹里')
+  const fpPlain = h.always.fingerprint('bash', { command: 'rm /tmp/file.txt' })
+  assert.equal(fpPlain.key, 'cmd:rm /tmp/file.txt')
+  assert.notEqual(fpRf.key, fpPlain.key, 'rm -rf 与裸 rm 指纹必须不同')
+  // 落库 rm -rf 规则后，裸 rm 调用不得命中；裸 rm 规则也不得命中 rm -rf
+  h.always.add({ sessionId: 's1', toolName: 'bash', args: { command: 'rm -rf /tmp/cache' }, scope: 'session' })
+  assert.equal(h.always.match('s1', 'bash', { command: 'rm /tmp/file.txt' }), undefined)
+  assert.notEqual(h.always.match('s1', 'bash', { command: 'rm -rf /tmp/cache' }), undefined)
+  const fpBare = h.always.fingerprint('bash', { command: 'rm' })
+  assert.equal(fpBare.key, 'cmd:rm')
+  h.always.add({ sessionId: 's2', toolName: 'bash', args: { command: 'rm' }, scope: 'session' })
+  assert.equal(h.always.match('s2', 'bash', { command: 'rm -rf /anything' }), undefined, '裸 rm 规则不越权匹配 rm -rf')
 })
 
 // 10) 离线宽限：设备在宽限期内回来 → 卡片照常推送，远程会话也能正常放行

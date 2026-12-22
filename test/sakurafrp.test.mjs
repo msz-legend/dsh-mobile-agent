@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { parseFrpcUrl, frpcHttpsHint, detectSakuraBin, createSakuraFrp } from '../lib/sakurafrp.js'
+import { parseFrpcUrl, frpcHttpsHint, detectSakuraBin, createSakuraFrp, sakuraRestartEvent, sakuraRecoveredEvent } from '../lib/sakurafrp.js'
 
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'dmb-sakura-'))
 const log = () => undefined
@@ -209,6 +209,95 @@ try {
     assert.equal(present.installed, true)
     assert.ok(typeof present.version === 'string')
     pass('S6 detectSakuraBin reports missing/present binaries')
+  }
+
+  // S9 C-14：显式 sakuraPublicBase 优先于日志猜值；未配置时日志明示推断
+  {
+    const script = fakeFrpc()
+    const logs = []
+    let seen
+    const tunnel = createSakuraFrp({
+      config: baseConfig({ sakuraPublicBase: 'https://explicit.example.nyat.app:10086' }),
+      targetPort: 8787,
+      log: (...parts) => logs.push(parts.join(' ')),
+      bin: process.execPath,
+      binArgs: [script],
+      healthUrl: () => undefined,
+      onUrl: (url) => {
+        seen = url
+      },
+    })
+    await tunnel.start()
+    for (let i = 0; i < 40 && seen === undefined; i += 1) await sleep(50)
+    assert.equal(seen, 'https://explicit.example.nyat.app:10086', '显式声明覆盖日志猜值')
+    assert.ok(logs.some((line) => line.includes('explicit sakuraPublicBase')), '显式来源在日志中标注')
+    await tunnel.stop()
+
+    const logs2 = []
+    let seen2
+    const tunnel2 = createSakuraFrp({
+      config: baseConfig(),
+      targetPort: 8787,
+      log: (...parts) => logs2.push(parts.join(' ')),
+      bin: process.execPath,
+      binArgs: [script],
+      healthUrl: () => undefined,
+      onUrl: (url) => {
+        seen2 = url
+      },
+    })
+    await tunnel2.start()
+    for (let i = 0; i < 40 && seen2 === undefined; i += 1) await sleep(50)
+    assert.equal(seen2, 'http://frp-test.natfrp.cloud:12345')
+    assert.ok(
+      logs2.some((line) => line.includes('协议为推断值') && line.includes('sakuraPublicBase')),
+      '未显式声明时日志明示推断值',
+    )
+    await tunnel2.stop()
+    pass('S9 C-14 explicit sakuraPublicBase wins; inferred protocol is flagged in logs')
+  }
+
+  // S10 C-7：健康失败重启推 system 通知（60s 去重），恢复后推一条「已恢复」
+  {
+    const script = fakeFrpc()
+    const notifications = []
+    let probeResult = false
+    const tunnel = createSakuraFrp({
+      config: baseConfig(),
+      targetPort: 8787,
+      log,
+      bin: process.execPath,
+      binArgs: [script],
+      healthUrl: () => 'http://fake-health.invalid',
+      healthIntervalMs: 20,
+      healthFailLimit: 2,
+      probe: async () => probeResult,
+      notify: (event) => notifications.push(event),
+    })
+    await tunnel.start()
+    for (let i = 0; i < 120 && notifications.length === 0; i += 1) await sleep(50)
+    assert.ok(notifications.length >= 1, '健康重启触发通知')
+    assert.equal(notifications[0].kind, 'system')
+    assert.match(notifications[0].body, /重启/)
+    // 恢复：探测转好 → 降级状态复位并推「已恢复」
+    probeResult = true
+    for (let i = 0; i < 120 && !notifications.some((n) => n.title.includes('已恢复')); i += 1) await sleep(50)
+    assert.ok(notifications.some((n) => n.title.includes('已恢复')), '恢复后推已恢复通知')
+    await tunnel.stop()
+    pass('S10 C-7 health restart and recovery push system notifications')
+  }
+
+  // S11 C-7：事件纯函数形状（双语 + kind:'system'）
+  {
+    const restart = sakuraRestartEvent({ code: 1, delayMs: 2000 })
+    assert.equal(restart.kind, 'system')
+    assert.match(restart.body, /2 秒后自动重启/)
+    assert.match(restart.body, /restart in 2s/)
+    const recovered = sakuraRecoveredEvent({ url: 'https://x.natfrp.cloud:1' })
+    assert.equal(recovered.kind, 'system')
+    assert.match(recovered.body, /隧道重新可达/)
+    assert.match(recovered.body, /reachable again/)
+    pass('S11 sakura notify event shapes (zh + en)')
   }
 
   console.log(`\n${passed} checks passed`)

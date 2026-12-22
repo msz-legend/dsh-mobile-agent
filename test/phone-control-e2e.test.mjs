@@ -191,20 +191,21 @@ await test('direct tool invoke also requires approval', async () => {
   assert.equal(executeCalls.length, 1)
 })
 
-await test('card timeout → auto allowed-once, execute called (auto-allow)', async () => {
+await test('card timeout → auto rejected (C-1: phone_control high risk), execute never called', async () => {
   const h = makeHarness({ timeoutMs: 40 })
   const { status, body } = await h.invoke(args)
   assert.equal(status, 200)
-  assert.equal(body.ok, true)
-  assert.equal(h.executeCalls.length, 1, '倒计时结束自动按「仅本次」放行，指令已下发')
+  assert.equal(body.ok, false)
+  assert.equal(body.error.code, 'approval-rejected')
+  assert.equal(h.executeCalls.length, 0, '高危倒计时结束自动拒绝，指令不下发')
 })
 
-await test('card timeout with auto-allow disabled → approval-unavailable, execute never called', async () => {
+await test('card timeout with auto-allow disabled → still rejected (fail closed)', async () => {
   const h = makeHarness({ timeoutMs: 40, autoAllow: false })
   const { status, body } = await h.invoke(args)
   assert.equal(status, 200)
   assert.equal(body.ok, false)
-  assert.equal(body.error.code, 'approval-unavailable')
+  assert.equal(body.error.code, 'approval-rejected')
   assert.equal(h.executeCalls.length, 0)
 })
 

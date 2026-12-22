@@ -133,17 +133,17 @@ await test('decide always is rejected for phone_control', async () => {
   assert.equal(await pending, 'allowed-once')
 })
 
-// 5) 审批卡倒计时走完 → allowed-once（用户 2026-11-28 决定）；开关关闭可退回 fail-closed
-await test('phone_control approval card timeout is allowed-once (auto-allow)', async () => {
+// 5) 审批卡倒计时走完：phone_control 属高危（手机控制级）→ rejected（C-1：fail-closed）
+await test('phone_control approval card timeout is rejected (high risk, fail closed)', async () => {
   const h = makeHarness({ timeoutMs: 30, observed: { args: { action: 'tap' } } })
   const outcome = await h.bridge.handler(req(), async () => 'allowed-once')
-  assert.equal(outcome, 'allowed-once')
+  assert.equal(outcome, 'rejected')
 })
 
-await test('phone_control approval timeout with auto-allow disabled is unavailable', async () => {
+await test('phone_control approval timeout with auto-allow disabled is still rejected', async () => {
   const h = makeHarness({ timeoutMs: 30, autoAllow: false, observed: { args: { action: 'tap' } } })
   const outcome = await h.bridge.handler(req(), async () => 'allowed-once')
-  assert.equal(outcome, 'unavailable')
+  assert.equal(outcome, 'rejected')
 })
 
 // 6) 无设备时 fail-closed（即使本地会话也不交还桌面）

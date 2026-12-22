@@ -18,13 +18,13 @@ import { createPairing } from '../lib/pairing.js'
 import { createBindingManager } from '../lib/binding.js'
 import { createQuickLink } from '../lib/quick-link.js'
 import { createEventHub } from '../lib/events.js'
-import { registerRoutes, createPairAttemptLimiter, ROUTE_BASE } from '../lib/routes.js'
+import { registerRoutes, createPairAttemptLimiter, pollKeyOf, ROUTE_BASE } from '../lib/routes.js'
 
 const PASSWORD = 'test-pass-123'
 const log = () => undefined
 const routesTextForQr = () => fs.readFileSync(new URL('../lib/routes.js', import.meta.url), 'utf8')
 
-const makeEnv = ({ maxDevices = 5, pairLimiter, presetDevices = 0, randomPassword = () => PASSWORD, quickLink } = {}) => {
+const makeEnv = ({ maxDevices = 5, pairLimiter, presetDevices = 0, randomPassword = () => PASSWORD, quickLink, controlPlane } = {}) => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'dmb-bind-'))
   const config = {
     maxDevices,
@@ -76,6 +76,7 @@ const makeEnv = ({ maxDevices = 5, pairLimiter, presetDevices = 0, randomPasswor
     clientHello: { count: 0 },
     setPublicBase: (value) => publicBaseSets.push(value),
     rebuildTunnel: async () => { rebuildCalls.push(1) },
+    controlPlane,
     notify: { getChannels: () => ({}), setChannel: () => ({ ok: true }), dispatch: (payload) => notifyCalls.push(payload) },
     pairLimiter,
   })
@@ -469,6 +470,121 @@ const pass = (name) => {
   assert.match(indexText, /createSakuraFrp/)
   assert.match(indexText, /rebuildTunnel/)
   pass('C3/C4 static contracts: old pairing state machine removed, SakuraFrp wired')
+}
+
+// C-8a：pollKeyOf——frpc 回源（forwarded=loopback 且无 cf-connecting-ip）按 UA 分桶，
+// 不同客户端不再共享同一个限速桶；cf 头与真实 forwarded IP 行为不变。
+{
+  const uaKey = (ua) => pollKeyOf({ headers: { 'x-dmb-forwarded-for': '127.0.0.1', 'user-agent': ua } })
+  const appKey = uaKey('dsh-mobile-bridge-android/1.0')
+  const chromeKey = uaKey('Mozilla/5.0 (Linux; Android 10) Chrome/120')
+  assert.match(appKey, /^ua:/, 'loopback-no-cf must bucket by UA, not shared loopback')
+  assert.match(chromeKey, /^ua:/)
+  assert.notEqual(appKey, chromeKey, 'different UA must not share a bucket')
+  assert.equal(uaKey('Mozilla/5.0 (Linux; Android 10) Chrome/120'), chromeKey, 'same UA shares bucket')
+  assert.equal(pollKeyOf({ headers: { 'x-dmb-forwarded-for': '::1' } }).startsWith('ua:'), true, '::1 也走 UA 桶')
+  assert.equal(
+    pollKeyOf({ headers: { 'x-dmb-forwarded-for': '127.0.0.1', 'cf-connecting-ip': '5.6.7.8' } }),
+    'cf:5.6.7.8',
+    'cf-connecting-ip 优先于 UA 桶',
+  )
+  assert.equal(pollKeyOf({ headers: {}, socket: { remoteAddress: '9.9.9.9' } }), '9.9.9.9', '直连 IP 不变')
+  assert.equal(pollKeyOf({ headers: { 'x-dmb-forwarded-for': '203.0.113.9' } }), '203.0.113.9', '真实 forwarded 不变')
+  pass('C-8a pollKeyOf: loopback-without-cf falls back to per-UA bucket')
+}
+
+// C-8b：UA 桶放宽阈值——cloudflare 回源有真实 IP 维持 10 次/分钟，
+// frpc 回源只有 UA 维度，同一桶里可能是不同用户，放宽到 30 次/分钟防连坐。
+{
+  let clock = 1_000_000
+  const limiter = createPairAttemptLimiter({ perMinute: 2, relaxedPerMinute: 4, now: () => clock })
+  assert.equal(limiter('3.3.3.3'), true)
+  assert.equal(limiter('3.3.3.3'), true)
+  assert.equal(limiter('3.3.3.3'), false, 'IP 桶维持原阈值 2')
+  for (let i = 0; i < 4; i += 1) {
+    assert.equal(limiter('ua:Mozilla/5.0'), true, `ua bucket attempt ${i + 1} allowed`)
+  }
+  assert.equal(limiter('ua:Mozilla/5.0'), false, 'ua 桶放宽到 4')
+  assert.equal(limiter.remaining('ua:Mozilla/5.0'), 0)
+  clock += 61_000
+  assert.equal(limiter('ua:Mozilla/5.0'), true, '窗口滑动后恢复')
+  pass('C-8b limiter applies relaxed threshold to ua: buckets only')
+}
+
+// C-10：配额满时先拒绝、不消费一次性码——二维码对用户仍是「自己的问题」，
+// 明示「二维码已失效，请回电脑重新生成」；腾出槽位后同一码还能完成绑定。
+{
+  const quickLink = createQuickLink({ randomCode: () => '042857' })
+  const issued = quickLink.issue()
+  const env = makeEnv({ presetDevices: 3, quickLink })
+  try {
+    const blocked = await env.request('POST', `${ROUTE_BASE}/pair`, form({ name: 'web-4', code: issued.code }))
+    assert.equal(blocked.status, 429)
+    assert.match(blocked.text, /二维码已失效，请回电脑重新生成/)
+    assert.equal(quickLink.describe().pending, 1, '配额拒绝不得消费一次性码')
+    const activeBefore = env.pairing.listDevices().filter((d) => d.revoked !== true)
+    assert.equal(activeBefore.length, 3, '配额拒绝不下发新设备')
+
+    env.pairing.revoke(activeBefore[0].deviceId)
+    const retry = await env.request('POST', `${ROUTE_BASE}/pair`, form({ name: 'web-4b', code: issued.code }))
+    assert.equal(retry.status, 303, '腾出槽位后同一码可完成绑定')
+    assert.equal(quickLink.describe().pending, 0, '成功绑定后码才被消费')
+    pass('C-10 quota refusal does not consume quick-link code (429 with regenerate hint)')
+  } finally {
+    await env.close()
+  }
+}
+
+// C-12：换绑定密码明示设备不受影响；revokeAll 组合动作；撤销时向当事设备推 system 通知。
+{
+  const directed = []
+  const broadcasted = []
+  const controlPlane = {
+    notifyDevice: (deviceId, payload) => { directed.push({ deviceId, payload }); return 1 },
+    notifyPhone: (payload) => { broadcasted.push(payload); return broadcasted.length },
+  }
+  const env = makeEnv({ presetDevices: 2, controlPlane })
+  try {
+    // a) 默认 regenerate：设备不受影响。
+    const rotated = await env.request('POST', `${ROUTE_BASE}/binding/regenerate`, { body: { password: '' } })
+    assert.equal(rotated.status, 200)
+    assert.match(rotated.json.note.zh, /已配对设备不受影响/)
+    assert.match(rotated.json.note.en, /unaffected/i)
+    assert.equal(rotated.json.devicesRevoked, 0)
+    assert.equal(env.pairing.listDevices().filter((d) => d.revoked !== true).length, 2, '默认 regenerate 不撤销设备')
+
+    // b) revokeAll=true：一并撤销 + 文案明示需重新配对。
+    const nuked = await env.request('POST', `${ROUTE_BASE}/binding/regenerate`, { body: { password: '', revokeAll: true } })
+    assert.equal(nuked.status, 200)
+    assert.equal(nuked.json.devicesRevoked, 2)
+    assert.match(nuked.json.note.zh, /撤销全部已配对设备/)
+    assert.equal(env.pairing.listDevices().filter((d) => d.revoked !== true).length, 0, 'revokeAll 后无在册设备')
+
+    // c) 单台 revoke：断开前给当事设备推 kind:'system'（含重新配对指引）。
+    const fresh = env.pairing.issueDevice('web-x')
+    assert.ok(fresh, '补一台设备用于单台撤销')
+    const revoked = await env.request('POST', `${ROUTE_BASE}/devices/revoke`, { body: { deviceId: fresh.deviceId } })
+    assert.equal(revoked.status, 200)
+    assert.equal(revoked.json.ok, true)
+    assert.equal(directed.length, 1, '只通知当事设备一次')
+    assert.equal(directed[0].deviceId, fresh.deviceId)
+    assert.equal(directed[0].payload.kind, 'system')
+    assert.match(directed[0].payload.body, /重新配对/)
+    assert.match(directed[0].payload.body, /Pair again/i)
+
+    // c) revoke-all：广播一条 system 通知后撤销全部。
+    env.pairing.issueDevice('web-y')
+    env.pairing.issueDevice('web-z')
+    const all = await env.request('POST', `${ROUTE_BASE}/devices/revoke-all`, { body: {} })
+    assert.equal(all.status, 200)
+    // revokeAll 返回的是被写为 revoked 的全部记录数（含此前已撤销的），只断言下限与终态。
+    assert.ok(all.json.revoked >= 2, `revoked count: ${all.json.revoked}`)
+    assert.equal(env.pairing.listDevices().filter((d) => d.revoked !== true).length, 0, 'revoke-all 后无在册设备')
+    assert.ok(broadcasted.some((p) => p.kind === 'system' && /全部已配对设备/.test(p.body)), 'revoke-all 前广播 system 通知')
+    pass('C-12 regenerate note + revokeAll combo + revoke system notify')
+  } finally {
+    await env.close()
+  }
 }
 
 console.log(`\n${passed} checks passed`)

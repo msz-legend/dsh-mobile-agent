@@ -66,6 +66,7 @@ import { createEdge } from './lib/edge.js'
 import { startTunnelWatchdog } from './lib/tunnel-watchdog.js'
 import { createCloudflared } from './lib/cloudflared.js'
 import { createSakuraFrp } from './lib/sakurafrp.js'
+import { createGatewayLog } from './lib/gateway-log.js'
 import { createHostLogin } from './lib/host-login.js'
 import { resolveLaunchUrl } from './lib/host-launch-url.js'
 import { registerRoutes, DEVICE_COOKIE } from './lib/routes.js'
@@ -187,8 +188,12 @@ export function setPhoneMode(sessionId, enabled) {
   return on
 }
 
-/** 手机模式开启时的审批倒计时（毫秒）：用户决定降到 5 秒以加快自动化执行。 */
-const PHONE_MODE_APPROVAL_TIMEOUT_MS = 5_000
+/**
+ * 手机模式开启时的审批倒计时（毫秒）。
+ * C-4：5 秒实测过短（通知点开时倒计时已走完）；调到 15 秒——
+ * 高危审批已按 C-1 超时自动拒绝（fail-closed），普通工具 15 秒手滑可容忍。
+ */
+const PHONE_MODE_APPROVAL_TIMEOUT_MS = 15_000
 
 function normalize(raw) {
   const input = raw !== null && typeof raw === 'object' ? raw : {}
@@ -1748,6 +1753,12 @@ export function apply(ctx, raw) {
   const disposePhoneModePrompt = registerPhoneModePrompt(ctx)
   if (disposePhoneModePrompt) ctx.effect(() => () => disposePhoneModePrompt())
 
+  const storeDir = config.storeDir === '' ? path.join(os.homedir(), '.dsh', 'dsh-mobile-bridge') : config.storeDir
+
+  // C-6：网关日志落盘。所有 log() 输出追加写 <storeDir>/logs/bridge.log
+  // （2MB 轮转、保留 3 份、异步队列防阻塞），供 GET /logs/tail.json 诊断。
+  const gatewayLog = createGatewayLog({ dir: storeDir })
+
   const log = (...parts) => {
     try {
       // eslint-disable-next-line no-console
@@ -1755,9 +1766,12 @@ export function apply(ctx, raw) {
     } catch {
       /* ignore */
     }
+    try {
+      gatewayLog.append(parts)
+    } catch {
+      /* 落盘失败绝不影响运行 */
+    }
   }
-
-  const storeDir = config.storeDir === '' ? path.join(os.homedir(), '.dsh', 'dsh-mobile-bridge') : config.storeDir
 
   // DSH attachments service is optional. Never import DSH internals at runtime:
   // inject is guarded so plugin load succeeds on minimal/test hosts.
@@ -1822,9 +1836,27 @@ export function apply(ctx, raw) {
     config, hub, always, args, origins, log, getTitle: sessionTitleOf,
     // 审批卡出现时同时推给已配对 App（点通知直接处理），由后面的 phoneNotifier 提供。
     notifyPhone: (payload) => phoneNotifier.notifyApproval(payload),
-    // 手机模式开启时把审批倒计时缩短到 5 秒（仅作用于已推送审批卡的 timer 路径，
-    // 符合用户"打开 AI 控制手机后倒计时降到 5 秒加快运行"的决定）；关闭时回落到配置值。
-    // 会话级：只有开着手机模式的那个会话走 5 秒，其它会话保持配置值。
+    // C5：审批超时结算（放行/拒绝都算）经控制平面可靠通知通道（notifyPhoneReliable
+    // 模式，同 tunnel-watchdog）推 kind:'system' 事件；正文含工具名与结局双语，
+    // 通知槽 2101（不占用审批槽 2100 / 交还槽 2050）。
+    notifyTimeoutSettled: ({ toolName, sessionId, outcome, notificationId }) => {
+      try {
+        const rejected = outcome === 'rejected'
+        controlPlane?.notifyPhoneReliable?.({
+          kind: 'system',
+          title: rejected ? '审批已超时自动拒绝' : '审批已超时自动放行',
+          body: rejected
+            ? `「${toolName}」的审批超时未处理，已自动拒绝。/ The approval for "${toolName}" timed out and was auto-rejected.`
+            : `「${toolName}」的审批超时未处理，已按仅本次自动放行。/ The approval for "${toolName}" timed out and was auto-allowed once.`,
+          sessionId: sessionId === '' ? undefined : sessionId,
+          notificationId,
+        })
+      } catch (error) {
+        log('approval timeout settle notify failed:', error?.message ?? error)
+      }
+    },
+    // 手机模式开启时把审批倒计时缩短到 15 秒（仅作用于已推送审批卡的 timer 路径）；
+    // 关闭时回落到配置值。会话级：只有开着手机模式的那个会话走短倒计时。
     timeoutMsOf: ({ baseTimeoutMs, sessionId }) => (isPhoneModeOn(sessionId) ? PHONE_MODE_APPROVAL_TIMEOUT_MS : baseTimeoutMs),
     // 手机模式开启时，读/点/输入等非 C3 动作直接放行；C3 仍由 phone-control 校验层硬拒绝。
     // 会话级：按发起审批的会话判定。
@@ -2042,12 +2074,22 @@ export function apply(ctx, raw) {
 
   // 隧道工厂：按 tunnelMode 产出同构的 {start,stop,status,url}。
   // cloudflared（quick/token）与 SakuraFrp（frpc）共用同一份健康看护约定。
+  // C-3/C-7：隧道事件（地址变更/重启/降级/恢复）经 phone-notify 可靠通道推手机，
+  // 槽 2103；构造与去重在各自模块内完成（60s 去重防风暴轰炸）。
+  const tunnelNotify = (event) => {
+    try {
+      controlPlane?.notifyPhoneReliable?.({ ...event, notificationId: 2103 })
+    } catch (error) {
+      log('tunnel notify failed:', error?.message ?? error)
+    }
+  }
   const buildTunnel = () => {
     if (config.tunnelMode === 'sakura') {
       return createSakuraFrp({
         config,
         targetPort: config.edgePort,
         log,
+        notify: tunnelNotify,
         healthUrl: () => config.publicBase || tunnelImpl?.url?.(),
         onUrl: (url) => {
           publicBaseCache = undefined
@@ -2061,6 +2103,7 @@ export function apply(ctx, raw) {
       config,
       targetPort: config.edgePort,
       log,
+      notify: tunnelNotify,
       // 健康看护：token 模式探测固定域名；quick 模式探测解析出的临时地址。
       healthUrl: () => config.publicBase || tunnelImpl?.url?.(),
       onUrl: (url) => {
@@ -2082,11 +2125,14 @@ export function apply(ctx, raw) {
   }
 
   // 隧道重建（一键接入/换模式用）：停掉当前进程，确认退出后按新 config 重新构建并拉起。
+  // C-9：失败不再静默——结构化结果进设置状态（与 edge startError 汇合）+ system 通知（槽 2102）。
+  let tunnelRebuildResult = null
   const rebuildTunnel = async () => {
+    const result = { ok: true, mode: config.tunnelMode, error: undefined, at: Date.now() }
     try {
       await tunnelImpl.stop()
-    } catch {
-      /* ignore */
+    } catch (error) {
+      result.error = error?.message ?? String(error)
     }
     for (let index = 0; index < 20; index += 1) {
       if (tunnelImpl.status().running !== true) break
@@ -2096,14 +2142,41 @@ export function apply(ctx, raw) {
     tunnelImpl = buildTunnel()
     try {
       await tunnelImpl.start()
-    } catch {
-      /* ignore */
+    } catch (error) {
+      // sakura 缺 token 等场景 start() 会 throw——落到结构化结果而不是静默吞掉。
+      result.ok = false
+      result.error = error?.message ?? String(error)
     }
     publicBaseCache = undefined
     broadcastChannelsChanged()
+    // 「没抛但没跑起来」（二进制缺失、token 模式缺配置等被 start 内部消化）也算失败。
+    const state = tunnelImpl.status()
+    if (result.ok === true && state?.running !== true) {
+      result.ok = false
+      result.error = state?.lastError ?? 'tunnel did not start'
+    }
+    tunnelRebuildResult = result
+    if (result.ok === true) {
+      log(`tunnel rebuilt ok (mode ${config.tunnelMode})`)
+    } else {
+      log(`tunnel rebuild failed: ${result.error}`)
+      try {
+        controlPlane?.notifyPhoneReliable?.({
+          kind: 'system',
+          title: '隧道重建失败',
+          body: `隧道重建失败（${result.error}）。请检查隧道配置后重试。/ Tunnel rebuild failed (${result.error}). Check the tunnel settings and retry.`,
+          notificationId: 2102,
+        })
+      } catch (error) {
+        log('tunnel rebuild notify failed:', error?.message ?? error)
+      }
+    }
+    return result
   }
 
   let edge
+  // C-2：edge 启动失败的结构化状态（最近一次 start 结果），供设置页 /status 展示。
+  let edgeStartError = null
   let routes
 
   ctx.inject(['webServer', 'connection'], (scoped) => {
@@ -2155,11 +2228,17 @@ export function apply(ctx, raw) {
           broadcastChannelsChanged()
         },
         rebuildTunnel,
+        // C-6：/logs/tail.json 的数据源（loopback only）。
+        tailGatewayLog: (maxLines) => gatewayLog.tail(maxLines),
         getEdgeStatus: () => ({
           listening: edge?.isListening?.() === true,
           host: config.edgeHost,
           port: config.edgePort,
           bindings: edge?.bindings?.() ?? [],
+          // C-2：启动失败的结构化信息（成功启动后为 null），设置页据此显示可行动文案。
+          startError: edgeStartError,
+          // C-9：最近一次隧道重建的结构化结果（与 C-2 的 startError 在同一状态源汇合）。
+          tunnelRebuild: tunnelRebuildResult,
         }),
         // 看门狗在 edge 启动后才创建，这里惰性读取供设置页展示。
         getWatchdogStatus: () =>
@@ -2192,9 +2271,30 @@ export function apply(ctx, raw) {
       edge.start().then((result) => {
         publicBaseCache = undefined
         if (result?.ok !== true) {
-          log(`edge did not start: the plugin still serves pairing routes on the host, but no phone can reach it`)
+          // C-2：端口占用等失败必须可感知 —— 结构化写入设置状态 + 可行动日志文案。
+          // 不自动换端口（配置漂移风险），只给建议值。
+          const error = result?.errors?.[0]?.error ?? 'unknown'
+          const busy = error === 'EADDRINUSE'
+          edgeStartError = {
+            error,
+            port: config.edgePort,
+            // zh 为主、en 为辅：设置页按浏览器语言二选一展示。
+            hint: busy
+              ? {
+                  zh: `edge 端口 ${config.edgePort} 被占用，请在配置中改 edgePort（例如 18787）或释放端口后重启`,
+                  en: `edge port ${config.edgePort} is already in use; change edgePort in settings (e.g. 18787) or free the port and restart`,
+                }
+              : {
+                  zh: `edge 启动失败（${error}），请检查端口/防火墙后重启`,
+                  en: `edge failed to start (${error}); check the port/firewall and restart`,
+                },
+            bindings: result?.bindings ?? [],
+          }
+          log(edgeStartError.hint.zh)
+          log('edge did not start: the plugin still serves pairing routes on the host, but no phone can reach it')
           return
         }
+        edgeStartError = null
         log(`edge bindings: ${result.bindings.join(', ')}`)
         void getPublicBase()
         startLanWatcher()
