@@ -489,7 +489,8 @@ class AccessibilityServiceImpl : AccessibilityService() {
             if (!ScreenCaptureManager.isAuthorized()) {
                 return ActionResult.Fail(
                     "screenshot_permission_required",
-                    "需要授权屏幕捕获：请先在手机上允许一次截图权限"
+                    "需要授权屏幕截图：打开 DSH Mobile Agent → 顶部「提升后台稳定性」清单 → " +
+                        "「屏幕截图授权」完成一次授权（本机系统较旧，需授权一次）"
                 )
             }
             val cap = ScreenCaptureManager.capture(ctx, maxWidth, format)

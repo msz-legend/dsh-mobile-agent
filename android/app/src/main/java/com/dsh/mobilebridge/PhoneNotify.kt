@@ -12,7 +12,9 @@
  * 通知槽规则：
  *  - PC 下发 notificationId 时同一会话复用同一个槽（1..2147483646），后续“完成”通知替换“等你操作”，
  *    不会在通知栏堆一串孤立的提醒；
- *  - kind=approval 用固定槽 APPROVAL_NOTIFICATION_ID，多条审批共用一个槽，避免刷屏；
+ *  - kind=approval 按 notificationId（无则 sessionId 稳定散列）分槽，上限 MAX_APPROVAL_SLOTS=5，
+ *    多条审批不再互相覆盖，又不至于刷屏（B-5）；
+ *  - kind=system（Slice C 审批超时结算等）用独立槽 SYSTEM_NOTIFICATION_ID，不挤占会话/审批；
  *  - 没有 notificationId（老 PC 版本）落到 DEFAULT_ID。
  *
  * 纯函数（槽位/分类/ongoing/sessionId 归一化）不依赖 Android framework，
@@ -36,17 +38,40 @@ object PhoneNotify {
     const val KIND_SESSION = "session"
     const val KIND_CLARIFY = "clarify"
     const val KIND_APPROVAL = "approval"
+    const val KIND_SYSTEM = "system"
+
+    /** Slice C：审批超时结算（放行/拒绝）下发的 kind:'system' 通知。 */
+    const val SYSTEM_NOTIFICATION_ID = 2200
+
+    /** B-5：审批分槽上限，防刷屏。 */
+    const val MAX_APPROVAL_SLOTS = 5
 
     /** 通知槽：有 notificationId 用它的（钳到合法范围），否则按 kind 分配或不落到默认槽。 */
-    fun slotOf(kind: String, notificationId: Int?): Int {
+    fun slotOf(kind: String, notificationId: Int?, sessionId: String? = null): Int {
         if (notificationId != null && notificationId > 0) return notificationId.coerceAtMost(Int.MAX_VALUE)
-        return if (kind == KIND_APPROVAL) APPROVAL_NOTIFICATION_ID else DEFAULT_ID
+        return when (kind) {
+            KIND_APPROVAL -> approvalSlotOf(sessionId)
+            KIND_SYSTEM -> SYSTEM_NOTIFICATION_ID
+            else -> DEFAULT_ID
+        }
+    }
+
+    /**
+     * B-5：审批槽 = 基址 + sessionId 稳定散列（mod 5）。
+     * 同一会话的审批永远落同一槽（完成通知替换等待通知）；不同会话最多展开 5 个槽，
+     * 散列碰撞时同槽覆盖——防刷屏的代价，可接受。
+     */
+    fun approvalSlotOf(sessionId: String?): Int {
+        val key = normalizeSessionId(sessionId).orEmpty()
+        val hash = (key.hashCode().toLong() and 0x7FFFFFFFL).toInt()
+        return APPROVAL_NOTIFICATION_ID + hash % MAX_APPROVAL_SLOTS
     }
 
     /** 通知大类文案：让用户在通知栏一眼看出是哪一类提醒。 */
     fun categoryOf(kind: String): String = when (kind) {
         KIND_APPROVAL -> "审批"
         KIND_CLARIFY -> "澄清"
+        KIND_SYSTEM -> "系统"
         else -> "会话"
     }
 
@@ -83,7 +108,7 @@ object PhoneNotify {
         ongoing: Boolean,
         sessionId: String? = null,
     ): Boolean {
-        val parsed = NotificationHelper.parse(title, body, slotOf(kind, notificationId), isOngoing(kind, ongoing))
+        val parsed = NotificationHelper.parse(title, body, slotOf(kind, notificationId, sessionId), isOngoing(kind, ongoing))
         if (parsed !is NotificationHelper.ParseResult.Ok) return false
         val open = contentIntent(context, parsed.spec.id, sessionId)
         return runCatching { NotificationHelper.show(context, parsed.spec, open) }.getOrDefault(false)

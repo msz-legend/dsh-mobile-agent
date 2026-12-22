@@ -131,10 +131,19 @@ class WirelessSelfStartActivity : AppCompatActivity() {
         statusView.text = getString(R.string.wireless_running)
         startButton.isEnabled = false
         // 记住 token：daemon 重启时沿用同一个 token，避免每次自启都换 key 让 PC 侧失效。
-        val store = DaemonTokenStore(this)
-        val token = store.readToken() ?: DaemonLaunchSpec.randomToken()
+        // B-9：prefs 首建可能抛异常（EncryptedSharedPreferences/Keystore 首次创建），
+        // 捕获后仍用随机 token 继续跑，不让点按钮直接崩。
+        val store = try { DaemonTokenStore(this) } catch (t: Throwable) { null }
+        val token = store?.readToken() ?: DaemonLaunchSpec.randomToken()
 
         Thread({
+            // B-9（HANDOFF：自启 token 每次冷启动都变）：token 在发起自启**之前**就持久化，
+            // daemon 已按该 token 启动；即便后续 probe 失败/进程被杀，冷启动仍读到同一个 token。
+            // 在后台线程 commit（加密 prefs 首建可能耗时，避免主线程 ANR）。
+            val persisted = runCatching { store?.save(token, daemonPort) }.getOrDefault(false) ?: false
+            if (store != null && !persisted) {
+                android.util.Log.w("WirelessSelfStart", "daemon token not persisted before launch")
+            }
             val result = try {
                 val identity = AdbIdentityStore(this).loadOrCreate()
                 val transport = LibAdbTransport(applicationContext, identity)
@@ -154,7 +163,8 @@ class WirelessSelfStartActivity : AppCompatActivity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 when (result) {
                     is SelfStartResult.Ready -> {
-                        store.save(result.token, result.daemonPort)
+                        // daemon 就绪后用真实端口再确认一次落盘（B-9：save 内带回读校验）。
+                        runCatching { store?.save(result.token, result.daemonPort) }
                         // 把 token 显示出来：PC 侧要拿它连守护（正式链路走 gateway 上报，见 docs 限制一节）
                         statusView.text = getString(R.string.wireless_ready, result.daemonPort, result.token)
                     }

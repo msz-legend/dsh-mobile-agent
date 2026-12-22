@@ -8,6 +8,7 @@ import android.util.Log
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewStartUpConfig
 import com.dsh.mobilebridge.a11y.A11yKeeper
+import com.dsh.mobilebridge.a11y.A11yAlertPolicy
 import com.dsh.mobilebridge.a11y.AndroidSecureSettingsAccess
 import com.dsh.mobilebridge.a11y.CompositeSecureSettingsAccess
 import com.dsh.mobilebridge.a11y.KeeperAction
@@ -36,6 +37,10 @@ class DshApplication : Application() {
 
         /** 自动恢复巡检周期：2s 足够快，又不会给 SettingsProvider 造成写放大。 */
         private const val A11Y_CHECK_INTERVAL_SEC = 2L
+
+        /** B-7：自动恢复死路告警的通知 id（dmb_alert 通道）与去重 key。 */
+        private const val A11Y_ALERT_NOTIFICATION_ID = 2300
+        private const val KEY_A11Y_ALERT_DAY = "a11y_alert_epoch_day"
 
         // 用进程级引用而不是 serviceRef：服务被杀掉时 serviceRef 已经置空，
         // 但 keeper 必须活着才能在下一个 tick 把服务写回启用列表。
@@ -87,6 +92,11 @@ class DshApplication : Application() {
                     // 定时线程里任何未捕获异常都会让后续调度静默停止，必须自己兜住。
                     try {
                         val result = keeper.check()
+                        // B-7：两条死路（缺权限静默降级 / 连续失败到顶）不能只写 logcat，
+                        // 发一条用户可见通知，一天内去重防 2s 巡检刷屏。
+                        A11yAlertPolicy.reasonOf(result.action)?.let { reason ->
+                            maybeAlertA11yRecovery(reason)
+                        }
                         if (result.action !is KeeperAction.None && result.action !is KeeperAction.Skipped) {
                             Log.i(TAG, "a11y keeper: ${result.action} — ${result.detail}")
                         }
@@ -101,6 +111,35 @@ class DshApplication : Application() {
         } catch (t: Throwable) {
             // 初始化失败不能拖垮 Application；Keeper 缺失时服务钩子走可选引用静默跳过。
             Log.w(TAG, "a11y keeper init failed", t)
+        }
+    }
+
+    /**
+     * B-7：自动恢复死路告警。走现有 dmb_alert 高优先级通知通道；同一自然日只发一次。
+     * 通知权限被拒时系统会静默丢弃（与 show_notification 行为一致），不额外打扰。
+     */
+    private fun maybeAlertA11yRecovery(reason: A11yAlertPolicy.Reason) {
+        try {
+            val prefs = SecurePrefsProvider.appPrefs(this)
+            val today = A11yAlertPolicy.epochDayOf(System.currentTimeMillis())
+            if (prefs.getLong(KEY_A11Y_ALERT_DAY, -1L) == today) return
+            prefs.edit().putLong(KEY_A11Y_ALERT_DAY, today).apply()
+            val bodyRes = when (reason) {
+                A11yAlertPolicy.Reason.NeedPermission -> R.string.a11y_alert_need_permission_body
+                A11yAlertPolicy.Reason.MaxAttempts -> R.string.a11y_alert_max_attempts_body
+            }
+            NotificationHelper.show(
+                this,
+                NotificationHelper.AlertSpec(
+                    title = getString(R.string.a11y_alert_title),
+                    message = getString(bodyRes),
+                    id = A11Y_ALERT_NOTIFICATION_ID,
+                    ongoing = false,
+                ),
+            )
+            Log.w(TAG, "a11y keeper dead-end alerted: $reason")
+        } catch (t: Throwable) {
+            Log.w(TAG, "a11y recovery alert failed", t)
         }
     }
 

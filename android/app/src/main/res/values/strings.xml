@@ -7,9 +7,9 @@
     
     <!-- 后台稳定性 Banner -->
     <string name="accessibility_banner_title">提升后台稳定性</string>
-    <string name="accessibility_banner_summary">正在检查 4 项设置…</string>
-    <string name="accessibility_banner_summary_progress">已完成 %1$d/4 项 · 点击展开</string>
-    <string name="accessibility_banner_summary_done">4 项设置已完成</string>
+    <string name="accessibility_banner_summary">正在检查设置…</string>
+    <string name="accessibility_banner_summary_progress">已完成 %1$d/%2$d 项 · 点击展开</string>
+    <string name="accessibility_banner_summary_done">%1$d 项设置已完成</string>
     <string name="accessibility_banner_later">暂不提醒</string>
 
     <string name="setup_item_accessibility">无障碍服务</string>
@@ -20,6 +20,14 @@
     <string name="setup_item_autostart_desc">允许开机或切到后台后继续保持连接</string>
     <string name="setup_item_bg_lock">后台锁定</string>
     <string name="setup_item_bg_lock_desc">在最近任务中锁定卡片，避免被一键清理</string>
+    <!-- B-14/B-3：清单扩展行（通知权限 / API29 截图授权），按设备条件出现 -->
+    <string name="setup_item_notifications">通知权限</string>
+    <string name="setup_status_granted">已授权</string>
+    <string name="setup_status_not_granted">未授权，通知提醒不可用</string>
+    <string name="setup_item_screenshot">屏幕截图授权</string>
+    <string name="setup_status_shot_granted">已授权</string>
+    <string name="setup_status_shot_needed">需在 App 内授权一次</string>
+    <string name="setup_action_authorize">去授权</string>
 
     <string name="setup_status_on">已开启</string>
     <string name="setup_status_off">未开启</string>
@@ -126,6 +134,17 @@
     <string name="pairing_confirm_ok">确认配对</string>
     <string name="pairing_confirm_cancel">取消</string>
     <string name="pairing_failed">配对失败</string>
+    <!-- B-8：配对进行中状态 + 失败内联错误卡 -->
+    <string name="pairing_progress_title">正在配对</string>
+    <string name="pairing_progress">正在连接电脑并验证连接码，请稍候…</string>
+    <string name="pairing_in_progress_hint">正在配对中，请稍候…</string>
+    <string name="pairing_error_title">配对失败</string>
+    <string name="pairing_retry_scan">重新扫码</string>
+    <!-- B-10：相机权限拒绝引导 + 扫码取消提示 -->
+    <string name="pairing_scan_cancelled">已取消扫码</string>
+    <string name="pairing_camera_denied_title">无法使用相机</string>
+    <string name="pairing_camera_denied_message">相机权限被拒绝，无法扫码。请到系统设置 → 应用 → DSH Mobile Agent → 权限中允许「相机」后重试。</string>
+    <string name="pairing_camera_open_settings">去设置</string>
     
     <!-- Foreground Service Notification -->
     <string name="notification_channel_name">控制服务</string>
@@ -133,6 +152,10 @@
     <string name="notification_title">DSH Mobile Agent 运行中</string>
     <string name="notification_text">已连接到服务器，等待指令…</string>
     <string name="notification_disconnected">未连接到服务器</string>
+    <!-- B-4/B-6：常驻通知正文随连接状态 / Agent 执行 / 录制状态切换 -->
+    <string name="notification_reconnecting">正在重新连接电脑…</string>
+    <string name="notification_agent_active">Agent 正在操作手机…</string>
+    <string name="notification_recording">正在录制示范操作…</string>
 
     <!-- 手机端提醒（show_notification，独立于保活通知） -->
     <string name="alert_channel_name">手机提醒</string>
@@ -248,4 +271,31 @@
     <string name="native_session_jump_pending">已记住选择，控制台加载完成后自动打开该会话</string>
     <string name="native_session_jump_failed">没能打开这个会话，请在控制台里手动选择</string>
     <string name="native_sessions_offline_count">已同步 %1$d 个会话</string>
+
+    <!-- B-12：兜底页四步软恢复的真实进度（✓ 只由真实回调打勾） -->
+    <string name="fallback_step_channel">校验通道</string>
+    <string name="fallback_step_ws">重连控制连接</string>
+    <string name="fallback_step_web">重载控制台页面</string>
+    <string name="fallback_step_sessions">同步会话列表</string>
+    <string name="fallback_step_failed_note">未完成</string>
+
+    <!-- B-13：兜底恢复失败时消费挂起的会话跳转 -->
+    <string name="native_session_jump_lost">会话跳转未完成，连接恢复后请从通知重试</string>
+
+    <!-- B-1：WebView confirm/prompt 的应用内对话框 -->
+    <string name="js_dialog_title">网页请求</string>
+    <string name="js_dialog_confirm">确定</string>
+    <string name="js_dialog_cancel">取消</string>
+
+    <!-- B-7：无障碍自动恢复死路的用户告警 -->
+    <string name="a11y_alert_title">无障碍自动恢复失败</string>
+    <string name="a11y_alert_need_permission_body">缺少系统授权（WRITE_SECURE_SETTINGS），自动恢复已降级为只提醒。请手动确认无障碍服务处于开启状态。</string>
+    <string name="a11y_alert_max_attempts_body">多次自动恢复均未成功。请手动重新开启无障碍服务：设置 → 无障碍 → DSH Mobile Agent。</string>
+
+    <!-- B-15：后台连接状态通知（独立中优先级通道，不占审批槽） -->
+    <string name="conn_status_channel_name">连接状态</string>
+    <string name="conn_status_channel_desc">后台连接异常与自动恢复的通知</string>
+    <string name="conn_notice_failover_ok">已自动切换到备用通道：%1$s</string>
+    <string name="conn_notice_failover_fail">所有通道都连不上电脑，请检查电脑端服务或网络</string>
+    <string name="conn_notice_disconnected">与电脑的连接已断开，正在自动重连</string>
 </resources>

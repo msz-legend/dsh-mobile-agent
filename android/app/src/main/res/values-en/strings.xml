@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Slice B additions: default locale (values/) is Chinese; English overrides live here.
+         Keys not listed fall back to the default (Chinese) strings, matching the rest of the app. -->
+
+    <!-- Setup banner rows -->
+    <string name="accessibility_banner_summary">Checking settings…</string>
+    <string name="accessibility_banner_summary_progress">%1$d of %2$d done · tap to expand</string>
+    <string name="accessibility_banner_summary_done">%1$d settings completed</string>
+    <string name="setup_item_notifications">Notification permission</string>
+    <string name="setup_status_granted">Granted</string>
+    <string name="setup_status_not_granted">Not granted; notifications unavailable</string>
+    <string name="setup_item_screenshot">Screen capture authorization</string>
+    <string name="setup_status_shot_granted">Authorized</string>
+    <string name="setup_status_shot_needed">Authorize once in the app</string>
+    <string name="setup_action_authorize">Authorize</string>
+    <string name="setup_action_enable">Enable</string>
+
+    <!-- Pairing progress / failure card -->
+    <string name="pairing_progress_title">Pairing</string>
+    <string name="pairing_progress">Connecting to the computer and verifying the code…</string>
+    <string name="pairing_in_progress_hint">Pairing in progress, please wait…</string>
+    <string name="pairing_error_title">Pairing failed</string>
+    <string name="pairing_retry_scan">Rescan</string>
+    <string name="pairing_scan_cancelled">Scan cancelled</string>
+    <string name="pairing_camera_denied_title">Camera unavailable</string>
+    <string name="pairing_camera_denied_message">Camera permission was denied. Allow Camera under Settings → Apps → DSH Mobile Agent → Permissions, then try again.</string>
+    <string name="pairing_camera_open_settings">Open settings</string>
+
+    <!-- Foreground service notification bodies -->
+    <string name="notification_reconnecting">Reconnecting to the computer…</string>
+    <string name="notification_agent_active">Agent is operating the phone…</string>
+    <string name="notification_recording">Recording a demonstration…</string>
+
+    <!-- Fallback recovery steps -->
+    <string name="fallback_step_channel">Verifying channel</string>
+    <string name="fallback_step_ws">Reconnecting control link</string>
+    <string name="fallback_step_web">Reloading console page</string>
+    <string name="fallback_step_sessions">Syncing session list</string>
+    <string name="fallback_step_failed_note">not completed</string>
+
+    <string name="native_session_jump_lost">Session jump not completed; after reconnecting, retry from the notification</string>
+
+    <string name="js_dialog_title">Web request</string>
+    <string name="js_dialog_confirm">Confirm</string>
+    <string name="js_dialog_cancel">Cancel</string>
+
+    <string name="notification_disconnected">Not connected to the server</string>
+    <string name="pairing_modal_cancel">Don\'t remind me again</string>
+
+    <!-- Accessibility auto-recovery alerts -->
+    <string name="a11y_alert_title">Automatic accessibility recovery failed</string>
+    <string name="a11y_alert_need_permission_body">WRITE_SECURE_SETTINGS is missing, so automatic recovery is degraded to reminders only. Please manually confirm the accessibility service is enabled.</string>
+    <string name="a11y_alert_max_attempts_body">Automatic recovery failed repeatedly. Please manually re-enable the accessibility service: Settings → Accessibility → DSH Mobile Agent.</string>
+
+    <!-- Background connection notices -->
+    <string name="conn_status_channel_name">Connection status</string>
+    <string name="conn_status_channel_desc">Background connection issues and automatic recovery</string>
+    <string name="conn_notice_failover_ok">Switched to backup channel: %1$s</string>
+    <string name="conn_notice_failover_fail">No channel can reach the computer; check the PC service or the network</string>
+    <string name="conn_notice_disconnected">Disconnected from the computer; reconnecting automatically</string>
+</resources>

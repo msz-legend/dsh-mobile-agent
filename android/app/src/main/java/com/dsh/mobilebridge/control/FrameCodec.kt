@@ -92,7 +92,7 @@ object FrameCodec {
                 )
             }
 
-            // 手机通知（会话完成 / 需要澄清 / 工具审批）：PC 直连推给已配对 App，弹系统通知。
+            // 手机通知（会话完成 / 需要澄清 / 工具审批 / 系统事件）：PC 直连推给已配对 App，弹系统通知。
             "notify" -> {
                 ParsedFrame.Notify(
                     seq = json.optLong("seq", 0L),
@@ -215,7 +215,7 @@ object FrameCodec {
             val label: String,
         ) : ParsedFrame()
 
-        /** PC 指令：弹手机通知（kind = session / clarify / approval；seq 单调递增，手机端据此去重）。 */
+        /** PC 指令：弹手机通知（kind = session / clarify / approval / system；seq 单调递增，手机端据此去重）。 */
         data class Notify(
             val seq: Long,
             val kind: String,

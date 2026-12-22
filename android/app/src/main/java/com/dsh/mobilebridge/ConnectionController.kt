@@ -76,6 +76,12 @@ object ConnectionController {
 
     @Volatile private var lastRouteSwitchAtMs = 0L
 
+    /** B-15：持续断线起点（0=已连接/未开始计时）；连上即清零。 */
+    @Volatile private var disconnectedSinceMs = 0L
+
+    /** B-15：本轮断线是否已发过可见通知（每轮最多一条，重连后重置）。 */
+    @Volatile private var disconnectNoticeShown = false
+
     /** 本轮故障（自上次成功连接起）已尝试过的通道，容灾轮换用；连上/手动切即清空。 */
     private val failoverEpisode = java.util.Collections.synchronizedList(mutableListOf<String>())
 
@@ -138,10 +144,25 @@ object ConnectionController {
         wsManager?.forceReconnect(reason)
     }
 
+    /**
+     * B-12：通道刷新完成回调（兜底页软恢复第 1 步打勾用）。
+     * 一次性钩子，由 Activity 设置并在消费/收尾时置空；fetchChannels 内部吞异常，
+     * 所以这里拿到的是「刷新轮次结束」而非「拉取成功」——真实可达性由 WS/页面步骤兜底判定。
+     */
+    @Volatile
+    var onChannelsRefreshed: (() -> Unit)? = null
+
     /** 手动软恢复入口：立即拉一次通道列表（成功后内部会评估选路）。 */
     fun refreshChannelsNow() {
         if (locallyUnbound) return
-        scope.launch { fetchChannels() }
+        scope.launch {
+            fetchChannels()
+            try {
+                onChannelsRefreshed?.invoke()
+            } catch (e: Exception) {
+                Log.w(TAG, "onChannelsRefreshed callback failed: ${e.message}")
+            }
+        }
     }
 
     fun setLocalUnbound(unbound: Boolean) {
@@ -219,7 +240,13 @@ object ConnectionController {
         // 整轮故障历史（含当前失败通道）：让 LAN 等低 rank 通道在公网全挂时也能被试到，
         // 而非在 primary↔tailscale 间无限乒乓（C 场景实测 16 次翻转、零次 LAN 尝试）。
         val history = failoverEpisode.toList() + listOfNotNull(current)
-        val next = ChannelStore.nextFailover(channels, current, history) ?: return false
+        val next = ChannelStore.nextFailover(channels, current, history) ?: run {
+            // B-15：所有通道都试过了仍无候选——后台时必须让用户看见，而不是只剩 logcat。
+            if (!foreground) {
+                appContext?.let { ConnectionNotice.showFailoverExhausted(it) }
+            }
+            return false
+        }
         val base = ChannelStore.normalize(next.base) ?: return false
         val primary = channels.firstOrNull { it.kind.equals("primary", ignoreCase = true) }
         if (current != null && primary != null && current == ChannelStore.normalize(primary.base)) {
@@ -231,6 +258,10 @@ object ConnectionController {
         EventJournal.record("auto-failover", "-> ${next.label} ($base) tried=${failoverEpisode.size + 1}/${channels.size}")
         Log.i(TAG, "auto-failover -> ${next.label} ($base) episode=$failoverEpisode")
         connectInternal(forceUiReload = true)
+        // B-15：容灾切换成功也要可见（前台仍走现有兜底页/重载 UI）。
+        if (!foreground) {
+            appContext?.let { ConnectionNotice.showFailoverSwitched(it, next.label) }
+        }
         return true
     }
 
@@ -257,7 +288,12 @@ object ConnectionController {
             WebSocketManager(
                 wsUrl = base.trimEnd('/') + "/plugins/dsh-mobile-bridge/control",
                 deviceToken = token,
-                executor = AccessibilityInstructionExecutor(AccessibilityServiceImpl.serviceRef),
+                // B-6：包一层状态指示执行器——执行/录制期间前台通知给用户可见反馈。
+                executor = AgentStatusExecutor(
+                    delegate = AccessibilityInstructionExecutor(AccessibilityServiceImpl.serviceRef),
+                    contextProvider = { appContext },
+                    statusProvider = { lastStatus },
+                ),
                 pending = pending,
                 onStatusChange = { status -> onConnectionStatus(status, base) },
                 onSwitchChannel = { switchedBase, label -> switchToChannel(switchedBase, label) },
@@ -323,6 +359,17 @@ object ConnectionController {
                         Log.w(TAG, "watchdog: status=$status stalled, forcing reconnect")
                         manager.forceReconnect("watchdog-stall")
                     }
+                    // B-15：后台持续断线超过阈值：发一条可见的中优先级通知（每轮断线只发一次）。
+                    // 前台不发——用户已经能看到兜底页/顶栏的实时状态。
+                    if (status != WebSocketManager.ConnectionStatus.CONNECTED && !foreground &&
+                        disconnectedSinceMs > 0 &&
+                        System.currentTimeMillis() - disconnectedSinceMs > DISCONNECT_NOTICE_AFTER_MS &&
+                        !disconnectNoticeShown
+                    ) {
+                        disconnectNoticeShown = true
+                        appContext?.let { ConnectionNotice.showDisconnected(it) }
+                        EventJournal.record("conn-notice", "sustained disconnect > ${DISCONNECT_NOTICE_AFTER_MS / 1000}s")
+                    }
                 }
             }
     }
@@ -332,6 +379,15 @@ object ConnectionController {
         base: String,
     ) {
         lastStatus = status
+        // B-4b：常驻通知正文跟随连接状态（断线/重连不再「谎报在线」），服务外同 id 原地更新。
+        appContext?.let { ConnectionService.postStatusText(it, ConnectionService.statusTextFor(status)) }
+        // B-15：持续断线计时起点；连上即清零并允许下一轮断线再告警。
+        if (status == WebSocketManager.ConnectionStatus.CONNECTED) {
+            disconnectedSinceMs = 0L
+            disconnectNoticeShown = false
+        } else if (disconnectedSinceMs == 0L) {
+            disconnectedSinceMs = System.currentTimeMillis()
+        }
         withActivity { it.applyConnectionStatus(status) }
         if (status != WebSocketManager.ConnectionStatus.CONNECTED) return
         resetFailoverEpisode()
@@ -688,6 +744,8 @@ object ConnectionController {
         watchdogJob = null
         wsManager?.disconnect()
         wsManager = null
+        // B-12：连接停止时清掉软恢复钩子，避免悬空回调打到新一轮恢复。
+        onChannelsRefreshed = null
         activeBase = null
         recoveryJob?.cancel()
         recoveryJob = null
@@ -720,4 +778,5 @@ object ConnectionController {
     private const val WATCHDOG_IDLE_STALL_MS = 300_000L
     private const val NET_LOST_GRACE_MS = 10_000L
     private const val NET_FLAP_KEEP_FRESH_MS = 60_000L
+    private const val DISCONNECT_NOTICE_AFTER_MS = 30_000L
 }

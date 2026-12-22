@@ -651,6 +651,45 @@
             android:text="@string/empty_state_scan"
             style="@style/PrimaryButton" />
 
+        <!-- B-8：配对进行中 / 失败内联卡片：进度、失败原因与「重新扫码」都在页面内，
+             不再只弹一条 Toast 然后什么都不剩。 -->
+        <LinearLayout
+            android:id="@+id/pairingErrorCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:background="@drawable/bg_fallback_card"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/pairingErrorTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/pairing_error_title"
+                android:textColor="@color/text_primary"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/pairingErrorMessage"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:lineSpacingMultiplier="1.4"
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/pairingRetryScan"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="@string/pairing_retry_scan"
+                style="@style/PrimaryButton" />
+        </LinearLayout>
+
     </LinearLayout>
 
     <!-- Consent overlay：仅首次安装展示一次（Play 无障碍政策要求） -->

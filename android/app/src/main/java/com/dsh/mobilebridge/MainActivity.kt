@@ -29,6 +29,7 @@ import android.view.inputmethod.InputMethodManager
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
@@ -57,6 +58,7 @@ import com.dsh.mobilebridge.control.ChannelLabel
 import com.dsh.mobilebridge.control.ChannelStore
 import com.dsh.mobilebridge.control.EventJournal
 import com.dsh.mobilebridge.control.FallbackState
+import com.dsh.mobilebridge.control.RecoveryStepTracker
 import com.dsh.mobilebridge.control.RouteSelector
 import com.dsh.mobilebridge.control.WebSocketManager
 import com.google.android.material.button.MaterialButton
@@ -127,6 +129,12 @@ class MainActivity : AppCompatActivity() {
     private var fallbackFailAtMs = 0L
     private val fallbackRecoverRunnable = Runnable { finishFallbackRecovery() }
 
+    // B-12：软恢复每一步的真实完成状态；null = 不在恢复流程中。
+    private var fallbackStepTracker: RecoveryStepTracker? = null
+
+    // B-8：配对进行中的轻量进度框（不可取消），防止配对期间页面无状态。
+    private var pairingProgressDialog: android.app.Dialog? = null
+
     // 等待反馈：Logo 呼吸动画 + 重连退避进度；离开已连接态的时刻用于「已等待 X 秒」。
     private var pulseAnimators: List<ObjectAnimator> = emptyList()
     private var waitTicker: Job? = null
@@ -194,7 +202,14 @@ class MainActivity : AppCompatActivity() {
     private var pairingInFlight = false
     private var pendingAutoPair = false
 
+    // B-8：配对失败内联错误卡（空态页内，含「重新扫码」按钮）。
+    private lateinit var pairingErrorCard: View
+    private lateinit var pairingErrorTitle: TextView
+    private lateinit var pairingErrorMessage: TextView
+    private lateinit var pairingRetryScan: MaterialButton
+
     private data class SetupRowBinding(
+        val root: View,
         val dot: TextView,
         val status: TextView,
         val done: CheckBox,
@@ -212,6 +227,9 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_AUTOSTART_CONFIRMED = "autostart_confirmed"
         private const val KEY_BG_LOCK_CONFIRMED = "bg_lock_confirmed"
         private const val KEY_BG_BATTERY_PROMPT_SHOWN = "bg_battery_prompt_shown"
+        private const val KEY_CAMERA_DENIED_ONCE = "camera_denied_once"
+        private const val KEY_NOTIF_ASKED_ONCE = "notif_asked_once"
+        private const val KEY_PAIRING_PROMPT_DISMISSED = "pairing_prompt_dismissed"
         private const val DEVICE_COOKIE = "dmb"
         private const val REQ_CAMERA = 2001
         private const val REQ_POST_NOTIFICATIONS = 2002
@@ -246,7 +264,8 @@ class MainActivity : AppCompatActivity() {
         StartupInstrument.mark("activity.setContentView.done")
         initViews()
         initPreferences()
-        requestNotificationPermissionIfNeeded()
+        // B-2：通知权限请求不再放在 onCreate——首启时它会压在知情同意页之上；
+        // 改为同意页点「同意并继续」之后、或冷启已同意用户进入主流程后再请求。
         setupWebView()
         checkFirstLaunch()
         // 深链冷启动：dshmobile://pair/?base=...&code=...
@@ -340,6 +359,8 @@ class MainActivity : AppCompatActivity() {
             // 同意后直接进入主页面，不再强制展示无障碍/配对引导页
             enterMainFlow()
             maybeAutoPair()
+            // B-2：知情同意页收起之后再请求通知权限，避免系统弹窗压在同意页之上。
+            requestNotificationPermissionIfNeeded()
         }
 
         // 后台稳定性 Banner：点击标题展开/收起，四项各自独立跳转
@@ -353,9 +374,22 @@ class MainActivity : AppCompatActivity() {
         setupRows += addSetupRow(R.string.setup_item_battery, false)
         setupRows += addSetupRow(R.string.setup_item_autostart, true)
         setupRows += addSetupRow(R.string.setup_item_bg_lock, true)
+        // B-14：通知权限（Android 13+ 未授权时露出）；B-3：API29 截图授权入口。
+        // 两行默认 GONE，按 refreshBanners() 的判定按需显示。
+        setupRows += addSetupRow(R.string.setup_item_notifications, false)
+        setupRows += addSetupRow(R.string.setup_item_screenshot, true)
+        setupRows[4].root.visibility = View.GONE
+        setupRows[5].root.visibility = View.GONE
 
         // 空态页扫码按钮（唯一配对入口）：persistent，替代白屏
         findViewById<MaterialButton>(R.id.emptyScanButton).setOnClickListener { onScanClicked() }
+
+        // B-8：配对失败内联错误卡（空态页内），「重新扫码」直达扫码入口。
+        pairingErrorCard = findViewById(R.id.pairingErrorCard)
+        pairingErrorTitle = findViewById(R.id.pairingErrorTitle)
+        pairingErrorMessage = findViewById(R.id.pairingErrorMessage)
+        pairingRetryScan = findViewById(R.id.pairingRetryScan)
+        pairingRetryScan.setOnClickListener { onScanClicked() }
 
         // 兜底页的「重新连接」已经在上面绑定到 runFallbackRecovery()（软恢复四步）。
         StartupInstrument.logMilestone("initViews done")
@@ -367,10 +401,19 @@ class MainActivity : AppCompatActivity() {
      * 只在已配对时启用；未配对仍走空态扫码页。整个过程不阻塞 WebView 加载：
      * 实时拉取失败就静默保留缓存内容，用户点不到列表时也总能点「重新加载」。
      */
-    private fun refreshNativeSessions(force: Boolean = false) {
-        if (!hasPairing()) return
-        if (nativeSessionsShown && !force) return
-        if (sessionFetchInFlight && !force) return
+    private fun refreshNativeSessions(force: Boolean = false, onSettled: ((Boolean) -> Unit)? = null) {
+        if (!hasPairing()) {
+            onSettled?.invoke(true)
+            return
+        }
+        if (nativeSessionsShown && !force) {
+            onSettled?.invoke(true)
+            return
+        }
+        if (sessionFetchInFlight && !force) {
+            onSettled?.invoke(true)
+            return
+        }
         nativeSessionsShown = true
         nativeSessionsRetry.visibility = View.GONE
         // 只有本地缓存确实有会话时才亮出首屏；无缓存时保持 GONE，
@@ -381,8 +424,12 @@ class MainActivity : AppCompatActivity() {
             nativeSessionsHint.text = getString(R.string.native_sessions_loading)
             renderNativeSessions(cachedNow)
         }
-        val base = authStoreSafeBase() ?: return
-        val token = authStore.deviceToken ?: return
+        val base = authStoreSafeBase()
+        val token = authStore.deviceToken
+        if (base == null || token == null) {
+            onSettled?.invoke(false)
+            return
+        }
         sessionFetchInFlight = true
         scope.launch(Dispatchers.IO) {
             val started = android.os.SystemClock.elapsedRealtime()
@@ -405,6 +452,8 @@ class MainActivity : AppCompatActivity() {
                         "native sessions fetched",
                         "count=${shown.size} cost=${android.os.SystemClock.elapsedRealtime() - started}ms",
                     )
+                    // B-12：软恢复第 4 步以「会话拉取协程结束」为完成信号。
+                    onSettled?.invoke(true)
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
@@ -423,6 +472,8 @@ class MainActivity : AppCompatActivity() {
                         nativeSessionsRetry.visibility = View.GONE
                     }
                     StartupInstrument.logMilestone("native sessions fetch failed", e.message)
+                    // B-12：拉取失败也算「这一步已结束」，tracker 记失败而不是永远转圈。
+                    onSettled?.invoke(false)
                 }
             } finally {
                 sessionFetchInFlight = false
@@ -601,6 +652,11 @@ class MainActivity : AppCompatActivity() {
                     StartupInstrument.markOnce("webview.firstCommitVisible")
                     StartupInstrument.logMilestone("webview first commit visible")
                     webUiReady = true
+                    // B-12：软恢复第 3 步（重载页面）以「真实出图」为完成信号。
+                    if (fallbackRecovering) {
+                        fallbackStepTracker?.markCompleted(2)
+                        renderRecoverySteps()
+                    }
                     // 记录本次启动最近一次成功出图，兜底页「最近成功」事实行用得到。
                     if (!isPairUrl(url) && !webLoadFailed) lastWebOkAtMs = System.currentTimeMillis()
                     // 原生首屏在 Web 出图后让位；若用户在此之前点了会话卡，这里补上跳转。
@@ -730,7 +786,6 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 // 仅把外部插件页的 window.alert（如「点个 Star / 知道了」）改为 Toast，避免整屏 AlertDialog 挡 WebView。
-                // confirm/prompt 保留 WebView 默认行为，避免改变破坏性确认的业务语义。
                 override fun onJsAlert(
                     view: WebView?,
                     url: String?,
@@ -739,6 +794,57 @@ class MainActivity : AppCompatActivity() {
                 ): Boolean {
                     runOnUiThread { Toast.makeText(this@MainActivity, message.orEmpty(), Toast.LENGTH_LONG).show() }
                     result?.confirm()
+                    return true
+                }
+
+                /**
+                 * B-1：WebChromeClient 未覆写 onJsConfirm 时默认行为是「静默返回 false」，
+                 * 等于 APP 内所有 window.confirm 流程（解绑本机、清空配方等）一律被无声拒绝。
+                 * 这里改成可见的 MaterialAlertDialog：确定 → JsResult.confirm()，
+                 * 取消/关闭 → JsResult.cancel()，保留破坏性确认的业务语义。
+                 */
+                override fun onJsConfirm(
+                    view: WebView?,
+                    url: String?,
+                    message: String?,
+                    result: JsResult?,
+                ): Boolean {
+                    val res = result ?: return false
+                    runOnUiThread {
+                        MaterialAlertDialogBuilder(this@MainActivity)
+                            .setTitle(R.string.js_dialog_title)
+                            .setMessage(message.orEmpty())
+                            .setPositiveButton(R.string.js_dialog_confirm) { _, _ -> res.confirm() }
+                            .setNegativeButton(R.string.js_dialog_cancel) { _, _ -> res.cancel() }
+                            .setOnCancelListener { res.cancel() }
+                            .show()
+                    }
+                    return true
+                }
+
+                /** B-1（补齐）：window.prompt 默认同样静默 cancel，一并给可见对话框。 */
+                override fun onJsPrompt(
+                    view: WebView?,
+                    url: String?,
+                    message: String?,
+                    defaultValue: String?,
+                    result: JsPromptResult?,
+                ): Boolean {
+                    val res = result ?: return false
+                    runOnUiThread {
+                        val input =
+                            android.widget.EditText(this@MainActivity).apply {
+                                setText(defaultValue.orEmpty())
+                            }
+                        MaterialAlertDialogBuilder(this@MainActivity)
+                            .setTitle(R.string.js_dialog_title)
+                            .setMessage(message.orEmpty())
+                            .setView(input)
+                            .setPositiveButton(R.string.js_dialog_confirm) { _, _ -> res.confirm(input.text.toString()) }
+                            .setNegativeButton(R.string.js_dialog_cancel) { _, _ -> res.cancel() }
+                            .setOnCancelListener { res.cancel() }
+                            .show()
+                    }
                     return true
                 }
 
@@ -904,6 +1010,11 @@ class MainActivity : AppCompatActivity() {
         cancelWebLoadTimers()
         webLoadFailed = true
         lastWebErrorAt = android.os.SystemClock.elapsedRealtime()
+        // B-12：恢复期间主文档加载失败——第 3 步记失败，而不是照常打勾。
+        if (fallbackRecovering) {
+            fallbackStepTracker?.markFailed(2)
+            renderRecoverySteps()
+        }
         fallbackDetail = detail
         fallbackFailAtMs = System.currentTimeMillis()
         val hasCache = SessionCache.recent(SessionCache.load(prefs), fallbackFailAtMs).isNotEmpty()
@@ -1067,39 +1178,87 @@ class MainActivity : AppCompatActivity() {
         fallbackRecovering = true
         renderFallback()
         webView.removeCallbacks(fallbackRecoverRunnable)
-        val steps =
-            listOf(
-                getString(R.string.fallback_diag_channel) + " · 校验当前通道",
-                getString(R.string.topbar_refresh_running),
-                getString(R.string.web_loading),
-                getString(R.string.native_sessions_loading),
+        // B-12：每个勾绑定对应恢复动作的真实完成回调（通道刷新结束 / WS CONNECTED /
+        // 页面真实出图 / 会话拉取结束）；超时未完成的步骤渲染为失败文案，
+        // 不再按固定时间表假装成功。
+        val tracker =
+            RecoveryStepTracker(
+                labels = listOf(
+                    getString(R.string.fallback_step_channel),
+                    getString(R.string.fallback_step_ws),
+                    getString(R.string.fallback_step_web),
+                    getString(R.string.fallback_step_sessions),
+                ),
+                stepTimeoutMs = 8_000L,
+                nowMs = { android.os.SystemClock.elapsedRealtime() },
             )
-        steps.forEachIndexed { index, text ->
-            webView.postDelayed({
-                if (!fallbackRecovering) return@postDelayed
-                fallbackFeedback.text = "✓ " + text
-            }, (index * 520L) + 200L)
-        }
+        fallbackStepTracker = tracker
         fallbackFeedback.text = getString(R.string.fallback_running)
+        renderRecoverySteps()
+        // 第 1 步：通道刷新轮次结束即完成校验请求；真实可达性由第 2/3 步兜底判定。
+        ConnectionController.onChannelsRefreshed = {
+            tracker.markCompleted(0)
+            renderRecoverySteps()
+        }
         ConnectionController.refreshChannelsNow()
+        // 第 2 步：applyConnectionStatus 收到 CONNECTED 时打勾（见该函数）。
         ConnectionController.forceReconnect("user-refresh")
+        // 第 3 步：onPageCommitVisible 真实出图打勾；onReceivedError 记失败。
         loadWebUi(force = true)
-        refreshNativeSessions(force = true)
+        // 第 4 步：会话拉取协程结束时按成功/失败打勾。
+        refreshNativeSessions(force = true, onSettled = { ok ->
+            tracker.markCompleted(3, ok)
+            renderRecoverySteps()
+        })
         webView.postDelayed(fallbackRecoverRunnable, 2_400L)
+    }
+
+    /** B-12：把 tracker 当前真实状态画到兜底页反馈区；任意线程可调。 */
+    private fun renderRecoverySteps() {
+        val tracker = fallbackStepTracker ?: return
+        runOnUiThread {
+            fallbackFeedback.text = tracker.render(getString(R.string.fallback_step_failed_note)).joinToString("\n")
+        }
     }
 
     private fun finishFallbackRecovery() {
         webView.removeCallbacks(fallbackRecoverRunnable)
         fallbackRecovering = false
         fallbackDetail = null
+        val tracker = fallbackStepTracker
+        ConnectionController.onChannelsRefreshed = null
         // 页面加载在 runFallbackRecovery() 里已经 force 过；这里不再二次 loadUrl，
         // 只等 commit 结果：成功就撤掉遮罩，失败则 onReceivedError 重新弹兜底页。
         val succeeded = webUiReady && !webLoadFailed
         webLoadFailed = false
-        fallbackFeedback.text = if (succeeded) getString(R.string.fallback_title_recovered) else ""
-        webView.postDelayed({
-            if (!webLoadFailed && webLoadOverlay.visibility == View.VISIBLE) hideWebLoading()
-        }, 1_200L)
+        if (succeeded) {
+            fallbackStepTracker = null
+            fallbackFeedback.text = getString(R.string.fallback_title_recovered)
+            webView.postDelayed({
+                if (!webLoadFailed && webLoadOverlay.visibility == View.VISIBLE) hideWebLoading()
+            }, 1_200L)
+        } else {
+            // B-12：失败收尾——已完成步骤保留，仍在跑的步骤到各自超时点后由这发
+            // 延迟渲染补上失败文案，而不是全部照常打勾。
+            fallbackFeedback.text =
+                tracker?.render(getString(R.string.fallback_step_failed_note))?.joinToString("\n").orEmpty()
+            tracker?.let { t ->
+                webView.postDelayed({
+                    if (!fallbackRecovering && fallbackStepTracker === t) {
+                        fallbackFeedback.text =
+                            t.render(getString(R.string.fallback_step_failed_note)).joinToString("\n")
+                    }
+                }, 33_000L)
+            }
+            // B-13：兜底恢复失败时消费挂起的会话跳转并明确提示，不再静默丢失。
+            pendingSessionJump?.let {
+                pendingSessionJump = null
+                Toast.makeText(this, R.string.native_session_jump_lost, Toast.LENGTH_LONG).show()
+            }
+            webView.postDelayed({
+                if (!webLoadFailed && webLoadOverlay.visibility == View.VISIBLE) hideWebLoading()
+            }, 6_000L)
+        }
     }
 
     /** 切换通道弹层（原型 sheet）：只列电脑端已下发并缓存的通道，白名单由 switchToChannel 再校验一次。 */
@@ -1306,6 +1465,8 @@ class MainActivity : AppCompatActivity() {
         } else {
             // 直接进入主页面，不再每次展示无障碍/配对引导页
             enterMainFlow()
+            // B-2：冷启已同意用户维持「启动即请求一次」的行为，但避开同意页。
+            requestNotificationPermissionIfNeeded()
         }
         StartupInstrument.mark("checkFirstLaunch.end")
     }
@@ -1351,6 +1512,7 @@ class MainActivity : AppCompatActivity() {
         row.findViewById<TextView>(R.id.setupItemTitle).setText(titleRes)
         val binding =
             SetupRowBinding(
+                root = row,
                 dot = row.findViewById(R.id.setupItemDot),
                 status = row.findViewById(R.id.setupItemStatus),
                 done = row.findViewById(R.id.setupItemDone),
@@ -1376,14 +1538,24 @@ class MainActivity : AppCompatActivity() {
         val completed =
             (if (a11yOn) 1 else 0) + (if (batteryOk) 1 else 0) +
                 (if (autostartDone) 1 else 0) + (if (lockDone) 1 else 0)
+        // B-14：Android 13+ 通知权限未授权时清单加一项，拒绝后不再无补救。
+        val notifApplicable =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+        // B-3：API 29 截图走 MediaProjection，必须进 App 授权一次（ProfileActivity 是唯一入口）；
+        // 30+ 用无障碍截图免授权，不显示该行。
+        val shotApplicable =
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.R && !ScreenCaptureManager.isAuthorized()
+        val applicableCount = 4 + (if (notifApplicable) 1 else 0) + (if (shotApplicable) 1 else 0)
         val dismissed = prefs.getBoolean(KEY_A11Y_PROMPT_DISMISSED, false)
 
-        if (completed >= 4 && dismissed) {
+        if (completed >= applicableCount && dismissed) {
             prefs.edit().putBoolean(KEY_A11Y_PROMPT_DISMISSED, false).apply()
         }
         val show =
             prefs.getBoolean(KEY_CONSENT_GIVEN, false) && hasPairing() &&
-                completed < 4 && !dismissed
+                completed < applicableCount && !dismissed
         accessibilityBanner.visibility = if (show) View.VISIBLE else View.GONE
         accessibilityBannerSummary.text =
             when {
@@ -1391,9 +1563,9 @@ class MainActivity : AppCompatActivity() {
                 // 而不是混在「已完成 1/4 项」里让用户自己去数。
                 !a11yOn -> getString(R.string.accessibility_banner_cta_a11y)
 
-                completed >= 4 -> getString(R.string.accessibility_banner_summary_done)
+                completed >= applicableCount -> getString(R.string.accessibility_banner_summary_done)
 
-                else -> getString(R.string.accessibility_banner_summary_progress, completed)
+                else -> getString(R.string.accessibility_banner_summary_progress, completed, applicableCount)
             }
         // 顶栏随「配对 / 解绑 / 无障碍」三件事一起刷新：未配对说「扫码连接」，
         // 已配对才谈「可操作 / 无障碍未开启」。
@@ -1406,7 +1578,7 @@ class MainActivity : AppCompatActivity() {
         }
         renderChannelChip()
 
-        if (setupRows.size != 4) return
+        if (setupRows.size != 6) return
         bindRow(
             setupRows[0],
             if (a11yOn) R.string.setup_status_on else R.string.setup_status_off,
@@ -1438,6 +1610,42 @@ class MainActivity : AppCompatActivity() {
             R.string.setup_action_steps,
         ) {
             openBackgroundLockGuide()
+        }
+
+        // B-14：通知权限行只在 Android 13+ 且未授权的设备上露出。
+        setupRows[4].root.visibility = if (notifApplicable) View.VISIBLE else View.GONE
+        if (notifApplicable) {
+            bindRow(
+                setupRows[4],
+                R.string.setup_status_not_granted,
+                R.color.warning,
+                R.string.setup_action_enable,
+            ) {
+                // 首次点「去开启」走系统弹窗；已二次拒绝（系统静默拉黑）则直达应用详情页。
+                if (prefs.getBoolean(KEY_NOTIF_ASKED_ONCE, false)) {
+                    openAppDetails()
+                } else {
+                    prefs.edit().putBoolean(KEY_NOTIF_ASKED_ONCE, true).apply()
+                    requestNotificationPermissionIfNeeded()
+                }
+            }
+        }
+
+        // B-3：API29 截图授权行——此前 ProfileActivity 是无人启动的死入口，从这里可达。
+        setupRows[5].root.visibility = if (shotApplicable) View.VISIBLE else View.GONE
+        if (shotApplicable) {
+            bindRow(
+                setupRows[5],
+                R.string.setup_status_shot_needed,
+                R.color.warning,
+                R.string.setup_action_authorize,
+            ) {
+                try {
+                    startActivity(Intent(this, ProfileActivity::class.java))
+                } catch (_: Exception) {
+                    openAppDetails()
+                }
+            }
         }
 
         bindManualCheck(setupRows[2].done, KEY_AUTOSTART_CONFIRMED, autostartDone, R.string.setup_item_done)
@@ -1548,14 +1756,18 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    /** 未配对弹窗：主页面之上提示，唯一入口是扫码一键配对。 */
+    /** 未配对弹窗：主页面之上提示，唯一入口是扫码一键配对；「不再提醒」落盘（B-11）。 */
     private fun showPairingPrompt() {
         if (hasPairing()) return
+        if (prefs.getBoolean(KEY_PAIRING_PROMPT_DISMISSED, false)) return
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.pairing_modal_title)
             .setMessage(R.string.pairing_modal_message)
             .setPositiveButton(R.string.pairing_modal_scan_qr) { _, _ -> onScanClicked() }
-            .setNeutralButton(R.string.pairing_modal_cancel, null)
+            .setNeutralButton(R.string.pairing_modal_cancel) { _, _ ->
+                // B-11：此前空 handler 不持久化，冷启每次都弹；写 KEY 后冷启不再打扰。
+                prefs.edit().putBoolean(KEY_PAIRING_PROMPT_DISMISSED, true).apply()
+            }
             .setCancelable(true)
             .show()
     }
@@ -1648,6 +1860,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onScanClicked() {
+        // B-8：重新扫码时收起上一轮的配对失败错误卡。
+        if (::pairingErrorCard.isInitialized) pairingErrorCard.visibility = View.GONE
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
             != PackageManager.PERMISSION_GRANTED
         ) {
@@ -1680,9 +1894,22 @@ class MainActivity : AppCompatActivity() {
         if (requestCode == REQ_CAMERA && grantResults.isNotEmpty() &&
             grantResults[0] == PackageManager.PERMISSION_GRANTED
         ) {
+            // 授权成功清掉「拒绝过一次」记录，下次误拒还能拿到系统弹窗。
+            prefs.edit().putBoolean(KEY_CAMERA_DENIED_ONCE, false).apply()
             launchScanner()
         } else if (requestCode == REQ_CAMERA) {
-            Toast.makeText(this, getString(R.string.pairing_scan_no_camera), Toast.LENGTH_SHORT).show()
+            // B-10：一次拒绝 Toast 提示；二次拒绝说明系统已静默拉黑，弹「去设置」直达应用详情页。
+            if (prefs.getBoolean(KEY_CAMERA_DENIED_ONCE, false)) {
+                MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.pairing_camera_denied_title)
+                    .setMessage(R.string.pairing_camera_denied_message)
+                    .setPositiveButton(R.string.pairing_camera_open_settings) { _, _ -> openAppDetails() }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            } else {
+                prefs.edit().putBoolean(KEY_CAMERA_DENIED_ONCE, true).apply()
+                Toast.makeText(this, getString(R.string.pairing_scan_no_camera), Toast.LENGTH_SHORT).show()
+            }
         }
         // REQ_POST_NOTIFICATIONS：允许/拒绝都不打断主流程；拒绝时 show_notification 会明确报错。
     }
@@ -1699,7 +1926,11 @@ class MainActivity : AppCompatActivity() {
         val result = IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
         if (result != null) {
             val contents = result.contents
-            if (contents.isNullOrEmpty()) return
+            if (contents.isNullOrEmpty()) {
+                // B-10：扫码取消/返回空内容给出明确提示，不再静默无反馈。
+                Toast.makeText(this, getString(R.string.pairing_scan_cancelled), Toast.LENGTH_SHORT).show()
+                return
+            }
             if (!applyPairingLink(contents)) {
                 Toast.makeText(this, getString(R.string.pairing_scan_invalid), Toast.LENGTH_LONG).show()
             }
@@ -1796,15 +2027,18 @@ class MainActivity : AppCompatActivity() {
         val base = scannedBase?.let { normalizeBase(it) }
         val code = scannedCode?.trim().orEmpty()
         if (base == null) {
-            Toast.makeText(this, getString(R.string.pairing_invalid_url), Toast.LENGTH_SHORT).show()
+            showPairingError(getString(R.string.pairing_invalid_url))
             return
         }
         if (!code.matches(Regex("^\\d{6}$"))) {
-            Toast.makeText(this, getString(R.string.pairing_code_expired), Toast.LENGTH_SHORT).show()
+            // B-8：过期/非法连接码改为页面内联错误卡 +「重新扫码」直达扫码入口。
+            showPairingError(getString(R.string.pairing_code_expired))
             return
         }
         val name = "android-phone"
         pairingInFlight = true
+        // B-8：配对进行中给可见状态（不可取消的轻量进度框）；重复触发已被 pairingInFlight 挡住。
+        showPairingProgress()
         scope.launch(Dispatchers.IO) {
             var result: PairResult = PairResult.Failure(getString(R.string.pairing_failed))
             try {
@@ -1870,6 +2104,8 @@ class MainActivity : AppCompatActivity() {
                     ConnectionController.setLocalUnbound(false)
                     withContext(Dispatchers.Main) {
                         pairingInFlight = false
+                        hidePairingProgress()
+                        hidePairingError()
                         Toast.makeText(this@MainActivity, getString(R.string.pairing_success), Toast.LENGTH_SHORT).show()
                         scannedCode = null
                         hideOverlays()
@@ -1882,7 +2118,9 @@ class MainActivity : AppCompatActivity() {
                     val msg = (result as PairResult.Failure).message
                     withContext(Dispatchers.Main) {
                         pairingInFlight = false
-                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                        // B-8：失败不再只甩一个 Toast——空态页内联错误卡展示原因 +「重新扫码」。
+                        hidePairingProgress()
+                        showPairingError(msg)
                     }
                 }
             }
@@ -1897,6 +2135,43 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {
             null
         }
+    }
+
+    /** B-8：配对进行中——不可取消的轻量进度框，明确「正在连接」状态。 */
+    private fun showPairingProgress() {
+        hidePairingProgress()
+        val view = layoutInflater.inflate(R.layout.view_pairing_progress, null, false)
+        pairingProgressDialog =
+            MaterialAlertDialogBuilder(this)
+                .setView(view)
+                .setCancelable(false)
+                .create()
+        pairingProgressDialog?.show()
+    }
+
+    private fun hidePairingProgress() {
+        pairingProgressDialog?.dismiss()
+        pairingProgressDialog = null
+    }
+
+    /**
+     * B-8：配对失败——空态页内联错误卡展示失败原因，「重新扫码」按钮直达扫码入口；
+     * 未配对态顺带确保空态页可见（深链路径会把它藏掉）。
+     */
+    private fun showPairingError(message: String) {
+        if (!::pairingErrorCard.isInitialized) return
+        if (!hasPairing()) {
+            emptyState.visibility = View.VISIBLE
+            webView.visibility = View.GONE
+            hideWebLoading()
+        }
+        pairingErrorTitle.setText(R.string.pairing_error_title)
+        pairingErrorMessage.text = message
+        pairingErrorCard.visibility = View.VISIBLE
+    }
+
+    private fun hidePairingError() {
+        if (::pairingErrorCard.isInitialized) pairingErrorCard.visibility = View.GONE
     }
 
     private sealed class PairResult {
@@ -2236,6 +2511,11 @@ class MainActivity : AppCompatActivity() {
     /** Controller 推送连接状态（进程级持有后状态回调统一走这里）。 */
     internal fun applyConnectionStatus(status: WebSocketManager.ConnectionStatus) {
         lastConnectionStatus = status
+        // B-12：软恢复第 2 步（重连 WS）以真实 CONNECTED 回调打勾。
+        if (fallbackRecovering && status == WebSocketManager.ConnectionStatus.CONNECTED) {
+            fallbackStepTracker?.markCompleted(1)
+            renderRecoverySteps()
+        }
         updateStatus(status)
     }
 

@@ -7,11 +7,13 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import com.dsh.mobilebridge.control.WebSocketManager
 
 /**
  * Foreground service for control channel keep-alive (§6.2).
@@ -70,12 +72,21 @@ class ConnectionService : Service() {
             ).apply { description = getString(R.string.notification_channel_desc) }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
+        // B-4a：常驻通知必须可点——点开直达 MainActivity，而不是一条「死」通知。
+        val contentIntent =
+            PendingIntent.getActivity(
+                this,
+                0,
+                Intent(this, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(R.string.notification_title))
             .setContentText(getString(R.string.notification_text))
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)
+            .setContentIntent(contentIntent)
             .build()
     }
 
@@ -102,6 +113,56 @@ class ConnectionService : Service() {
             sdk >= Build.VERSION_CODES.R -> FGS_TYPE_SPECIAL_USE
             sdk >= Build.VERSION_CODES.Q -> FGS_TYPE_MEDIA_PROJECTION
             else -> FGS_TYPE_NONE
+        }
+
+        /**
+         * B-4b：连接状态 → 常驻通知正文。纯映射，JVM 可测。
+         * DISCONNECTED 终于用上 notification_disconnected，不再「断线了还自称已连接」。
+         */
+        fun statusTextFor(status: WebSocketManager.ConnectionStatus): Int =
+            when (status) {
+                WebSocketManager.ConnectionStatus.CONNECTED -> R.string.notification_text
+                WebSocketManager.ConnectionStatus.CONNECTING,
+                WebSocketManager.ConnectionStatus.RECONNECTING,
+                -> R.string.notification_reconnecting
+                WebSocketManager.ConnectionStatus.DISCONNECTED -> R.string.notification_disconnected
+            }
+
+        /**
+         * B-4/B-6：从服务外更新前台保活通知正文（连接状态 / Agent 执行 / 录制状态）。
+         * 对活跃 FGS 的同 id notify() 只会原地更新，不弹第二条。
+         */
+        fun postStatusText(context: Context, textRes: Int) {
+            runCatching {
+                val appCtx = context.applicationContext
+                val manager = appCtx.getSystemService(NotificationManager::class.java) ?: return
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    manager.createNotificationChannel(
+                        NotificationChannel(
+                            CHANNEL_ID,
+                            appCtx.getString(R.string.notification_channel_name),
+                            NotificationManager.IMPORTANCE_LOW,
+                        ).apply { description = appCtx.getString(R.string.notification_channel_desc) },
+                    )
+                }
+                val contentIntent =
+                    PendingIntent.getActivity(
+                        appCtx,
+                        0,
+                        Intent(appCtx, MainActivity::class.java),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    )
+                val notification =
+                    NotificationCompat.Builder(appCtx, CHANNEL_ID)
+                        .setSmallIcon(R.drawable.ic_notification)
+                        .setContentTitle(appCtx.getString(R.string.notification_title))
+                        .setContentText(appCtx.getString(textRes))
+                        .setPriority(NotificationCompat.PRIORITY_LOW)
+                        .setOngoing(true)
+                        .setContentIntent(contentIntent)
+                        .build()
+                manager.notify(NOTIFICATION_ID, notification)
+            }
         }
 
         fun start(context: Context) {
