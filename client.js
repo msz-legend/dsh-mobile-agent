@@ -579,6 +579,9 @@ window.__ModuleLoader__.load({
 /* A-1：决策提交失败提示（含 friendly 文案），非模态，恢复按钮后仍可重试。 */
 .dmb-decision-error{margin:8px 0 0;padding:8px 10px;border-radius:8px;font-size:12.5px;line-height:1.5;
   background:#fff1f2;color:#9f1239;border:1px solid #fecdd3;word-break:break-word}
+/* C-2/C-9：设置页里的 edge 启动失败 / 隧道重建失败提示（结构化状态的可行动出口）。 */
+.dmb-edge-warn{margin:8px 0;padding:8px 10px;border-radius:8px;font-size:12.5px;line-height:1.5;
+  background:#fff1f2;color:#9f1239;border:1px solid #fecdd3;word-break:break-word}
 /* A-2：SSE 连接状态条，非模态，portal 到 body，视觉与队列角标同体系。
    onopen「已连接」1.5s 后淡出；onerror「连接中断，重连中」常驻。 */
 .dmb-connbar{position:fixed;top:10px;right:10px;z-index:2147483001;max-width:70vw;
@@ -1849,7 +1852,17 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
               setItems((previous) => previous.filter((entry) => entry.requestId !== requestId))
               return { ok: true }
             })
-            .catch((error) => ({ ok: false, message: decisionErrorMessage(error) }))
+            .catch((error) => {
+              // 409 already-settled / unknown-request：这条审批在后端已经不在队列里（可能被
+              // 超时结算或其它端处理，而 SSE 的 approval-resolved 恰好丢了）。继续留着卡片
+              // 只会让用户反复点同一张死卡——直接撤卡，与 SSE 正常路径的终态一致。
+              const code = error !== null && typeof error === 'object' ? error.code : undefined
+              if (code === 'already-settled' || code === 'unknown-request') {
+                setItems((previous) => previous.filter((entry) => entry.requestId !== requestId))
+                return { ok: true }
+              }
+              return { ok: false, message: decisionErrorMessage(error) }
+            })
         }
         // #6 队列角标：后续待审批数量直接显示在卡头上方，不再被队列吞掉。
         const queuedMore = items.length - 1
@@ -4194,6 +4207,36 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
             }
           : { app: undefined, web: undefined }
       const countText = (value) => (value === undefined ? '—' : String(value))
+      // C-2/C-9：edge 启动失败与隧道重建失败的不可行动结构状态，在基础组里给可行动出口。
+      // 这两个字段来自 /overview 的 edge 段（getEdgeStatus）；成功启动为 null。
+      const edgeStartError = data?.edge?.startError
+      const tunnelRebuild = data?.edge?.tunnelRebuild
+      const edgeWarnings = []
+      if (edgeStartError && typeof edgeStartError === 'object') {
+        const hint = ZH ? edgeStartError.hint?.zh : edgeStartError.hint?.en
+        edgeWarnings.push(
+          h(
+            'div',
+            { className: 'dmb-edge-warn', role: 'alert', key: 'edge' },
+            typeof hint === 'string' && hint !== ''
+              ? hint
+              : ZH
+                ? `edge 启动失败（${edgeStartError.error ?? 'unknown'}），请检查端口/防火墙后重启`
+                : `edge failed to start (${edgeStartError.error ?? 'unknown'}); check the port/firewall and restart`,
+          ),
+        )
+      }
+      if (tunnelRebuild && typeof tunnelRebuild === 'object' && tunnelRebuild.ok === false) {
+        edgeWarnings.push(
+          h(
+            'div',
+            { className: 'dmb-edge-warn', role: 'alert', key: 'tunnel' },
+            ZH
+              ? `隧道重建失败（${tunnelRebuild.error ?? 'unknown'}）。请检查隧道配置后重试。`
+              : `Tunnel rebuild failed (${tunnelRebuild.error ?? 'unknown'}). Check the tunnel settings and retry.`,
+          ),
+        )
+      }
 
       const desktop = data?.loopback === true
       // Personal Agent 控制台与连接状态共用一次轮询：桌面端才拉，手机端跳过。
@@ -4223,6 +4266,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
             { className: 'dmb-group-body' },
             h('div', { className: 'dmb-muted' }, T.address),
             h('div', { className: 'dmb-addr' }, data?.publicBase ?? '—'),
+            edgeWarnings.length > 0 ? h('div', null, ...edgeWarnings) : null,
             data?.tunnel?.enabled === true
               ? h(
                   'div',

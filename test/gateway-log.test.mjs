@@ -81,6 +81,18 @@ const run = async () => {
     }
     assert.ok(g.status().queued <= 2000, '队列有上限')
   })
+
+  await test('C-35 flush 等待队列排空，返回后日志已全部落盘', async () => {
+    const dir = path.join(tmpRoot, 'e')
+    const g = createGatewayLog({ dir })
+    for (let i = 0; i < 30; i += 1) g.append([`flush-probe-${i}`])
+    await g.flush()
+    const lines = await g.tail(200)
+    assert.equal(lines.length, 30, 'flush 返回时 30 条都必须已经写入磁盘')
+    assert.match(lines.at(-1), /flush-probe-29/)
+    // 空队列上 flush 立即返回、不抛错
+    await g.flush()
+  })
 }
 
 try {

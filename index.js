@@ -1838,7 +1838,7 @@ export function apply(ctx, raw) {
     notifyPhone: (payload) => phoneNotifier.notifyApproval(payload),
     // C5：审批超时结算（放行/拒绝都算）经控制平面可靠通知通道（notifyPhoneReliable
     // 模式，同 tunnel-watchdog）推 kind:'system' 事件；正文含工具名与结局双语，
-    // 通知槽 2101（不占用审批槽 2100 / 交还槽 2050）。
+    // 通知槽 2101（不占用审批槽 2500..2504 / 交还槽 2050）。
     notifyTimeoutSettled: ({ toolName, sessionId, outcome, notificationId }) => {
       try {
         const rejected = outcome === 'rejected'
@@ -2294,7 +2294,31 @@ export function apply(ctx, raw) {
           log('edge did not start: the plugin still serves pairing routes on the host, but no phone can reach it')
           return
         }
-        edgeStartError = null
+        // C-33：ok=true 只表示至少有一个地址绑定成功。其余地址的绑定错误（如某个 LAN 地址
+        // 被占用/权限不足）以前被成功分支直接清成 null，设置页永远看不到部分失败。
+        // 这里把 errors 保留为 partial 状态；全部地址都成功才清空。
+        const partialErrors = Array.isArray(result?.errors)
+          ? result.errors.filter((entry) => entry && entry.error)
+          : []
+        if (partialErrors.length > 0) {
+          const detail = partialErrors
+            .map((entry) => `${entry.address ?? '?'}: ${entry.error}`)
+            .join('; ')
+          const bound = result.bindings.join(', ')
+          edgeStartError = {
+            partial: true,
+            error: partialErrors[0].error ?? 'bind failed',
+            port: config.edgePort,
+            hint: {
+              zh: `部分地址绑定失败（${detail}）。仅 ${bound} 可用，请检查端口/防火墙或配置`,
+              en: `some addresses failed to bind (${detail}); only ${bound} is reachable — check the port/firewall or settings`,
+            },
+            bindings: result.bindings,
+          }
+          log(edgeStartError.hint.zh)
+        } else {
+          edgeStartError = null
+        }
         log(`edge bindings: ${result.bindings.join(', ')}`)
         void getPublicBase()
         startLanWatcher()
@@ -2389,6 +2413,12 @@ export function apply(ctx, raw) {
       }
       try {
         args?.dispose?.()
+      } catch {
+        /* ignore */
+      }
+      // C-35：卸载/退出前把网关日志队列排空，避免最近几条诊断日志留在内存里丢失。
+      try {
+        void gatewayLog.flush()
       } catch {
         /* ignore */
       }

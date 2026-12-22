@@ -224,9 +224,14 @@ const client = read('../client.js')
   assert.match(client, /\.dmb-toolinfo\{/)
   // 超时文案必须在秒数「前面」，且明确说明「自动通过（仅本次）」。
   assert.match(client, /timeoutAutoAllow: ZH \? '倒计时结束将自动通过（仅本次）：'/)
-  // A-8：秒数拆成独立 TimerText 渲染单元，只更新文本节点；prefix 即超时文案
-  // （timeoutOutcome==='reject' 时为 timeoutAutoReject）。
+  // A-8：秒数拆成独立 TimerText 渲染单元，只更新文本节点；prefix 即超时文案。
+  // 收紧断言：必须按 timeoutOutcome==='reject' 选择 timeoutAutoReject，否则高危/拒绝类
+  // 倒计时会把「将自动放行」错说成「将自动拒绝」的反面（文案与后端判定必须同源）。
   assert.match(client, /prefix \+ seconds \+ T\.seconds/)
+  assert.match(
+    client,
+    /prefix:\s*request\.timeoutOutcome === 'reject' \? T\.timeoutAutoReject : T\.timeoutAutoAllow/,
+  )
   pass('C20 approval card shows per-tool description/risk/options + pre-countdown auto-allow notice')
 }
 

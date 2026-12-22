@@ -15,7 +15,8 @@ import androidx.core.app.NotificationCompat
  * B-15：后台 failover/持续断线的可见反馈。
  *
  * 独立的中优先级通道 dmb_status（与高优先级提醒 dmb_alert、保活 dmb_control 都分开），
- * 固定通知 id 2400——绝不占用审批通知槽（2100 段），也不跟会话通知（2001/PC 下发 id）冲突。
+ * 固定通知 id 2400——绝不占用审批通知槽（2500 段）、PC 系统事件段（2100 段），也不跟会话通知
+ *（2001/PC 下发 id）冲突。
  * 前台时调用方仍走现有 UI（兜底页/顶栏），不发通知。
  */
 object ConnectionNotice {

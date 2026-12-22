@@ -408,6 +408,29 @@ await test('notifyPhoneReliable queues while offline and flushes on reconnect', 
 })
 
 
+// N3) C-32：审批超时结算统一走 2101 槽，但不同会话的离线通知不得互相覆盖（键=槽号+会话）。
+await test('notifyPhoneReliable keeps same-slot notices for different sessions', async () => {
+  const { plane } = makePlane()
+  assert.equal(
+    plane.notifyPhoneReliable({ kind: 'system', title: '审批已超时自动放行', body: 'a', sessionId: 'sess_a', notificationId: 2101 }),
+    0,
+  )
+  assert.equal(
+    plane.notifyPhoneReliable({ kind: 'system', title: '审批已超时自动拒绝', body: 'b', sessionId: 'sess_b', notificationId: 2101 }),
+    0,
+  )
+  const ws = new MockWS()
+  plane.register('dev_test', ws)
+  const notifies = ws.sent.map((f) => parseTextFrame(f)).filter((f) => f && f.type === 'notify')
+  assert.deepEqual(
+    notifies.map((n) => n.sessionId).sort(),
+    ['sess_a', 'sess_b'],
+    '不同会话的同槽通知应各留一条，不能只剩最后一条',
+  )
+  assert.ok(notifies.every((n) => n.notificationId === 2101))
+  plane.stop()
+})
+
 // N2) 手机上行 ping 必须回 pong —— 手机端连续 2 次收不到 pong 就自行断线重连，
 //     服务端不回会导致连接每 ~40s 被掐断一次，指令落在重连空窗里。
 await test('device ping is answered with pong', async () => {

@@ -9,12 +9,19 @@
  * 重新构造通知，把 contentIntent 丢了，所以点击通知没有任何反应。现在两条通知路径
  * （宿主事件 notify 帧 + 工具 show_notification）都通过 contentIntent() 带上 sessionId。
  *
- * 通知槽规则：
- *  - PC 下发 notificationId 时同一会话复用同一个槽（1..2147483646），后续“完成”通知替换“等你操作”，
- *    不会在通知栏堆一串孤立的提醒；
+ * 通知槽规则（各段互不重叠，槽段划分见下）：
+ *  - 1..2049：会话通知。PC 下发 notificationId 时同一会话复用同一个槽，后续“完成”通知替换
+ *    “等你操作”，不会在通知栏堆一串孤立的提醒；
+ *  - 2050：虚拟屏交还提醒；
+ *  - 2100 段：PC 侧系统/运维事件（2101 审批超时结算、2102 隧道重建失败、2103 隧道事件、
+ *    2110 单设备移除、2111 全量移除）；
+ *  - 2200：SYSTEM_NOTIFICATION_ID（kind=system 且未带 notificationId 时的兜底槽）；
+ *  - 2400：连接状态（ConnectionNotice，独立 dmb_status 通道）；
+ *  - 2500..2504：审批分槽。
  *  - kind=approval 按 notificationId（无则 sessionId 稳定散列）分槽，上限 MAX_APPROVAL_SLOTS=5，
- *    多条审批不再互相覆盖，又不至于刷屏（B-5）；
- *  - kind=system（Slice C 审批超时结算等）用独立槽 SYSTEM_NOTIFICATION_ID，不挤占会话/审批；
+ *    多条审批不再互相覆盖，又不至于刷屏（B-5）。基址刻意取 2500 而非 2100：2100 段被 PC 侧
+ *    系统通知占用，审批落进去会被「审批已超时」顶掉待处理的审批通知（C-30）。
+ *  - kind=system 用独立槽 SYSTEM_NOTIFICATION_ID，不挤占会话/审批；
  *  - 没有 notificationId（老 PC 版本）落到 DEFAULT_ID。
  *
  * 纯函数（槽位/分类/ongoing/sessionId 归一化）不依赖 Android framework，
@@ -29,7 +36,7 @@ import android.content.Intent
 object PhoneNotify {
     const val CHANNEL_ID = "dmb_alert"
     const val DEFAULT_ID = 2001
-    const val APPROVAL_NOTIFICATION_ID = 2100
+    const val APPROVAL_NOTIFICATION_ID = 2500
     const val MAX_TITLE = 200
     const val MAX_BODY = 2000
     /** MainActivity 从通知 Intent 里读这个 extra，调用既有的 jumpToSession()。 */
