@@ -58,8 +58,6 @@ window.__ModuleLoader__.load({
       sending: ZH ? '发送中…' : 'Sending…',
       decisionFailed: ZH ? '决策未送达，请重试' : 'Decision was not delivered — please try again',
       decisionQueuedOffline: ZH ? '网络不可用，恢复在线后将自动重发一次' : 'Offline — it will be resent automatically once you are back online',
-      sseConnected: ZH ? '已连接' : 'Connected',
-      sseReconnecting: ZH ? '连接中断，重连中…' : 'Connection lost — reconnecting…',
       titleApprovalWaiting: ZH ? '审批等待中' : 'Approval pending',
       phoneModeSwitchFail: ZH ? '切换失败，已恢复原状态，请重试' : 'Switch failed — state restored, please try again',
       phoneModeStateOn: ZH ? '（已开启）' : ' (on)',
@@ -582,15 +580,6 @@ window.__ModuleLoader__.load({
 /* C-2/C-9：设置页里的 edge 启动失败 / 隧道重建失败提示（结构化状态的可行动出口）。 */
 .dmb-edge-warn{margin:8px 0;padding:8px 10px;border-radius:8px;font-size:12.5px;line-height:1.5;
   background:#fff1f2;color:#9f1239;border:1px solid #fecdd3;word-break:break-word}
-/* A-2：SSE 连接状态条，非模态，portal 到 body，视觉与队列角标同体系。
-   onopen「已连接」1.5s 后淡出；onerror「连接中断，重连中」常驻。 */
-.dmb-connbar{position:fixed;top:10px;right:10px;z-index:2147483001;max-width:70vw;
-  font:12px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif;
-  padding:6px 12px;border-radius:999px;pointer-events:none;
-  background:rgba(15,23,42,.85);color:#e2e8f0;transition:opacity .25s ease}
-.dmb-connbar.ok{background:rgba(16,122,87,.9);color:#e6faf1}
-.dmb-connbar.lost{background:rgba(159,18,57,.92);color:#ffe4e9}
-.dmb-connbar.fade{opacity:0}
 /* DMB-012：全局按压反馈（触屏 pointerdown 即 :active；桌面 mousedown 同样生效）。
    只做亮度/透明度类安全属性，不改布局。媒体查询限定触屏/窄屏，避免桌面 hover 交互被拖累。 */
 @media (hover: none), (pointer: coarse){
@@ -1435,43 +1424,15 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
     }
 
     /* ------------------------------------------------------------------ *
-     * A-2：SSE 连接状态条（非模态，portal 到 body，视觉对齐队列角标体系）。
-     * 审批流与手机模式流共用同一实例：feeds 记录当前已连接的流 ——
-     * 任一在连 → 「已连接」1.5s 后淡出；全部中断 → 「连接中断，重连中…」常驻。
+     * A-2：SSE 连接健康跟踪（原来右上角的「已连接 / 连接中断，重连中…」状态条已按需求移除）。
+     * 审批流与手机模式流共用同一实例：feeds 记录当前已连接的流，
+     * 仅供 A-9 轮询的 isHealthy() 判定使用，不再渲染任何视觉元素。
      * ------------------------------------------------------------------ */
     const connbar = (() => {
-      let el = null
-      let fadeTimer = null
       const feeds = new Set()
-      const paint = () => {
-        try {
-          if (typeof document === 'undefined' || document.body === null) return
-          if (feeds.size === 0 && el === null) return
-          if (el === null) {
-            el = document.createElement('div')
-            el.className = 'dmb-connbar'
-            el.setAttribute('role', 'status')
-            document.body.appendChild(el)
-          }
-          if (fadeTimer !== null) {
-            clearTimeout(fadeTimer)
-            fadeTimer = null
-          }
-          if (feeds.size > 0) {
-            el.className = 'dmb-connbar ok'
-            el.textContent = T.sseConnected
-            fadeTimer = setTimeout(() => {
-              if (el !== null) el.classList.add('fade')
-            }, 1500)
-          } else {
-            el.className = 'dmb-connbar lost'
-            el.textContent = T.sseReconnecting
-          }
-        } catch { /* 状态条是提醒增强，失败不影响 SSE 主流程 */ }
-      }
       return {
-        onOpen(id) { feeds.add(id); paint() },
-        onLost(id) { feeds.delete(id); paint() },
+        onOpen(id) { feeds.add(id) },
+        onLost(id) { feeds.delete(id) },
         // A-9：5s 轮询在 SSE 健康时暂停的判定依据；无流信号（旧网关/未挂载）视为不健康。
         isHealthy() { return feeds.size > 0 },
       }
@@ -5538,11 +5499,13 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       if (typeof document === 'undefined') return
       ensureStyle()
       // C3 契约：注册网关提供的 service worker（GET <routePrefix>/sw.js）。
+      // C-34：脚本在插件前缀下，不显式给 scope 时默认只能管到该前缀，根页面永远不受控
+      // （离线兜底形同虚设）。服务端已回 Service-Worker-Allowed: /，这里显式申请根 scope。
       // try/catch + promise catch 双重静默失败，不影响主流程；SW 仅 https/localhost
       // 下生效是浏览器天性，无需特判。
       try {
         if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-          void navigator.serviceWorker.register(BASE + '/sw.js').catch(() => undefined)
+          void navigator.serviceWorker.register(BASE + '/sw.js', { scope: '/' }).catch(() => undefined)
         }
       } catch { /* ignore */ }
       installNarrowFlag()
