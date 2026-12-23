@@ -10,7 +10,8 @@ import path from 'node:path'
 
 import { createStore } from '../lib/store.js'
 import { createAlways } from '../lib/always.js'
-import { createApprovalBridge } from '../lib/approval-bridge.js'
+import { createApprovalBridge, SETTLED_LEDGER_TTL_MS } from '../lib/approval-bridge.js'
+import { sessionNotificationId } from '../lib/phone-notify.js'
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dmb-test-'))
 const store = createStore(tmp)
@@ -52,9 +53,11 @@ function makeHarness(options = {}) {
   const always = createAlways({ store, config, log })
   const origins = { originOf: (id) => (options.remote?.includes(String(id)) ? 'remote' : 'local') }
   const args = { take: () => options.observed }
+  const cancels = []
   const bridge = createApprovalBridge({
-    config, hub, always, args, origins, log, now: Date.now,
+    config, hub, always, args, origins, log, now: options.now ?? Date.now,
     notifyTimeoutSettled: options.onTimeoutSettled,
+    cancelPhoneNotification: (payload) => cancels.push({ ...payload }),
     getTitle: options.getTitle,
     timeoutMsOf: options.timeoutMsOf,
     isPhoneModeEnabled: (sessionId) => options.phoneMode === true
@@ -64,6 +67,7 @@ function makeHarness(options = {}) {
     bridge,
     events,
     always,
+    phoneCancels: cancels,
     setOnline: (value) => {
       online = value
       if (value) {
@@ -183,8 +187,8 @@ await test('decide 409 responses carry friendly {zh,en}', async () => {
   const request = approvalOf(h.events)
   h.bridge.decide({ requestId: request.requestId, decision: 'once' })
   const settled = h.bridge.decide({ requestId: request.requestId, decision: 'once' })
-  assert.equal(settled.error, 'unknown-request', '结算后 pending 已移除，退化为 unknown-request')
-  assert.match(settled.friendly.zh, /不存在或已过期/)
+  assert.equal(settled.error, 'already-settled', '结算后账本 TTL 内返回 already-settled（客户端据此撤卡）')
+  assert.match(settled.friendly.zh, /已被处理/)
   const badPending = h.bridge.handler(req({ callId: 'call-bad' }), async () => 'next-value')
   const badRequest = approvalOf(h.events)
   const bad = h.bridge.decide({ requestId: badRequest.requestId, decision: 'maybe' })
@@ -503,6 +507,98 @@ await test('ordinary tool approval does not mark noAlways', async () => {
   assert.equal(request.noAlways, false, 'ordinary tools keep the 始终允许 option')
   h.bridge.decide({ requestId: request.requestId, decision: 'once' })
   await pending
+})
+
+// 11) 结算账本：TTL 内返回 already-settled（客户端据此撤卡），过期后回落 unknown-request
+await test('settled ledger: already-settled within TTL, unknown-request after expiry', async () => {
+  let clock = 1_000_000
+  const h = makeHarness({ now: () => clock, observed: { args: { command: 'ls' }, tool: 'bash' } })
+  const pending = h.bridge.handler(req({ agent: { id: 'session-ledger' }, callId: 'call-ledger' }), async () => 'next-value')
+  const request = approvalOf(h.events)
+  h.bridge.decide({ requestId: request.requestId, decision: 'once' })
+  await pending
+  clock += SETTLED_LEDGER_TTL_MS - 1
+  assert.equal(h.bridge.decide({ requestId: request.requestId, decision: 'once' }).error, 'already-settled', 'TTL 内返回 already-settled')
+  clock += 2
+  assert.equal(h.bridge.decide({ requestId: request.requestId, decision: 'once' }).error, 'unknown-request', '过期后回落 unknown-request')
+})
+
+// 12) P1 回归：两个会话同时超时，各自独立结算、各推一条带自己 sessionId 的结算通知
+// （Android 端 notificationId 同为 2101，靠 tag=sessionId 区分槽位，互不覆盖）
+await test('two sessions timing out together settle independently and notify per session (P1 regression)', async () => {
+  const settled = []
+  const h = makeHarness({ timeoutMs: 40, onTimeoutSettled: (info) => settled.push(info), observed: { args: { command: 'sleep 1' }, tool: 'bash' } })
+  const pendingA = h.bridge.handler(req({ agent: { id: 'session-a' }, callId: 'call-a' }), async () => 'next-value')
+  const pendingB = h.bridge.handler(req({ agent: { id: 'session-b' }, callId: 'call-b' }), async () => 'next-value')
+  await Promise.all([pendingA, pendingB])
+  assert.equal(settled.length, 2, '两个会话各收到一条结算通知')
+  const bySession = Object.fromEntries(settled.map((entry) => [entry.sessionId, entry]))
+  assert.equal(bySession['session-a']?.notificationId, 2101)
+  assert.equal(bySession['session-b']?.notificationId, 2101)
+  assert.equal(bySession['session-a']?.outcome, 'rejected', '高危超时 fail-closed 拒绝')
+  assert.equal(bySession['session-b']?.outcome, 'rejected')
+})
+
+// 13) 验收探针：probeRequest 与真实审批走同一条 startDeviceFlow 路径（卡片广播/pending/风险派生）
+await test('probeRequest creates a real pending approval through the shared startDeviceFlow path', async () => {
+  const h = makeHarness()
+  const created = h.bridge.probeRequest({ sessionId: 'session-probe' })
+  assert.equal(created.toolName, 'pwsh')
+  assert.equal(created.risk, 'high', 'pwsh 由 riskOf 判 high')
+  assert.equal(created.timeoutOutcome, 'reject', '高危超时 → reject')
+  const request = approvalOf(h.events)
+  assert.equal(request?.requestId, created.requestId, '探针请求走同一条卡片广播路径')
+  assert.equal(h.bridge.pendingCount(), 1)
+  const result = h.bridge.decide({ requestId: created.requestId, decision: 'once' })
+  assert.equal(result.ok, true)
+})
+
+// 14) 验收探针：结算后重复点击 → 409 already-settled；静默撤下后 → 409 unknown-request 且不广播
+await test('probe settle → already-settled; probePurge → silent removal with unknown-request', async () => {
+  const h = makeHarness()
+  const high = h.bridge.probeRequest({ sessionId: 'session-probe-409', toolName: 'pwsh' })
+  h.bridge.decide({ requestId: high.requestId, decision: 'once' })
+  assert.equal(h.bridge.decide({ requestId: high.requestId, decision: 'once' }).error, 'already-settled', '结算后重复点击 → already-settled')
+
+  const normal = h.bridge.probeRequest({ sessionId: 'session-probe-purge', toolName: 'web_fetch' })
+  assert.equal(normal.risk, 'normal', 'web_fetch 由 riskOf 判 normal')
+  assert.equal(normal.timeoutOutcome, 'allow', '非高危超时 → allow')
+  const purge = h.bridge.probePurge(normal.requestId)
+  assert.equal(purge.ok, true)
+  assert.equal(h.bridge.pendingCount(), 0)
+  assert.equal(h.bridge.decide({ requestId: normal.requestId, decision: 'once' }).error, 'unknown-request', '撤下后点击 → unknown-request')
+  const resolved = h.events.filter((event) => event.type === 'approval-resolved')
+  assert.ok(!resolved.some((event) => event.requestId === normal.requestId), 'purge 不广播 approval-resolved')
+  // 撤卡联动：purge 后必须给手机下发同槽 cancel，kind=approval + 原 sessionId（空串归一化为 undefined），
+  // 且 notificationId 与 notifyApproval 的 show 帧同源（sessionNotificationId(sessionId ?? requestId)）——
+  // 手机端 notificationId 优先于 2500..2504 分槽，缺了它撤卡永远落空（真机验收 P1 缺口）。
+  assert.equal(h.phoneCancels.length, 1, 'purge 撤卡下发给手机')
+  assert.equal(h.phoneCancels[0].kind, 'approval')
+  assert.equal(h.phoneCancels[0].sessionId, 'session-probe-purge')
+  assert.equal(h.phoneCancels[0].notificationId, sessionNotificationId('session-probe-purge'), '撤卡 notificationId 与 show 帧同源')
+})
+
+// 15) 探针提权防线：decideProbe/isProbe 只认探针自建的 id，绝不触碰真实设备审批
+await test('decideProbe refuses to settle real approvals; isProbe gates only probe ids', async () => {
+  const h = makeHarness({ phoneMode: false })
+  const real = h.bridge.requestDeviceApproval({ toolName: 'phone_control', args: { action: 'tap', payload: { x: 1, y: 2 } } })
+  const request = await new Promise((resolve) => setImmediate(() => resolve(approvalOf(h.events))))
+  assert.ok(request?.requestId)
+  const denied = h.bridge.decideProbe({ requestId: request.requestId, decision: 'once' })
+  assert.equal(denied.ok, false)
+  assert.equal(denied.error, 'not-a-probe', '探针结算对真实审批直接拒绝')
+  assert.equal(h.bridge.pendingCount(), 1, '真实审批不受探针结算影响')
+  assert.equal(h.bridge.isProbe(request.requestId), false)
+  const probe = h.bridge.probeRequest({ sessionId: 'session-probe-gate', toolName: 'web_fetch' })
+  assert.equal(h.bridge.isProbe(probe.requestId), true)
+  const settled = h.bridge.decideProbe({ requestId: probe.requestId, decision: 'once' })
+  assert.equal(settled.ok, true, '探针结算自己创建的审批正常工作')
+  const again = h.bridge.decideProbe({ requestId: probe.requestId, decision: 'once' })
+  assert.equal(again.ok, false)
+  assert.equal(again.error, 'already-settled', '结算后再点 → already-settled（手机卡片重复点击的用户语义）')
+  assert.equal(h.bridge.isProbe(probe.requestId), true, 'TTL 内保留探针身份以给出正确错误')
+  h.bridge.decide({ requestId: request.requestId, decision: 'once' })
+  assert.equal(await real, 'allowed-once', '真实审批仍走 /decision 正常结算')
 })
 
 console.log(`\n${passed} checks passed`)
