@@ -547,6 +547,8 @@ const client = read('../client.js')
   const executor = read('../android/app/src/main/java/com/dsh/mobilebridge/InstructionExecutor.kt')
   const ma = read('../android/app/src/main/java/com/dsh/mobilebridge/MainActivity.kt')
   const controller = read('../android/app/src/main/java/com/dsh/mobilebridge/ConnectionController.kt')
+  const routes = read('../lib/routes.js')
+  const edgeSrc = read('../lib/edge.js')
   // PC：事件订阅 + 控制通道下发
   assert.match(index, /createPhoneNotifier\(/)
   assert.match(index, /ctx\.on\('session\/event', phoneNotifier\.handle/)
@@ -556,6 +558,25 @@ const client = read('../client.js')
   assert.match(notifier, /notifyApproval/)
   assert.match(cp, /const notifyPhone = \(payload/)
   assert.match(cp, /type: 'notify'/)
+  // seq 必须以时间戳种子：固定 1 会让热重载后的新进程 seq 被手机端 seenNotifySeq 去重吞光
+  assert.match(cp, /let notifySeq = Math\.max\(1, Date\.now\(\)\)/)
+  assert.doesNotMatch(cp, /let notifySeq = 1\b/)
+  // 撤卡链：PC 静默撤回审批 → cancel 帧 → 手机同槽取消
+  assert.match(cp, /const cancelPhoneNotification = \(payload/)
+  assert.match(cp, /cancel: true/)
+  assert.match(cp, /cancelPhoneNotification,/)
+  assert.match(bridge, /cancelPhoneNotification\(\{/)
+  assert.match(bridge, /kind: 'approval',/)
+  // 撤卡帧的 notificationId 必须与 notifyApproval 的 show 帧同源（手机端 notificationId
+  // 优先于 2500 分槽，两端推导不一致撤卡永远落空——真机验收 P1 缺口）
+  assert.match(notifier, /export const sessionNotificationId/)
+  assert.match(bridge, /import \{ sessionNotificationId \} from '\.\/phone-notify\.js'/)
+  assert.match(bridge, /notificationId: sessionNotificationId\(sid \?\? id\)/)
+  assert.match(kt, /json\.optBoolean\("cancel", false\)/)
+  assert.match(wm, /val cancel: Boolean = false/)
+  assert.match(notify, /fun cancel\(\s*context: Context/)
+  assert.match(controller, /if \(frame\.cancel\)/)
+  assert.match(edgeSrc, /PROBE_PATH/)
   // 审批卡出现即推手机
   assert.match(index, /notifyPhone: \(payload\) => phoneNotifier\.notifyApproval\(payload\)/)
   assert.match(bridge, /notifyPhone\(\{ id, toolName: name/)
@@ -572,7 +593,40 @@ const client = read('../client.js')
   assert.match(notify, /EXTRA_SESSION_ID =/)
   assert.match(notify, /PendingIntent\.getActivity\(/)
   assert.match(notify, /putExtra\(EXTRA_SESSION_ID, it\)/)
-  assert.match(notify, /NotificationHelper\.show\(context, parsed\.spec, open\)/)
+  assert.match(notify, /NotificationHelper\.show\(context, parsed\.spec, open, tagOf\(kind, sessionId\)\)/)
+  // P1：system 段通知（含 2101 超时结算）按 sessionId 加 tag —— (tag,id) 共同决定系统去重槽位，
+  // 双会话同时结算不再互相覆盖；session/clarify/approval 段维持既有槽位语义（tag=null）。
+  assert.match(notify, /fun tagOf\(kind: String, sessionId: String\?\): String\? =\s*if \(kind == KIND_SYSTEM\) normalizeSessionId\(sessionId\) else null/)
+  assert.match(helper, /contentIntent: PendingIntent\? = null, tag: String\? = null/)
+  assert.match(helper, /manager\.notify\(tag, spec\.id, notification\)/)
+  // P1：超时结算通知必须带会话维度（双会话并发结算靠 sessionId→tag 区分），
+  // 且 PC 端注入 notifyTimeoutSettled 时透传 sessionId。
+  assert.match(bridge, /notifyTimeoutSettled\(\{[\s\S]*?sessionId: entry\.sessionId,[\s\S]*?notificationId: 2101,/)
+  assert.match(index, /notifyTimeoutSettled: \(\{ toolName, sessionId, outcome, notificationId \}/)
+  // 结算账本：settle 记账 → decide 在 TTL 内返回 already-settled，过期回落 unknown-request
+  assert.match(bridge, /export const SETTLED_LEDGER_TTL_MS = 5 \* 60 \* 1000/)
+  assert.match(bridge, /export const SETTLED_LEDGER_MAX = 256/)
+  assert.match(bridge, /settledLedger\.set\(entry\.id, \{ outcome, at: now\(\) \}\)/)
+  assert.match(bridge, /return \{ ok: false, error: 'already-settled', friendly: DECIDE_ERRORS\['already-settled'\] \}/)
+  // 验收探针：桥级 startDeviceFlow 单一实现 + probeRequest/probePurge/decideProbe（只碰探针自建审批）
+  assert.match(bridge, /const startDeviceFlow = \(flowContext, resolve\) => \{/)
+  assert.match(bridge, /const probeRequest = \(input = \{\}\) => \{/)
+  assert.match(bridge, /const probePurge = \(requestId\) => \{/)
+  assert.match(bridge, /const decideProbe = \(input = \{\}\) => \{/)
+  assert.match(bridge, /probeIds\.set\(entry\.id, now\(\)\)/)
+  assert.match(bridge, /requestDeviceApproval,\s*probeRequest,\s*probePurge,\s*decideProbe,\s*isProbe: \(/)
+  assert.match(routes, /route === '\/approval-probe' && method === 'POST'/)
+  // edge 侧：探针路径在 socket peer 为 loopback 时豁免配对 cookie（其余路径不豁免）
+  assert.match(edgeSrc, /const PROBE_PATH = '\/plugins\/dsh-mobile-bridge\/approval-probe'/)
+  assert.match(edgeSrc, /pathname === PROBE_PATH && LOOPBACK_SOCKET\.test\(/)
+  // 探针路由：本机判定放宽一档（允许经 edge 的本机来源）但排除公共通道痕迹头，
+  // 且 settle 走 decideProbe、purge 前置 isProbe——绝不触碰真实待审批。
+  assert.match(routes, /const requireLocalProbe = \(req\) => \{/)
+  assert.match(routes, /req\.headers\['cf-connecting-ip'\] !== undefined/)
+  assert.match(routes, /req\.headers\['x-real-ip'\] !== undefined/)
+  assert.match(routes, /if \(!requireLocalProbe\(req\)\) \{\s*json\(res, 403, \{ ok: false, error: 'local-only' \}\)/)
+  assert.match(routes, /mode === 'settle'[\s\S]{0,200}?bridge\.decideProbe\(\{ requestId: body\?\.requestId/)
+  assert.match(routes, /mode === 'purge'[\s\S]{0,200}?if \(!bridge\.isProbe\(body\?\.requestId\)\) \{/)
   assert.match(helper, /setContentIntent\(contentIntent\)/)
   assert.match(executor, /executeShowNotification\(frame\.payload, frame\.sessionId\)/)
   assert.match(executor, /PhoneNotify\.contentIntent\(ctx, spec\.id, sessionId\)/)
@@ -851,6 +905,9 @@ const client = read('../client.js')
   assert.match(routesJs, /route === '\/sw\.js' && method === 'GET'/)
   assert.match(routesJs, /'application\/javascript; charset=utf-8'/)
   assert.match(routesJs, /sw\\\.js/)
+  // C-34：root scope 需要服务端放行头 + 客户端显式申请，缺一个根页面都不受 SW 控制。
+  assert.match(routesJs, /['"]service-worker-allowed['"]\s*:\s*['"]\/['"]/i)
+  assert.match(read('../client.js'), /serviceWorker\.register\(BASE \+ '\/sw\.js', \{ scope: '\/' \}\)/)
   // SW 源码契约：安装壳缓存 + fetch 兜底离线页（双语） + skipWaiting/clientsClaim
   assert.match(pwaJs, /export function serviceWorkerJs\(routeBase\)/)
   assert.match(pwaJs, /self\.skipWaiting/)

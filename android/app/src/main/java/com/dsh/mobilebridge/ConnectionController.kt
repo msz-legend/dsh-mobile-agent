@@ -708,6 +708,10 @@ object ConnectionController {
     private fun deliverNotify(frame: WebSocketManager.NotifyFrame) {
         val ctx = appContext ?: return
         try {
+            if (frame.cancel) {
+                PhoneNotify.cancel(ctx, kind = frame.kind, notificationId = frame.notificationId, sessionId = frame.sessionId)
+                return
+            }
             PhoneNotify.show(
                 ctx,
                 kind = frame.kind,

@@ -62,7 +62,8 @@ class WebSocketManager(
 ) {
     enum class ConnectionStatus { CONNECTING, CONNECTED, DISCONNECTED, RECONNECTING }
 
-    /** PC `{"type":"notify"}` 帧在 App 侧的解码形态（与 FrameCodec.ParsedFrame.Notify 对齐）。 */
+    /** PC `{"type":"notify"}` 帧在 App 侧的解码形态（与 FrameCodec.ParsedFrame.Notify 对齐）。
+     *  cancel=true 表示撤下同槽通知而非弹出。 */
     data class NotifyFrame(
         val seq: Long,
         val kind: String,
@@ -71,6 +72,7 @@ class WebSocketManager(
         val sessionId: String?,
         val notificationId: Int?,
         val ongoing: Boolean,
+        val cancel: Boolean = false,
     )
 
     private val seenNotifySeq = LinkedHashSet<Long>()
@@ -337,6 +339,7 @@ class WebSocketManager(
                 sessionId = parsed.sessionId,
                 notificationId = parsed.notificationId,
                 ongoing = parsed.ongoing,
+                cancel = parsed.cancel,
             )
         if (frame.seq > 0L) {
             if (seenNotifySeq.contains(frame.seq)) {

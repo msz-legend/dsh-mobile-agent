@@ -93,6 +93,7 @@ object FrameCodec {
             }
 
             // 手机通知（会话完成 / 需要澄清 / 工具审批 / 系统事件）：PC 直连推给已配对 App，弹系统通知。
+            // cancel=true 时语义反转：撤下该槽通知（审批被 PC 静默撤回时用，同一槽位推导规则）。
             "notify" -> {
                 ParsedFrame.Notify(
                     seq = json.optLong("seq", 0L),
@@ -102,6 +103,7 @@ object FrameCodec {
                     sessionId = json.optString("sessionId").ifEmpty { null },
                     notificationId = if (json.has("notificationId")) json.optInt("notificationId", 0) else null,
                     ongoing = json.optBoolean("ongoing", false),
+                    cancel = json.optBoolean("cancel", false),
                 )
             }
 
@@ -215,7 +217,8 @@ object FrameCodec {
             val label: String,
         ) : ParsedFrame()
 
-        /** PC 指令：弹手机通知（kind = session / clarify / approval / system；seq 单调递增，手机端据此去重）。 */
+        /** PC 指令：弹手机通知（kind = session / clarify / approval / system；seq 单调递增，手机端据此去重）。
+         *  cancel=true 表示撤下同槽通知（老 PC 版本不带此字段，optBoolean 默认 false 兼容）。 */
         data class Notify(
             val seq: Long,
             val kind: String,
@@ -224,6 +227,7 @@ object FrameCodec {
             val sessionId: String?,
             val notificationId: Int?,
             val ongoing: Boolean,
+            val cancel: Boolean = false,
         ) : ParsedFrame()
 
         /** PC 广播：通道列表可能已过期（PC 换网/换 LAN IP/隧道地址变化），手机应重拉并重选路。 */

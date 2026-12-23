@@ -1836,6 +1836,8 @@ export function apply(ctx, raw) {
     config, hub, always, args, origins, log, getTitle: sessionTitleOf,
     // 审批卡出现时同时推给已配对 App（点通知直接处理），由后面的 phoneNotifier 提供。
     notifyPhone: (payload) => phoneNotifier.notifyApproval(payload),
+    // PC 侧静默撤回审批（探针 purge）时撤下手机上的同槽审批卡片，保持两端状态一致。
+    cancelPhoneNotification: (payload) => controlPlane?.cancelPhoneNotification?.(payload),
     // C5：审批超时结算（放行/拒绝都算）经控制平面可靠通知通道（notifyPhoneReliable
     // 模式，同 tunnel-watchdog）推 kind:'system' 事件；正文含工具名与结局双语，
     // 通知槽 2101（不占用审批槽 2500..2504 / 交还槽 2050）。

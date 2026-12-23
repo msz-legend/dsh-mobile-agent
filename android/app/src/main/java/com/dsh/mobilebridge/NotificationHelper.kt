@@ -53,7 +53,10 @@ object NotificationHelper {
 
     /** 真机弹通知。返回是否成功交给 NotificationManager；失败由调用方转成 ActionResult.Fail。
      *  contentIntent 可选：宿主事件通知/工具提醒传它来实现「点通知跳到对应会话」。 */
-    fun show(context: Context, spec: AlertSpec, contentIntent: PendingIntent? = null): Boolean {
+    /** tag 可选：同 id 不同 tag 在通知栏是两条独立通知（系统按 (tag,id) 去重）。
+     *  PC 侧系统通知（如审批超时结算 2101）需要会话维度时用 sessionId 当 tag，
+     *  避免两个会话的结算互相覆盖；不传 tag 保持旧行为（纯 id 去重）。 */
+    fun show(context: Context, spec: AlertSpec, contentIntent: PendingIntent? = null, tag: String? = null): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = context.getSystemService(NotificationManager::class.java)
                 ?: return false
@@ -76,7 +79,7 @@ object NotificationHelper {
             .build()
         val manager = context.getSystemService(NotificationManager::class.java)
             ?: return false
-        manager.notify(spec.id, notification)
+        manager.notify(tag, spec.id, notification)
         return true
     }
 }

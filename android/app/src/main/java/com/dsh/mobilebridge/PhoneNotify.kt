@@ -29,6 +29,7 @@
  */
 package com.dsh.mobilebridge
 
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -84,6 +85,19 @@ object PhoneNotify {
 
     fun isOngoing(_kind: String, ongoing: Boolean): Boolean = ongoing
 
+    /**
+     * 通知 tag：仅 kind=system 且带 sessionId 时返回归一化后的 sessionId，其余返回 null。
+     *
+     * 为什么只有 system 段需要 tag：PC 侧系统/运维通知（审批超时结算 2101、隧道事件 2103、
+     * 设备移除 2110/2111 等）槽位是全局硬编码的，两个会话同时结算时后到的会覆盖先到的
+     * （真机验收 P1 缺口）。Android 通知按 (tag, id) 去重，给 system 段带上 sessionId tag
+     * 后不同会话互不覆盖、同会话仍是后到覆盖（期望行为）。
+     * session/clarify 的 id 本就按会话派生，approval 段刻意保持同槽覆盖的防刷屏设计（B-5），
+     * 均不加 tag。纯函数，JVM 单测直接覆盖。
+     */
+    fun tagOf(kind: String, sessionId: String?): String? =
+        if (kind == KIND_SYSTEM) normalizeSessionId(sessionId) else null
+
     /** 通知里的 sessionId 统一归一化；空值不写 extra，点击时退回 App 首页。 */
     fun normalizeSessionId(sessionId: String?): String? = sessionId?.trim()?.ifEmpty { null }
 
@@ -118,6 +132,25 @@ object PhoneNotify {
         val parsed = NotificationHelper.parse(title, body, slotOf(kind, notificationId, sessionId), isOngoing(kind, ongoing))
         if (parsed !is NotificationHelper.ParseResult.Ok) return false
         val open = contentIntent(context, parsed.spec.id, sessionId)
-        return runCatching { NotificationHelper.show(context, parsed.spec, open) }.getOrDefault(false)
+        return runCatching { NotificationHelper.show(context, parsed.spec, open, tagOf(kind, sessionId)) }.getOrDefault(false)
+    }
+
+    /**
+     * 撤下与 show() 同一推导规则命中的通知槽（PC 侧静默撤回审批卡片时用）。
+     * 必须 [tag] 与 id 都与 show() 时一致才能命中：system 段带 sessionId tag，
+     * 其余段 tag=null。找不到该通知时 NotificationManager 静默忽略，天然幂等。
+     */
+    fun cancel(
+        context: Context,
+        kind: String,
+        notificationId: Int?,
+        sessionId: String? = null,
+    ): Boolean {
+        val slot = slotOf(kind, notificationId, sessionId)
+        return runCatching {
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+            manager.cancel(tagOf(kind, sessionId), slot)
+            true
+        }.getOrDefault(false)
     }
 }
