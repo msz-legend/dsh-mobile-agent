@@ -85,6 +85,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusText: TextView
     private lateinit var channelChip: TextView
     private lateinit var topBarRefresh: ImageButton
+    private lateinit var topBarPersonalAgent: ImageButton
     private lateinit var accessibilityBanner: View
     private lateinit var accessibilityBannerSummary: TextView
     private lateinit var accessibilityBannerDetails: LinearLayout
@@ -293,6 +294,8 @@ class MainActivity : AppCompatActivity() {
         channelChip = findViewById(R.id.channelChip)
         topBarRefresh = findViewById(R.id.topBarRefresh)
         topBarRefresh.setOnClickListener { runTopBarRefresh() }
+        topBarPersonalAgent = findViewById(R.id.topBarPersonalAgent)
+        topBarPersonalAgent.setOnClickListener { openPersonalAgent() }
         accessibilityBanner = findViewById(R.id.accessibilityBanner)
         accessibilityBannerSummary = findViewById(R.id.accessibilityBannerSummary)
         accessibilityBannerDetails = findViewById(R.id.accessibilityBannerDetails)
@@ -606,6 +609,12 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, true)
         }
+        // 兜底优化：读取页面正文前 600 字符的探针。命中 edge.js 的纯文本错误
+        // （mobile-bridge: … / too many pairing attempts）就把兜底页顶上去，
+        // 不再让原始错误文案裸露在 WebView 里。
+        val bridgeErrorProbeJs =
+            "(function(){try{var t=(document.body&&document.body.innerText)||'';return t.trim().slice(0,600)}" +
+                "catch(e){return ''}})()"
         webView.webViewClient =
             object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(
@@ -678,13 +687,28 @@ class MainActivity : AppCompatActivity() {
                         hideWebLoading()
                         return
                     }
-                    if (webLoadFailed) {
-                        // 超时/错误后页面又自己加载完成时，允许恢复；但刚报错 2 秒内不覆盖错误提示。
-                        val recentlyFailed = android.os.SystemClock.elapsedRealtime() - lastWebErrorAt < 2_000L
-                        if (recentlyFailed) return
-                        webLoadFailed = false
+                    // 兜底优化：主文档 401/429/502 时 edge 直接回 text/plain 错误原文，
+                    // 这种页面同样会走 onReceivedHttpError→onPageFinished，而旧的「报错
+                    // 2 秒后允许收敛」时间窗会把兜底页撤掉，让原始文案裸露。改为内容
+                    // 探针收敛：正文命中桥接错误文案就重新进入错误态（拿到真实文案后
+                    // 可判成「桌面会话失效」场景）；正文健康才允许恢复/撤 loading。
+                    val target = view ?: webView
+                    target.evaluateJavascript(bridgeErrorProbeJs) { raw ->
+                        val body = runCatching {
+                            org.json.JSONTokener(raw ?: "null").nextValue() as? String
+                        }.getOrNull().orEmpty()
+                        if (FallbackState.isBridgeErrorText(body)) {
+                            showWebError(body)
+                            return@evaluateJavascript
+                        }
+                        if (webLoadFailed) {
+                            // 超时/错误后页面又自己加载完成时，允许恢复；但刚报错 2 秒内不覆盖错误提示。
+                            val recentlyFailed = SystemClock.elapsedRealtime() - lastWebErrorAt < 2_000L
+                            if (recentlyFailed) return@evaluateJavascript
+                            webLoadFailed = false
+                        }
+                        hideWebLoading()
                     }
-                    hideWebLoading()
                 }
 
                 override fun onReceivedError(
@@ -886,6 +910,10 @@ class MainActivity : AppCompatActivity() {
                     } catch (_: Exception) {
                         false
                     }
+
+                /** Personal Agent V1.0：打开原生「个人智能体」页，与顶栏入口同一 Activity。 */
+                @JavascriptInterface
+                fun openPersonalAgent(): Boolean = this@MainActivity.openPersonalAgent()
             },
             "DmbNative",
         )
@@ -1941,6 +1969,16 @@ class MainActivity : AppCompatActivity() {
 
     /** 处理通知点击与 dshmobile://pair/?base=...&code=... 深链（冷启动 onNewIntent 与扫码共用）。 */
     private fun handleIncomingIntent(intent: Intent) {
+        // 审批通知直达个人智能体页对应审批；没有 extra 的老通知维持原有会话跳转。
+        if (intent.getStringExtra(PhoneNotify.EXTRA_AGENT_PAGE) == PhoneNotify.AGENT_PAGE_APPROVAL) {
+            val approvalId = intent.getStringExtra(PhoneNotify.EXTRA_APPROVAL_ID)?.trim().orEmpty()
+            intent.removeExtra(PhoneNotify.EXTRA_AGENT_PAGE)
+            intent.removeExtra(PhoneNotify.EXTRA_APPROVAL_ID)
+            if (approvalId.isNotEmpty()) {
+                openPersonalAgent(approvalId)
+                return
+            }
+        }
         // PC 事件通知 / show_notification 都带 sessionId：点通知直接跳到对应会话。
         val jumpSessionId = intent.getStringExtra(PhoneNotify.EXTRA_SESSION_ID)?.trim().orEmpty()
         if (jumpSessionId.isNotEmpty()) {
@@ -1953,6 +1991,19 @@ class MainActivity : AppCompatActivity() {
             // 非配对深链忽略（不打扰用户）
         }
     }
+
+    /** 打开原生个人智能体页；approvalId 非空时定位到对应审批卡。 */
+    private fun openPersonalAgent(approvalId: String? = null): Boolean =
+        try {
+            startActivity(
+                Intent(this, PersonalAgentActivity::class.java).apply {
+                    if (!approvalId.isNullOrBlank()) putExtra(PhoneNotify.EXTRA_APPROVAL_ID, approvalId)
+                },
+            )
+            true
+        } catch (_: Exception) {
+            false
+        }
 
     /** 解析深链，回填 base + 一次性连接码，并在条件具备时自动配对。
      *  兼容三种扫码内容：

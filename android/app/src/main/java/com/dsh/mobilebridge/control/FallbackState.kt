@@ -18,11 +18,12 @@ import java.util.Locale
  * - [Scenario.CACHED]    有离线会话缓存 + 超时：标题「暂时连不上电脑」，缓存区可见
  * - [Scenario.BLANK]     无缓存 + 超时：标题「暂时打不开控制页面」，不展示空白页
  * - [Scenario.TUNNEL]    电脑端隧道异常（Cloudflare 1033 之类）：明确「不是手机问题」
+ * - [Scenario.SESSION]   兜底优化新增：正文命中 edge.js 纯文本错误 → 桌面会话失效，引导重新登录
  * - [Scenario.RECOVERED] 软恢复成功：标题「已重新连接并重载页面」
  */
 object FallbackState {
 
-    enum class Scenario { CACHED, BLANK, TUNNEL, RECOVERED }
+    enum class Scenario { CACHED, BLANK, TUNNEL, SESSION, RECOVERED }
 
     /** 判定隧道类错误：这类失败换手机/换网络都没用，必须说清是电脑端。 */
     private val TUNNEL_MARKERS = listOf(
@@ -39,13 +40,28 @@ object FallbackState {
     }
 
     /**
+     * 判定 edge.js 的纯文本错误页文案（兜底优化）：
+     * 桌面会话失效/未配对/限流时 edge 直接回 text/plain 双语错误（无 HTML 结构），
+     * WebView 会把原始文案当正文渲染出来。兜底页探针读到这类正文就必须顶上；
+     * 判定只认文本特征，与服务端版本无关。
+     */
+    fun isBridgeErrorText(text: String?): Boolean {
+        val t = text?.trim().orEmpty()
+        if (t.isEmpty()) return false
+        return t.startsWith("mobile-bridge: ") ||
+            t.equals("too many pairing attempts", ignoreCase = true)
+    }
+
+    /**
      * 失败场景判定。
      *
      * 隧道优先于缓存：隧道不通时缓存会话点了也连不上，先让用户理解「不是手机问题」。
+     * 会话失效文案优先于缓存：缓存会话点了也进不了已过期的桌面会话，直接引导回桌面登录。
      * 有缓存走 CACHED（保留会话入口），没缓存走 BLANK（不展示空白页）。
      */
     fun classify(detail: String?, hasCache: Boolean): Scenario = when {
         isTunnel(detail) -> Scenario.TUNNEL
+        isBridgeErrorText(detail) -> Scenario.SESSION
         hasCache -> Scenario.CACHED
         else -> Scenario.BLANK
     }
@@ -54,6 +70,7 @@ object FallbackState {
         Scenario.CACHED -> R.string.fallback_kicker_cached
         Scenario.BLANK -> R.string.fallback_kicker_blank
         Scenario.TUNNEL -> R.string.fallback_kicker_tunnel
+        Scenario.SESSION -> R.string.fallback_kicker_session
         Scenario.RECOVERED -> R.string.fallback_kicker_recovered
     }
 
@@ -61,6 +78,7 @@ object FallbackState {
         Scenario.CACHED -> R.string.fallback_title_cached
         Scenario.BLANK -> R.string.fallback_title_blank
         Scenario.TUNNEL -> R.string.fallback_title_tunnel
+        Scenario.SESSION -> R.string.fallback_title_session
         Scenario.RECOVERED -> R.string.fallback_title_recovered
     }
 
@@ -68,11 +86,13 @@ object FallbackState {
         Scenario.CACHED -> R.string.fallback_reason_cached
         Scenario.BLANK -> R.string.fallback_reason_blank
         Scenario.TUNNEL -> R.string.fallback_reason_tunnel
+        Scenario.SESSION -> R.string.fallback_reason_session
         Scenario.RECOVERED -> R.string.fallback_reason_recovered
     }
 
     fun errorType(scenario: Scenario): Int = when (scenario) {
         Scenario.TUNNEL -> R.string.fallback_type_tunnel
+        Scenario.SESSION -> R.string.fallback_type_session
         Scenario.RECOVERED -> R.string.fallback_type_none
         else -> R.string.fallback_type_timeout
     }
@@ -81,6 +101,7 @@ object FallbackState {
         Scenario.CACHED -> R.string.fallback_note_cached
         Scenario.BLANK -> R.string.fallback_note_blank
         Scenario.TUNNEL -> R.string.fallback_note_tunnel
+        Scenario.SESSION -> R.string.fallback_note_session
         Scenario.RECOVERED -> R.string.fallback_note_recovered
     }
 
@@ -134,9 +155,12 @@ object FallbackState {
         }
     }
 
-    /** 错误码兜底：WebView 的 description 可能为空，不能因此显示「错误码：null」。 */
+    /** 错误码兜底：WebView 的 description 可能为空，不能因此显示「错误码：null」；
+     *  多行文案只取首行并截断，避免「错误码」一行塞进整页双语文案。 */
     fun errorCodeOf(detail: String?, fallback: String): String {
         val text = detail?.trim().orEmpty()
-        return text.ifEmpty { fallback }
+        if (text.isEmpty()) return fallback
+        val firstLine = text.lineSequence().first().trim()
+        return if (firstLine.length <= 120) firstLine else firstLine.take(120) + "…"
     }
 }

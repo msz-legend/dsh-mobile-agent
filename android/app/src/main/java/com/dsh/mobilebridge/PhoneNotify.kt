@@ -42,6 +42,10 @@ object PhoneNotify {
     const val MAX_BODY = 2000
     /** MainActivity 从通知 Intent 里读这个 extra，调用既有的 jumpToSession()。 */
     const val EXTRA_SESSION_ID = "com.dsh.mobilebridge.extra.SESSION_ID"
+    /** 审批通知点击直达个人智能体页；与 EXTRA_APPROVAL_ID 配合使用。 */
+    const val EXTRA_AGENT_PAGE = "com.dsh.mobilebridge.extra.AGENT_PAGE"
+    const val EXTRA_APPROVAL_ID = "com.dsh.mobilebridge.extra.APPROVAL_ID"
+    const val AGENT_PAGE_APPROVAL = "approval"
 
     const val KIND_SESSION = "session"
     const val KIND_CLARIFY = "clarify"
@@ -102,14 +106,35 @@ object PhoneNotify {
     fun normalizeSessionId(sessionId: String?): String? = sessionId?.trim()?.ifEmpty { null }
 
     /**
+     * 审批通知点击的跳转 extra：只有 kind=approval 且能从 PC 帧拿到 approvalId 时才附带。
+     * 老 PC 版本不带 approvalId 时返回空 Map，维持原有 jumpToSession() 行为。
+     */
+    fun approvalExtras(kind: String, approvalId: String?): Map<String, String> {
+        val id = approvalId?.trim().orEmpty()
+        if (kind != KIND_APPROVAL || id.isEmpty()) return emptyMap()
+        return mapOf(EXTRA_AGENT_PAGE to AGENT_PAGE_APPROVAL, EXTRA_APPROVAL_ID to id)
+    }
+
+    /**
      * 点通知 → MainActivity → 既有 jumpToSession(sessionId)。
      * FLAG_ACTIVITY_CLEAR_TOP + SINGLE_TOP 保证只复用栈顶 Activity，并触发 onNewIntent()；
      * NEW_TASK 让 App 在后台/未启动时都能被拉起。
      */
     fun contentIntent(context: Context, slot: Int, sessionId: String?): PendingIntent {
+        return contentIntent(context, slot, sessionId, emptyMap())
+    }
+
+    /** 带审批跳转 extra 的 contentIntent；extra 只由 [approvalExtras] 推导。 */
+    fun contentIntent(
+        context: Context,
+        slot: Int,
+        sessionId: String?,
+        extras: Map<String, String>,
+    ): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
             normalizeSessionId(sessionId)?.let { putExtra(EXTRA_SESSION_ID, it) }
+            extras.forEach { (key, value) -> putExtra(key, value) }
         }
         return PendingIntent.getActivity(
             context,
@@ -128,10 +153,11 @@ object PhoneNotify {
         notificationId: Int?,
         ongoing: Boolean,
         sessionId: String? = null,
+        approvalId: String? = null,
     ): Boolean {
         val parsed = NotificationHelper.parse(title, body, slotOf(kind, notificationId, sessionId), isOngoing(kind, ongoing))
         if (parsed !is NotificationHelper.ParseResult.Ok) return false
-        val open = contentIntent(context, parsed.spec.id, sessionId)
+        val open = contentIntent(context, parsed.spec.id, sessionId, approvalExtras(kind, approvalId))
         return runCatching { NotificationHelper.show(context, parsed.spec, open, tagOf(kind, sessionId)) }.getOrDefault(false)
     }
 

@@ -75,6 +75,15 @@
             android:contentDescription="@string/topbar_refresh_desc"
             android:src="@drawable/ic_topbar_refresh" />
 
+        <!-- 原生「个人智能体」页入口：健康、审批、运行、收件箱与死信 -->
+        <ImageButton
+            android:id="@+id/topBarPersonalAgent"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/personal_agent_title"
+            android:src="@drawable/ic_topbar_personal_agent" />
+
     </LinearLayout>
 
     <!-- 后台稳定性提醒：下拉式 Banner，四项独立设置 -->

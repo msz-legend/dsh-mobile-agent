@@ -33,6 +33,28 @@ class FallbackStateTest {
     }
 
     @Test
+    fun `bridge plain-text error pages are detected`() {
+        val zh =
+            "mobile-bridge: 桌面宿主会话已过期且重新登录失败。请回到桌面重新打开本页。\n" +
+                "mobile-bridge: The desktop host session expired and re-authentication failed."
+        assertTrue(FallbackState.isBridgeErrorText(zh))
+        assertTrue(FallbackState.isBridgeErrorText("  too many pairing attempts  "))
+        // localStorage 键名「dsh-mobile-bridge:welcome」这类冒号后无空格的文本不算错误正文。
+        assertFalse(FallbackState.isBridgeErrorText("dsh-mobile-bridge:welcome"))
+        assertFalse(FallbackState.isBridgeErrorText("<!DOCTYPE html><html>"))
+        assertFalse(FallbackState.isBridgeErrorText(""))
+        assertFalse(FallbackState.isBridgeErrorText(null))
+    }
+
+    @Test
+    fun `bridge text maps to session scenario even with cache`() {
+        assertEquals(
+            FallbackState.Scenario.SESSION,
+            FallbackState.classify("mobile-bridge: 桌面宿主会话已过期且重新登录失败。", hasCache = true),
+        )
+    }
+
+    @Test
     fun `timeout picks cached or blank by cache availability`() {
         assertEquals(
             FallbackState.Scenario.CACHED,
@@ -49,6 +71,15 @@ class FallbackStateTest {
         assertEquals("net::ERR_CONNECTION_TIMED_OUT", FallbackState.errorCodeOf("net::ERR_CONNECTION_TIMED_OUT", "—"))
         assertEquals("—", FallbackState.errorCodeOf(null, "—"))
         assertEquals("—", FallbackState.errorCodeOf("  ", "—"))
+    }
+
+    @Test
+    fun `error code keeps first line and truncates long text`() {
+        assertEquals(
+            "mobile-bridge: line one",
+            FallbackState.errorCodeOf("mobile-bridge: line one\nmobile-bridge: line two", "—"),
+        )
+        assertEquals("x".repeat(120) + "…", FallbackState.errorCodeOf("x".repeat(121), "—"))
     }
 
     @Test

@@ -125,4 +125,16 @@ class PhoneNotifyTest {
         assertEquals(PhoneNotify.slotOf(PhoneNotify.KIND_APPROVAL, 2503, "x"),
             PhoneNotify.slotOf(PhoneNotify.KIND_APPROVAL, 2503, "x"))
     }
+
+    @Test
+    fun approvalExtrasCarryAgentPageAndIdOnlyForApprovalNotifications() {
+        // 审批通知点击直达个人智能体页对应审批；老 PC 不带 approvalId 时退回原有会话跳转。
+        val extras = PhoneNotify.approvalExtras(PhoneNotify.KIND_APPROVAL, "  apr-123  ")
+        assertEquals(PhoneNotify.AGENT_PAGE_APPROVAL, extras[PhoneNotify.EXTRA_AGENT_PAGE])
+        assertEquals("apr-123", extras[PhoneNotify.EXTRA_APPROVAL_ID])
+        assertTrue(PhoneNotify.approvalExtras(PhoneNotify.KIND_APPROVAL, null).isEmpty())
+        assertTrue(PhoneNotify.approvalExtras(PhoneNotify.KIND_APPROVAL, "   ").isEmpty())
+        assertTrue(PhoneNotify.approvalExtras(PhoneNotify.KIND_SESSION, "apr-123").isEmpty())
+        assertTrue(PhoneNotify.approvalExtras(PhoneNotify.KIND_SYSTEM, "apr-123").isEmpty())
+    }
 }

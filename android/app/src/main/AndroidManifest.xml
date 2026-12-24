@@ -88,6 +88,12 @@
             </intent-filter>
         </activity>
 
+        <!-- 个人智能体原生页：从顶栏、DmbNative 或审批通知进入 -->
+        <activity
+            android:name=".PersonalAgentActivity"
+            android:exported="false"
+            android:launchMode="singleTop" />
+
         <!-- 自定义扫码页：固定竖屏，避免相机预览自动旋转 -->
         <activity
             android:name=".QrScanActivity"

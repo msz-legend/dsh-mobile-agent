@@ -195,7 +195,7 @@
     <string name="fallback_switch_empty">还没有拿到通道列表，先点「重新连接」。</string>
     <string name="fallback_channel_current">当前</string>
 
-    <!-- 兜底页四场景文案（原型 scenarios 表）：kicker / 标题 / 原因 / 错误类型 -->
+    <!-- 兜底页场景文案（原型 scenarios 表 + 会话失效扩展）：kicker / 标题 / 原因 / 错误类型 -->
     <string name="fallback_kicker_cached">连接中断</string>
     <string name="fallback_title_cached">暂时连不上电脑</string>
     <string name="fallback_reason_cached">当前网络请求超时，最近会话仍可查看。</string>
@@ -210,6 +210,12 @@
     <string name="fallback_reason_tunnel">这不是手机问题。请等待云端隧道恢复，或换一条通道重试。</string>
     <string name="fallback_type_tunnel">隧道不可达</string>
 
+    <!-- 会话失效（兜底优化）：桌面宿主会话过期且重新登录失败，edge 直接回纯文本错误 -->
+    <string name="fallback_kicker_session">登录失效</string>
+    <string name="fallback_title_session">桌面端需要重新登录</string>
+    <string name="fallback_reason_session">桌面端主会话已过期，自动重新登录没有成功。请回到桌面打开本页（顶部出现重新登录横幅时点「登录」），再回来点「重新连接」。</string>
+    <string name="fallback_type_session">登录失效</string>
+
     <string name="fallback_kicker_recovered">已恢复</string>
     <string name="fallback_title_recovered">已重新连接并重载页面</string>
     <string name="fallback_reason_recovered">最近会话已同步，可以继续工作。</string>
@@ -219,6 +225,7 @@
     <string name="fallback_note_cached">这是客户端展示文案，不是原始报错页。</string>
     <string name="fallback_note_blank">没有可用缓存时，不展示空白页。</string>
     <string name="fallback_note_tunnel">错误码只在这里展示。</string>
+    <string name="fallback_note_session">页面正文是服务端纯文本报错，原文保留在错误码行。</string>
     <string name="fallback_note_recovered">恢复过程没有杀进程，也没有重新配对。</string>
 
     <!-- Errors -->
@@ -298,4 +305,46 @@
     <string name="conn_notice_failover_ok">已自动切换到备用通道：%1$s</string>
     <string name="conn_notice_failover_fail">所有通道都连不上电脑，请检查电脑端服务或网络</string>
     <string name="conn_notice_disconnected">与电脑的连接已断开，正在自动重连</string>
+
+    <!-- 个人智能体原生页：五个区块与操作 -->
+    <string name="personal_agent_title">个人智能体</string>
+    <string name="personal_agent_refresh">刷新</string>
+    <string name="personal_agent_retry">重试</string>
+    <string name="personal_agent_loading">正在连接电脑…</string>
+    <string name="personal_agent_offline">未连接电脑，请确认已配对并处于同一网络</string>
+    <string name="personal_agent_health_ok">运行正常</string>
+    <string name="personal_agent_health_bad">需要关注</string>
+    <string name="personal_agent_health_summary">状态：%1$s · 停机开关：%2$s · 待审批 %3$d · 未读 %4$d · 死信 %5$d</string>
+    <string name="personal_agent_enabled">开</string>
+    <string name="personal_agent_disabled">关</string>
+    <string name="personal_agent_section_approvals">待审批</string>
+    <string name="personal_agent_section_runs">最近运行</string>
+    <string name="personal_agent_section_inbox">收件箱</string>
+    <string name="personal_agent_section_dead_letters">死信与告警</string>
+    <string name="personal_agent_section_permission">授权状态</string>
+    <string name="personal_agent_empty_approvals">暂无待审批</string>
+    <string name="personal_agent_empty_runs">暂无运行记录</string>
+    <string name="personal_agent_empty_inbox">收件箱为空</string>
+    <string name="personal_agent_empty_dead_letters">暂无死信任务</string>
+    <string name="personal_agent_allow_once">放行一次</string>
+    <string name="personal_agent_always_allow">始终允许</string>
+    <string name="personal_agent_reject">拒绝</string>
+    <string name="personal_agent_view_steps">查看步骤</string>
+    <string name="personal_agent_hide_steps">收起步骤</string>
+    <string name="personal_agent_cancel_run">取消</string>
+    <string name="personal_agent_mark_read">已读</string>
+    <string name="personal_agent_dismiss">丢弃</string>
+    <string name="personal_agent_replay">重放</string>
+    <string name="personal_agent_kill_switch_on">暂停自动化</string>
+    <string name="personal_agent_kill_switch_off">恢复自动化</string>
+    <string name="personal_agent_notification_access_granted">通知使用权：已授权</string>
+    <string name="personal_agent_notification_access_missing">通知使用权：未授权，无法感知系统通知</string>
+    <string name="personal_agent_open_notification_access">去授权</string>
+    <string name="personal_agent_approval_handled">该审批已处理</string>
+    <string name="personal_agent_action_failed">操作未完成：%1$s</string>
+    <string name="personal_agent_approval_line">%1$s · 风险 %2$s · 规则 %3$s · 来源 %4$s</string>
+    <string name="personal_agent_run_line">%1$s · %2$s · %3$s · 输入 %4$d / 输出 %5$d token · %6$d ms</string>
+    <string name="personal_agent_inbox_line">%1$s · 优先级 %2$d · %3$s</string>
+    <string name="personal_agent_dead_letter_line">%1$s · %2$s · 已尝试 %3$d 次</string>
+    <string name="personal_agent_unknown">未知</string>
 </resources>
