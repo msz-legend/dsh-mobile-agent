@@ -159,3 +159,24 @@ test('R8 repeat 展开的计划可越过默认 32 步、受硬上限 64 约束',
   assert.equal(overHard.error.code, 'invalid_plan')
   assert.equal(h2.approvals.length, 0)
 })
+
+test('R7 approval request carries ruleId', async () => {
+  const v = validatePlan({ steps: [{ cap: 'tap', args: { x: 1, y: 2 } }] }, { riskByCap })
+  const h = harness()
+  const runner = createPlanRunner({ bridge: h.bridge, controlPlane: h.controlPlane, riskByCap, log: () => {} })
+  await runner.run({ plan: v.plan, callId: 'call-1', deviceId: 'dev-a', ruleId: 'rule-7' })
+  assert.equal(h.approvals[0].ruleId, 'rule-7')
+})
+
+test('R8 已中止的信号不再发起审批或动作', async () => {
+  const v = validatePlan({ steps: [{ cap: 'get_ui_tree', args: {} }] }, { riskByCap })
+  const h = harness()
+  const runner = createPlanRunner({ bridge: h.bridge, controlPlane: h.controlPlane, riskByCap, log: () => {} })
+  const controller = new AbortController()
+  controller.abort()
+  const result = await runner.run({ plan: v.plan, callId: 'call-1', deviceId: 'dev-a', signal: controller.signal })
+  assert.equal(result.status, 'error')
+  assert.equal(result.error.code, 'aborted')
+  assert.equal(h.approvals.length, 0)
+  assert.equal(h.executions.length, 0)
+})

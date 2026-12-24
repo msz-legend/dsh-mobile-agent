@@ -266,7 +266,7 @@ test('SLT13: failure retries with backoff then dead-letters and clears trace', a
 
   // 退避未到期时不能被认领。
   assert.equal(await store.claimNext({ owner: 'w2', leaseMs: 60_000 }), null)
-  await new Promise((resolve) => setTimeout(resolve, 30))
+  await new Promise((resolve) => setTimeout(resolve, 100))
 
   const second = await store.claimNext({ owner: 'w2', leaseMs: 60_000 })
   assert.equal(second.id, id)

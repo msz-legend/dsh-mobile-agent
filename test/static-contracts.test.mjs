@@ -579,7 +579,10 @@ const client = read('../client.js')
   assert.match(edgeSrc, /PROBE_PATH/)
   // 审批卡出现即推手机
   assert.match(index, /notifyPhone: \(payload\) => phoneNotifier\.notifyApproval\(payload\)/)
-  assert.match(bridge, /notifyPhone\(\{ id, toolName: name/)
+  assert.match(bridge, /notifyPhone\(\{\s*id,\s*toolName: name/)
+  // 自动化审批卡必须把触发来源、风险与原因带给手机通知。
+  assert.match(bridge, /ruleId: typeof ruleId === 'string'/)
+  assert.match(bridge, /risk,/)
   // App：notify 帧解码 + 去重 + 发通知（会话完成/澄清/审批）
   assert.match(kt, /"notify" -> \{\s*ParsedFrame\.Notify/)
   assert.match(wm, /is FrameCodec\.ParsedFrame\.Notify -> \{\s*dispatchNotify\(parsed\)/)

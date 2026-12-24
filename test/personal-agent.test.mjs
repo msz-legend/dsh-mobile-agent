@@ -55,6 +55,78 @@ test('rule validation requires hasContent when a rule renders notification text'
   assert.equal(allowed.rule.conditions.hasContent, true)
 })
 
+test('notification state is normalized and never carries content on removed/active', () => {
+  const posted = normalizeDeviceEvent(
+    {
+      event: 'notification_posted',
+      payload: { packageName: 'com.coloros.alarmclock', state: 'posted', title: '闹钟', text: '起床' },
+    },
+    { now: 1000 },
+  )
+  assert.equal(posted?.payload.state, 'posted')
+  assert.equal(posted?.payload.title, '闹钟')
+
+  const removed = normalizeDeviceEvent(
+    {
+      event: 'notification_posted',
+      payload: { packageName: 'com.coloros.alarmclock', state: 'removed', title: '闹钟', text: '起床' },
+    },
+    { now: 1000 },
+  )
+  assert.equal(removed?.payload.state, 'removed')
+  assert.equal(removed?.payload.title, undefined)
+  assert.equal(removed?.payload.text, undefined)
+  assert.notEqual(removed?.dedupeKey, posted?.dedupeKey)
+
+  const bogus = normalizeDeviceEvent(
+    { event: 'notification_posted', payload: { packageName: 'com.example.app', state: 'dropped' } },
+    { now: 1000 },
+  )
+  assert.equal(bogus?.payload.state, undefined)
+
+  // 老版本手机不带 state：保持原行为，信封里也不凭空补字段。
+  const legacy = normalizeDeviceEvent(
+    { event: 'notification_posted', payload: { packageName: 'com.example.app' } },
+    { now: 1000 },
+  )
+  assert.equal(legacy?.payload.state, undefined)
+})
+
+test('rules may target notification state and legacy rules ignore removed/active', async () => {
+  const { validateRule } = await import('../lib/personal-agent/rules-store.js')
+  const base = { id: 'state-rule', trigger: { event: 'notification_posted', state: 'removed' }, action: { type: 'notify', title: 'gone' } }
+  assert.equal(validateRule(base).ok, true)
+  assert.equal(validateRule({ ...base, trigger: { event: 'screen_state', state: 'removed' } }).error, 'trigger-state-requires-notification')
+  assert.equal(validateRule({ ...base, trigger: { event: 'notification_posted', state: 'bogus' } }).error, 'invalid-trigger-state')
+
+  const fired = []
+  const engine = createRuleEngine({
+    rulesStore: store([
+      {
+        id: 'legacy-posted-only',
+        mode: 'execute',
+        trigger: { event: 'notification_posted', packageName: 'com.example.app' },
+        conditions: {},
+        action: { type: 'notify', title: 'new' },
+        cooldownMs: 0,
+      },
+      {
+        id: 'removed-only',
+        mode: 'execute',
+        trigger: { event: 'notification_posted', packageName: 'com.example.app', state: 'removed' },
+        conditions: {},
+        action: { type: 'notify', title: 'gone' },
+        cooldownMs: 0,
+      },
+    ]),
+    now: () => 1000,
+    notify: async (payload) => fired.push(payload.title),
+  })
+  await engine.handle({ event: 'notification_posted', payload: { packageName: 'com.example.app', id: 'n1', state: 'posted' } })
+  await engine.handle({ event: 'notification_posted', payload: { packageName: 'com.example.app', id: 'n1', state: 'removed' } })
+  assert.deepEqual(fired, ['new', 'gone'])
+})
+
 test('hasContent rules only match events that actually carry whitelisted content', async () => {
   const executed = []
   const engine = createRuleEngine({
@@ -261,4 +333,145 @@ test('deferred queue expires stale work instead of replaying it after unlock', a
   assert.equal(executed.length, 0)
   assert.equal(engine.deferredCount(), 0)
   assert.ok(result.decisions.some((d) => d.outcome === 'deferred-expired'))
+})
+
+test('kill switch 暂停时规则只记 blocked 决策，不执行动作', async () => {
+  let paused = true
+  const fired = []
+  const engine = createRuleEngine({
+    rulesStore: store([
+      {
+        id: 'notify-rule',
+        mode: 'execute',
+        trigger: { event: 'notification_posted', packageName: 'com.example.app' },
+        conditions: {},
+        action: { type: 'notify', title: 'hi' },
+        cooldownMs: 0,
+      },
+    ]),
+    now: () => 1000,
+    notify: async (payload) => fired.push(payload.title),
+    isPaused: () => paused,
+  })
+  const blocked = await engine.handle({ event: 'notification_posted', payload: { packageName: 'com.example.app', id: 'n1', state: 'posted' } })
+  assert.equal(fired.length, 0)
+  assert.equal(blocked.decisions[0].outcome, 'blocked')
+  assert.equal(blocked.decisions[0].reason, 'kill-switch')
+
+  paused = false
+  await engine.handle({ event: 'notification_posted', payload: { packageName: 'com.example.app', id: 'n1', state: 'posted' } })
+  assert.deepEqual(fired, ['hi'])
+})
+
+test('cooldown 跨引擎实例持久化：重启后同一事件仍被节流', async () => {
+  const persisted = new Map()
+  const cooldownStore = { get: (key) => persisted.get(key) ?? 0, set: (key, at) => persisted.set(key, at) }
+  const rules = store([
+    {
+      id: 'persist-cooldown',
+      mode: 'execute',
+      trigger: { event: 'notification_posted', packageName: 'com.example.app' },
+      conditions: {},
+      action: { type: 'notify', title: 'hi' },
+      cooldownMs: 60_000,
+    },
+  ])
+  let fired = 0
+  const makeEngine = () => createRuleEngine({ rulesStore: rules, now: () => 1_000_000, notify: async () => { fired += 1 }, cooldownStore })
+  const event = { event: 'notification_posted', payload: { packageName: 'com.example.app', id: 'n1', state: 'posted' } }
+
+  await makeEngine().handle(event)
+  await makeEngine().handle(event)
+  assert.equal(fired, 1)
+  assert.equal(persisted.size, 1)
+})
+
+test('kill switch 阻断动作且只留决策', async () => {
+  let fired = 0
+  const engine = createRuleEngine({
+    rulesStore: store([
+      { id: 'paused', mode: 'execute', trigger: { event: 'notification_posted', packageName: 'com.example.app' }, conditions: {}, action: { type: 'notify', title: 'hi' }, cooldownMs: 0 },
+    ]),
+    now: () => 1_000_000,
+    isPaused: () => true,
+    notify: async () => { fired += 1 },
+  })
+  const { decisions } = await engine.handle({ event: 'notification_posted', payload: { packageName: 'com.example.app', id: 'n1', state: 'posted' } })
+  assert.equal(fired, 0)
+  assert.equal(decisions[0].outcome, 'blocked')
+  assert.equal(decisions[0].reason, 'kill-switch')
+})
+
+test('屏幕状态不匹配时跳过并留决策', async () => {
+  let fired = 0
+  const engine = createRuleEngine({
+    rulesStore: store([
+      { id: 'screen-gated', mode: 'execute', trigger: { event: 'notification_posted', packageName: 'com.example.app' }, conditions: { screenState: 'on' }, action: { type: 'notify', title: 'hi' }, cooldownMs: 0 },
+    ]),
+    now: () => 1_000_000,
+    notify: async () => { fired += 1 },
+  })
+  await engine.handle({ event: 'screen_state', payload: { state: 'off' } })
+  const { decisions } = await engine.handle({ event: 'notification_posted', payload: { packageName: 'com.example.app', id: 'n1', state: 'posted' } })
+  assert.equal(fired, 0)
+  assert.equal(decisions[0].outcome, 'skipped-screen-state')
+  assert.equal(decisions[0].screenState, 'off')
+})
+
+test('入队抛错时记为 enqueue-failed 决策', async () => {
+  const engine = createRuleEngine({
+    rulesStore: store([
+      { id: 'agent-rule', mode: 'execute', trigger: { event: 'notification_posted', packageName: 'com.example.app' }, conditions: {}, action: { type: 'agent', prompt: 'summarize' }, cooldownMs: 0 },
+    ]),
+    now: () => 1_000_000,
+    enqueueAgent: async () => { throw new Error('queue down') },
+  })
+  const { decisions } = await engine.handle({ event: 'notification_posted', payload: { packageName: 'com.example.app', id: 'n1', state: 'posted' } })
+  assert.equal(decisions[0].outcome, 'enqueue-failed')
+  assert.equal(decisions[0].error, 'queue down')
+})
+
+test('规则试算只判定不执行', async () => {
+  let fired = 0
+  const rule = { id: 'p1', mode: 'execute', trigger: { event: 'notification_posted', packageName: 'com.coloros.alarmclock' }, conditions: { hasContent: true }, action: { type: 'notify', title: 'hi' }, cooldownMs: 60_000 }
+  const engine = createRuleEngine({
+    rulesStore: store([rule]),
+    now: () => 1_000_000,
+    notify: async () => { fired += 1 },
+  })
+  const event = { event: 'notification_posted', payload: { packageName: 'com.coloros.alarmclock', id: 'n1', state: 'posted' } }
+
+  assert.equal((await engine.preview(rule, event)).reason, 'no-match')
+
+  const withContent = { ...event, payload: { ...event.payload, title: '闹钟响了' } }
+  const preview = await engine.preview(rule, withContent)
+  assert.equal(preview.matched, true)
+  assert.equal(preview.allowed, true)
+  assert.equal(preview.mode, 'execute')
+  assert.equal(fired, 0, '试算不触发动作')
+
+  await engine.handle(withContent)
+  assert.equal((await engine.preview(rule, withContent)).reason, 'throttled')
+})
+
+test('令牌桶限流后留下 rate-limited 决策', async () => {
+  let allowed = true
+  const emitted = []
+  const engine = createRuleEngine({
+    rulesStore: store([
+      { id: 'limited', mode: 'execute', trigger: { event: 'notification_posted', packageName: 'com.example.app' }, conditions: {}, action: { type: 'notify', title: 'hi' }, cooldownMs: 0 },
+    ]),
+    now: () => 1_000_000,
+    rateLimiter: { take: () => allowed },
+    notify: async (payload) => { emitted.push(payload) },
+  })
+  const event = { event: 'notification_posted', payload: { packageName: 'com.example.app', id: 'n1', state: 'posted' } }
+
+  const first = await engine.handle(event)
+  assert.equal(first.decisions[0].outcome, 'notified')
+
+  allowed = false
+  const second = await engine.handle({ ...event, payload: { ...event.payload, id: 'n2' } })
+  assert.equal(second.decisions[0].outcome, 'rate-limited')
+  assert.equal(emitted[1].outcome, 'rate-limited')
 })

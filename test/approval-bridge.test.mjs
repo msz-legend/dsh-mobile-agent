@@ -228,6 +228,21 @@ await test('phone mode on auto-approves tap without an approval card', async () 
   assert.equal(approvalOf(h.events), undefined, 'no card should be pushed')
 })
 
+// 4e-1) 自动化审批：跳过手机模式自动放行，超时一律拒绝（fail-closed）
+await test('automation approval bypasses phone auto-allow and rejects on timeout', async () => {
+  const h = makeHarness({ phoneMode: true, timeoutMs: 40 })
+  const outcome = await h.bridge.requestDeviceApproval({
+    toolName: 'phone_control',
+    args: { action: 'tap', payload: { x: 10, y: 20 } },
+    automation: true,
+  })
+  assert.equal(outcome, 'rejected')
+  const request = approvalOf(h.events)
+  assert.ok(request, 'automation must still ask the human')
+  assert.equal(request.automation, true)
+  assert.equal(request.timeoutOutcome, 'reject')
+})
+
 // 4f) run_plan 也已在校验层拆步，手机模式开启时整组直接放行
 await test('phone mode on auto-approves run_plan', async () => {
   const h = makeHarness({ phoneMode: true })

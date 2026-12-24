@@ -101,6 +101,31 @@ const collect = () => {
   pass('S5 tool approval notifies once per approval id')
 }
 
+// S5b：自动化审批卡带触发来源、风险与原因
+{
+  const { sent, send } = collect()
+  const notifier = createPhoneNotifier({ send })
+  notifier.notifyApproval({
+    id: 'ap-auto-1',
+    toolName: 'phone_control',
+    timeoutMs: 30_000,
+    timeoutOutcome: 'reject',
+    ruleId: 'rule-alarm',
+    automation: true,
+    risk: 'write',
+    reason: '规则命中：闹钟通知',
+    trigger: 'notification_posted · com.coloros.alarmclock · posted',
+  })
+  assert.equal(sent.length, 1)
+  assert.match(sent[0].title, /自动运行审批：规则 rule-alarm 请求使用 phone_control/)
+  assert.match(sent[0].body, /风险：写入操作/)
+  assert.match(sent[0].body, /原因：规则命中：闹钟通知/)
+  assert.match(sent[0].body, /触发：notification_posted · com\.coloros\.alarmclock · posted/)
+  assert.doesNotMatch(sent[0].body, /起床|闹钟响了/)
+  assert.match(sent[0].body, /超时未处理将自动拒绝/)
+  pass('S5b automation approval shows trigger source, risk and reason')
+}
+
 // S6：失败不抛异常（观察者绝不能打断宿主事件流）
 {
   const notifier = createPhoneNotifier({ send: () => { throw new Error('device gone') } })
