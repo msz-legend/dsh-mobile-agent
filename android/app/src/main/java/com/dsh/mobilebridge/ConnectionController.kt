@@ -15,8 +15,11 @@ import com.dsh.mobilebridge.control.ChannelLabel
 import com.dsh.mobilebridge.control.ChannelStore
 import com.dsh.mobilebridge.control.EventJournal
 import com.dsh.mobilebridge.control.NetworkMonitor
+import com.dsh.mobilebridge.control.OutboxStore
 import com.dsh.mobilebridge.control.PendingInstructionStore
+import com.dsh.mobilebridge.control.ReliableSender
 import com.dsh.mobilebridge.control.RouteSelector
+import com.dsh.mobilebridge.control.StateEventSender
 import com.dsh.mobilebridge.control.SubnetMatcher
 import com.dsh.mobilebridge.control.WebSocketManager
 import kotlinx.coroutines.CoroutineScope
@@ -63,6 +66,15 @@ object ConnectionController {
     private var networkMonitor: NetworkMonitor? = null
     private val pending = PendingInstructionStore()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** 出站事件可靠队列：跨通道切换/重连保留，进程重启后从 SQLite 恢复。 */
+    private var reliableSender: ReliableSender? = null
+
+    private fun reliableSender(ctx: Context): ReliableSender =
+        reliableSender ?: ReliableSender(OutboxStore(ctx), scope).also { reliableSender = it }
+
+    /** 电量/网络状态事件源；跟随连接生命周期启停。 */
+    private var stateEventSender: StateEventSender? = null
     private val routeLock = Any()
 
     @Volatile private var foreground = false
@@ -304,12 +316,17 @@ object ConnectionController {
                 },
                 onNotify = { frame -> deliverNotify(frame) },
                 onChannelsChanged = { onChannelsChangedFrame() },
+                onPersonalAgentState = { json -> com.dsh.mobilebridge.control.PersonalAgentBus.dispatchState(json) },
                 profileProvider = { profileJson(ctx) },
+                reliableSender = reliableSender(ctx),
             )
         wsManager = manager
+        com.dsh.mobilebridge.control.PersonalAgentBus.bind(manager::sendPersonalAgentFrame)
 
         AccessibilityServiceImpl.eventSender = { event -> manager.sendEvent(event) }
         NotificationEventService.eventSender.set { event -> manager.sendEvent(event) }
+        val stateSender = stateEventSender ?: StateEventSender(ctx).also { stateEventSender = it }
+        stateSender.start { event -> manager.sendEvent(event) }
 
         try {
             ContextCompat.startForegroundService(ctx, android.content.Intent(ctx, ConnectionService::class.java))
@@ -720,6 +737,7 @@ object ConnectionController {
                 notificationId = frame.notificationId,
                 ongoing = frame.ongoing,
                 sessionId = frame.sessionId,
+                approvalId = frame.approvalId,
             )
         } catch (e: Exception) {
             Log.w(TAG, "phone notify show failed: ${e.message}")
@@ -748,6 +766,8 @@ object ConnectionController {
         watchdogJob = null
         wsManager?.disconnect()
         wsManager = null
+        com.dsh.mobilebridge.control.PersonalAgentBus.unbind()
+        reliableSender?.detach()
         // B-12：连接停止时清掉软恢复钩子，避免悬空回调打到新一轮恢复。
         onChannelsRefreshed = null
         activeBase = null
@@ -759,6 +779,8 @@ object ConnectionController {
         networkMonitor = null
         AccessibilityServiceImpl.eventSender = null
         NotificationEventService.eventSender.set(null)
+        stateEventSender?.stop()
+        stateEventSender = null
         lastStatus = WebSocketManager.ConnectionStatus.DISCONNECTED
     }
 

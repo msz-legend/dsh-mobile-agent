@@ -54,6 +54,16 @@ data class ErrorInfo(
 data class EventFrame(
     val event: String,
     val payload: Map<String, Any?> = emptyMap(),
+    /** 出站事件的稳定 id：出站队列重试时复用，PC 端据此幂等去重。 */
+    val eventId: String? = null,
+)
+
+/** PC 对事件帧的确认（ack）：eventId 命中出站队列即标记已送达。 */
+data class AckFrame(
+    val sourceId: String?,
+    val eventId: String,
+    val receivedAt: Long?,
+    val duplicate: Boolean,
 )
 
 object FrameCodec {
@@ -104,6 +114,7 @@ object FrameCodec {
                     notificationId = if (json.has("notificationId")) json.optInt("notificationId", 0) else null,
                     ongoing = json.optBoolean("ongoing", false),
                     cancel = json.optBoolean("cancel", false),
+                    approvalId = json.optString("approvalId").ifEmpty { null },
                 )
             }
 
@@ -111,11 +122,29 @@ object FrameCodec {
                 ParsedFrame.ChannelsChanged
             }
 
+            // 事件 ACK：PC 已落库（duplicate=true 表示重发命中幂等）。
+            "ack" -> {
+                ParsedFrame.Ack(
+                    AckFrame(
+                        sourceId = json.optString("sourceId").ifEmpty { null },
+                        eventId = json.optString("eventId"),
+                        receivedAt = if (json.has("receivedAt")) json.optLong("receivedAt") else null,
+                        duplicate = json.optBoolean("duplicate", false),
+                    ),
+                )
+            }
+
+            // PC 推送的个人智能体状态快照与动作回执（字段白名单由 PC 端固定）。
+            "personal_agent_state" -> {
+                ParsedFrame.PersonalAgentState(json)
+            }
+
             "event" -> {
                 ParsedFrame.Event(
                     EventFrame(
                         event = json.optString("event", ""),
                         payload = json.optJSONObject("payload")?.toMap() ?: emptyMap(),
+                        eventId = json.optString("eventId").ifEmpty { null },
                     ),
                 )
             }
@@ -178,6 +207,7 @@ object FrameCodec {
                 put("type", "event")
                 put("event", event.event)
                 put("payload", JSONObject(event.payload))
+                event.eventId?.let { put("eventId", it) }
             }
         return json.toString()
     }
@@ -185,6 +215,28 @@ object FrameCodec {
     fun encodePing(): String = JSONObject().apply { put("type", "ping") }.toString()
 
     fun encodePong(): String = JSONObject().apply { put("type", "pong") }.toString()
+
+    /** 手机请求一次个人智能体状态快照；requestId 会随回执帧原样返回。 */
+    fun encodePersonalAgentStateRequest(requestId: String): String =
+        JSONObject().apply {
+            put("type", "personal_agent_state_request")
+            put("requestId", requestId)
+        }.toString()
+
+    /** 手机发起受控动作；extra 仅放决策/开关等必要字段，不放事件正文。 */
+    fun encodePersonalAgentAct(
+        requestId: String,
+        op: String,
+        targetId: String? = null,
+        extra: Map<String, Any?> = emptyMap(),
+    ): String =
+        JSONObject().apply {
+            put("type", "personal_agent_act")
+            put("requestId", requestId)
+            put("op", op)
+            if (targetId != null) put("targetId", targetId)
+            if (extra.isNotEmpty()) put("extra", JSONObject(extra))
+        }.toString()
 
     fun encodeScreenshotFrame(
         instructionId: String,
@@ -211,6 +263,16 @@ object FrameCodec {
             val frame: EventFrame,
         ) : ParsedFrame()
 
+        /** PC 确认事件已持久化；出站队列据此出队。 */
+        data class Ack(
+            val frame: AckFrame,
+        ) : ParsedFrame()
+
+        /** PC 推送的个人智能体状态快照与动作回执（只读 JSONObject，按白名单取字段）。 */
+        data class PersonalAgentState(
+            val json: JSONObject,
+        ) : ParsedFrame()
+
         /** PC 指令：手机切换到指定通道 base（白名单校验在 WebSocketManager 侧）。 */
         data class SwitchChannel(
             val base: String,
@@ -228,6 +290,7 @@ object FrameCodec {
             val notificationId: Int?,
             val ongoing: Boolean,
             val cancel: Boolean = false,
+            val approvalId: String? = null,
         ) : ParsedFrame()
 
         /** PC 广播：通道列表可能已过期（PC 换网/换 LAN IP/隧道地址变化），手机应重拉并重选路。 */

@@ -59,6 +59,10 @@ class WebSocketManager(
     private val onNotify: ((NotifyFrame) -> Unit)? = null,
     /** PC 广播通道变化（channels_changed）：宿主重拉通道列表并重选路。 */
     private val onChannelsChanged: (() -> Unit)? = null,
+    /** PC 推送的个人智能体状态快照与动作回执（已认证连接上的只读数据面帧）。 */
+    private val onPersonalAgentState: ((org.json.JSONObject) -> Unit)? = null,
+    /** 出站事件可靠队列：连上重放、收到 ACK 出队、断线保留。 */
+    private val reliableSender: ReliableSender? = null,
 ) {
     enum class ConnectionStatus { CONNECTING, CONNECTED, DISCONNECTED, RECONNECTING }
 
@@ -73,6 +77,7 @@ class WebSocketManager(
         val notificationId: Int?,
         val ongoing: Boolean,
         val cancel: Boolean = false,
+        val approvalId: String? = null,
     )
 
     private val seenNotifySeq = LinkedHashSet<Long>()
@@ -132,6 +137,7 @@ class WebSocketManager(
     fun disconnect() {
         intentionalDisconnect = true
         generation++ // 让当前 socket 的迟到回调全部失效
+        reliableSender?.detach()
         currentStatus = ConnectionStatus.DISCONNECTED
         synchronized(connectionLock) {
             connectJob?.cancel()
@@ -164,6 +170,7 @@ class WebSocketManager(
             generation++
             webSocket?.cancel()
             webSocket = null
+            reliableSender?.detach()
             reconnectAttempt = 0
             currentStatus = ConnectionStatus.RECONNECTING
             connectJob =
@@ -211,6 +218,7 @@ class WebSocketManager(
                         EventJournal.record("ws-open", wsUrl)
                         Log.i(TAG, "WebSocket connected: $wsUrl")
                         startAppHeartbeat(ws)
+                        reliableSender?.attach { text -> ws.send(text) }
                         // 画像上报：best-effort，失败不影响控制通道。
                         try {
                             profileProvider?.invoke()?.let { json ->
@@ -260,10 +268,12 @@ class WebSocketManager(
                         if (response?.code == 401) {
                             intentionalDisconnect = true
                             webSocket = null
+                            reliableSender?.detach()
                             scope.launch(Dispatchers.Main) { onUnauthorized?.invoke() }
                             return
                         }
                         webSocket = null
+                        reliableSender?.detach()
                         scheduleReconnect()
                     }
 
@@ -274,6 +284,7 @@ class WebSocketManager(
                     ) {
                         if (gen != generation || intentionalDisconnect) return
                         webSocket = null
+                        reliableSender?.detach()
                         if (!intentionalDisconnect) scheduleReconnect()
                     }
                 },
@@ -313,12 +324,24 @@ class WebSocketManager(
                 dispatchNotify(parsed)
             }
 
+            is FrameCodec.ParsedFrame.Ack -> {
+                reliableSender?.onAck(parsed.frame.eventId)
+            }
+
             is FrameCodec.ParsedFrame.ChannelsChanged -> {
                 Log.i(TAG, "channels_changed received")
                 try {
                     onChannelsChanged?.invoke()
                 } catch (e: Exception) {
                     Log.e(TAG, "onChannelsChanged callback failed", e)
+                }
+            }
+
+            is FrameCodec.ParsedFrame.PersonalAgentState -> {
+                try {
+                    onPersonalAgentState?.invoke(parsed.json)
+                } catch (e: Exception) {
+                    Log.e(TAG, "onPersonalAgentState callback failed", e)
                 }
             }
 
@@ -340,6 +363,7 @@ class WebSocketManager(
                 notificationId = parsed.notificationId,
                 ongoing = parsed.ongoing,
                 cancel = parsed.cancel,
+                approvalId = parsed.approvalId,
             )
         if (frame.seq > 0L) {
             if (seenNotifySeq.contains(frame.seq)) {
@@ -469,6 +493,7 @@ class WebSocketManager(
                         Log.w(TAG, "2 app-layer pings without pong, reconnecting")
                         generation++
                         webSocket = null
+                        reliableSender?.detach()
                         ws.cancel()
                         markActivity()
                         scheduleReconnect()
@@ -543,11 +568,29 @@ class WebSocketManager(
 
     /** Send an event frame (phone -> PC only). Called by AccessibilityServiceImpl. */
     fun sendEvent(event: EventFrame) {
+        val sender = reliableSender
+        if (sender != null) {
+            // 先落盘再发送：断线/进程被杀都不丢，重连后按序重放。
+            sender.submit(event)
+            return
+        }
         val ws = webSocket
         if (ws != null) {
             send(ws, FrameCodec.encodeEvent(event))
         } else {
             Log.d(TAG, "No WebSocket; dropped event: ${event.event}")
+        }
+    }
+
+    /** 在已认证控制连接上发送一帧个人智能体数据面文本；离线返回 false，不缓存。 */
+    fun sendPersonalAgentFrame(text: String): Boolean {
+        val ws = webSocket ?: return false
+        return try {
+            ws.send(text)
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "sendPersonalAgentFrame failed", e)
+            false
         }
     }
 
