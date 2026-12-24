@@ -290,6 +290,41 @@ test('任务进入死信时触发告警回调', async () => {
   assert.equal(dead[0].errorCode, 'boom')
 })
 
+test('失败 run 进死信后桌面、手机与收件箱同时收到失败卡片', async () => {
+  await withAgent({
+    agentOptions: { dailyRunBudget: 1 },
+    run: async ({ agent, eventStore, notified, phoneNotified }) => {
+      await agent.handle(alarmEvent)
+      const first = await agent.worker.tick()
+      assert.deepEqual(first.map((item) => item.status), ['succeeded'])
+      // 预算已在门面入队检查处耗尽：直接往队列塞一个任务，
+      // 让 worker 在执行前预算复查时按永久失败（terminal）收尾，走真实死信投递路径。
+      eventStore.enqueueJob({ jobType: 'agent-run', payload: { ruleId: rule.id, prompt: '预算耗尽后的迟到任务' } })
+      const processed = await agent.worker.tick()
+      assert.deepEqual(processed.map((item) => item.status), ['dead'])
+      const [job] = eventStore.listJobs({ status: 'dead' })
+      assert.ok(job, 'job should end in dead letter')
+
+      // 桌面失败卡片。
+      const card = notified.find((payload) => payload.outcome === 'job-dead')
+      assert.ok(card, 'desktop failure card should be delivered')
+      assert.equal(card.jobId, job.id)
+      assert.equal(card.errorCode, 'budget-exceeded')
+      // 手机失败卡片（首轮成功已占一条，按内容挑出失败卡片）。
+      const phoneCard = phoneNotified.find((payload) => /死信/.test(payload.body ?? ''))
+      assert.ok(phoneCard, 'phone failure card should be delivered')
+      assert.equal(phoneCard.title, '个人智能体')
+      assert.match(phoneCard.body, new RegExp(`任务 ${job.id} `))
+      // 收件箱失败卡片（kind failure，带规则关联）。
+      const failure = eventStore.listInbox().find((item) => item.kind === 'failure')
+      assert.ok(failure, 'inbox failure card should be delivered')
+      assert.equal(failure.ruleId, rule.id)
+      assert.equal(failure.title, `任务失败：${rule.id}`)
+      assert.match(failure.body, /死信/)
+    },
+  })
+})
+
 test('重放死信会写入审计链', async () => {
   await withAgent({
     run: async ({ agent, eventStore }) => {
