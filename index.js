@@ -16,6 +16,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { lookup } from 'node:dns/promises'
 
 import { createStore } from './lib/store.js'
 import { createAgentRouter } from './lib/agent-router.js'
@@ -34,6 +35,21 @@ import { createControlPlane } from './lib/control-plane.js'
 import { createPhoneProfileStore } from './lib/phone-profile.js'
 import { createAppMemoryStore } from './lib/app-memory-store.js'
 import { createPersonalAgent } from './lib/personal-agent.js'
+import { createLlmClient } from './lib/personal-agent/llm-client.js'
+import { createAgentRuntime } from './lib/personal-agent/agent-runtime.js'
+import { createMcpHub, parseMcpServerConfig } from './lib/personal-agent/mcp-hub.js'
+import { createActionExecutor } from './lib/personal-agent/action-executor.js'
+import { createAutomationGrants } from './lib/personal-agent/automation-grants.js'
+import { createScheduler } from './lib/personal-agent/scheduler.js'
+import { createCalendarPoller } from './lib/personal-agent/calendar-source.js'
+import { createConnectorRegistry } from './lib/personal-agent/connector-registry.js'
+import { createHttpConnector } from './lib/personal-agent/http-connector.js'
+import { createImapClient, createEmailConnector } from './lib/personal-agent/email-connector.js'
+import { createTelegramConnector } from './lib/personal-agent/im-bot.js'
+import { createEventStore } from './lib/personal-agent/event-store.js'
+import { classifyActionRisk } from './lib/personal-agent/policy-engine.js'
+import { summarizeTrigger } from './lib/personal-agent/event-envelope.js'
+import { createSecretResolver, loadSecretsFile } from './lib/personal-agent/secrets.js'
 import { planStep as orchestratorPlanStep, finalizeLearning } from './lib/learning-orchestrator.js'
 import { buildFromDemonstration } from './lib/demonstration-recorder.js'
 import { createPlanRunner } from './lib/plan-runner.js'
@@ -71,6 +87,7 @@ import { createHostLogin } from './lib/host-login.js'
 import { resolveLaunchUrl } from './lib/host-launch-url.js'
 import { registerRoutes, DEVICE_COOKIE } from './lib/routes.js'
 import { createPhoneNotifier } from './lib/phone-notify.js'
+import { createMobilePersonalAgentBridge } from './lib/personal-agent/mobile-bridge.js'
 import { lanAddresses, resolvePublicBase } from './lib/tunnel.js'
 import { installIndexInjection } from './lib/index-inject.js'
 
@@ -1798,6 +1815,7 @@ export function apply(ctx, raw) {
   if (typeof ctx.provide === 'function') ctx.provide('dshMobileBridgeAgentRouter', agentRouter)
   // 会话级手机模式状态源：必须在 registerPhoneModePrompt / registerPhoneToolGate /
   // createApprovalBridge 之前就位，否则它们拿到的判定全是「关闭」。
+  const personalAgentAutomationGrantsRef = { current: null }
   attachPhoneModeStore(createPhoneModeStore({ store, log }))
   // 欢迎卡（要 Star）的展示节奏：首次弹一次 → 第 3 天补一次 → 永久停。
   // 落盘到 <storeDir>/onboarding.json，避免宿主端口变化清空 localStorage 后重复弹卡。
@@ -1832,8 +1850,24 @@ export function apply(ctx, raw) {
   }
 
   // 审批桥接：Host 侧唯一需要真正参与宿主逻辑的模块。
+  let mobilePersonalAgentBridge
+  const broadcastMobileState = () => {
+    try {
+      mobilePersonalAgentBridge?.broadcastState()
+    } catch (error) {
+      log('mobile personal agent state broadcast failed:', error?.message ?? error)
+    }
+  }
   const bridge = createApprovalBridge({
     config, hub, always, args, origins, log, getTitle: sessionTitleOf,
+    // 自动化「始终允许」规则：事件库稍后创建，用惰性引用接入。
+    automationGrants: {
+      add: (target) => personalAgentAutomationGrantsRef.current?.add?.(target),
+      find: (target) => personalAgentAutomationGrantsRef.current?.find?.(target) ?? null,
+      list: (options) => personalAgentAutomationGrantsRef.current?.list?.(options) ?? [],
+      revoke: (id) => personalAgentAutomationGrantsRef.current?.revoke?.(id) === true,
+      revokeForRule: (ruleId) => personalAgentAutomationGrantsRef.current?.revokeForRule?.(ruleId) ?? 0,
+    },
     // 审批卡出现时同时推给已配对 App（点通知直接处理），由后面的 phoneNotifier 提供。
     notifyPhone: (payload) => phoneNotifier.notifyApproval(payload),
     // PC 侧静默撤回审批（探针 purge）时撤下手机上的同槽审批卡片，保持两端状态一致。
@@ -1853,6 +1887,7 @@ export function apply(ctx, raw) {
           sessionId: sessionId === '' ? undefined : sessionId,
           notificationId,
         })
+        broadcastMobileState()
       } catch (error) {
         log('approval timeout settle notify failed:', error?.message ?? error)
       }
@@ -1891,8 +1926,192 @@ export function apply(ctx, raw) {
    * Personal Agent（MVP）：默认空规则 + shadow 模式。规则只存本机 PC。
    * 事件入口挂在 controlPlane 的 type:'event' 分支；执行复用 planRunner 的审批门。
    */
+  const episodeRetentionDays = Number(process.env.DSH_PERSONAL_AGENT_EPISODE_RETENTION_DAYS)
+  const eventRetentionDays = Number(process.env.DSH_PERSONAL_AGENT_RETENTION_DAYS)
+  const maxEvents = Number(process.env.DSH_PERSONAL_AGENT_MAX_EVENTS)
+  const maxInboxItems = Number(process.env.DSH_PERSONAL_AGENT_MAX_INBOX_ITEMS)
+  const personalAgentEventStore = createEventStore({
+    filePath: path.join(storeDir, 'personal-agent.sqlite'),
+    log,
+    ...(Number.isFinite(episodeRetentionDays) && episodeRetentionDays >= 0
+      ? { episodeRetentionMs: Math.floor(episodeRetentionDays * 24 * 60 * 60 * 1000) }
+      : {}),
+    ...(Number.isFinite(eventRetentionDays) && eventRetentionDays >= 1
+      ? { retentionMs: Math.floor(eventRetentionDays * 24 * 60 * 60 * 1000) }
+      : {}),
+    ...(Number.isFinite(maxEvents) && maxEvents >= 100 ? { maxEvents: Math.floor(maxEvents) } : {}),
+    ...(Number.isFinite(maxInboxItems) && maxInboxItems >= 10 ? { maxInboxItems: Math.floor(maxInboxItems) } : {}),
+  })
+  // 重启后：只读调用可以安全重放，写操作保留占位，宁可失败也不重复副作用。
+  personalAgentEventStore.recoverInterrupted('interrupted-by-restart', {
+    isReplayable: (action) => classifyActionRisk(action) === 'read',
+  })
+  ctx.effect(() => () => personalAgentEventStore.close(), 'DSH Mobile Agent: personal agent event store')
+  const personalAgentAutomationGrants = createAutomationGrants({ eventStore: personalAgentEventStore, log })
+  personalAgentAutomationGrantsRef.current = personalAgentAutomationGrants
+
+  /**
+   * 模型服务懒解析：ctx.inject 可能异步就绪，调用时才读；
+   * 宿主没有挂载 llm 时，任务会以 llm-unavailable 失败并进入重试，而不是让插件启动失败。
+   */
+  const personalAgentHost = { llm: null, agentDefaultModel: null }
+  try {
+    if (typeof ctx.inject === 'function') {
+      ctx.inject(['llm', 'agentDefaultModel'], (scoped) => {
+        if (scoped?.llm) personalAgentHost.llm = scoped.llm
+        if (scoped?.agentDefaultModel) personalAgentHost.agentDefaultModel = scoped.agentDefaultModel
+      })
+    }
+  } catch {
+    /* 宿主未挂载：保留空实现，任务失败后重试。 */
+  }
+
+  const personalAgentLlm = createLlmClient({
+    llm: {
+      stream: (...args) => {
+        const target = personalAgentHost.llm
+        if (!target || typeof target.stream !== 'function') {
+          throw Object.assign(new Error('ctx.llm is not available'), { code: 'llm-unavailable' })
+        }
+        return target.stream(...args)
+      },
+    },
+    agentDefaultModel: {
+      currentSelection: () => personalAgentHost.agentDefaultModel?.currentSelection?.() ?? null,
+    },
+    log,
+  })
+  // 连接器能力登记表（PRD M6-F6）：只读优先，写能力默认标记 write 供策略与审计使用。
+  const personalAgentConnectors = createConnectorRegistry()
+  // MCP 连接器：默认不配置；只有显式给出服务清单才拉起外部进程，单个服务失败不影响其余。
+  let personalAgentMcpHub = null
+  try {
+    const mcpServers = parseMcpServerConfig(process.env.DSH_PERSONAL_AGENT_MCP_SERVERS ?? null)
+    if (mcpServers.length > 0) {
+      personalAgentMcpHub = createMcpHub({ servers: mcpServers, log })
+      void personalAgentMcpHub.startAll().catch((error) => {
+        log(`personal-agent: MCP 启动失败：${error?.message ?? error}`)
+      })
+      personalAgentConnectors.setStatus('mcp', 'scheduled')
+      ctx.effect(
+        () => () => {
+          void personalAgentMcpHub?.closeAll()
+        },
+        'DSH Mobile Agent: personal agent mcp hub',
+      )
+    }
+  } catch (error) {
+    log(`personal-agent: MCP 配置无效，已忽略：${error?.message ?? error}`)
+  }
+  const personalAgentRuntime = createAgentRuntime({
+    llmClient: personalAgentLlm,
+    eventStore: personalAgentEventStore,
+    mcpHub: personalAgentMcpHub,
+    // 成本估算牌价（美元/百万 token）：JSON 数组或对象，例如
+    // [{"provider":"openai","model":"gpt-...","inputPerMillion":1,"outputPerMillion":2}]
+    modelPricing: (() => {
+      const raw = process.env.DSH_PERSONAL_AGENT_MODEL_PRICING
+      if (!raw) return null
+      try {
+        return JSON.parse(raw)
+      } catch (error) {
+        log(`personal-agent: invalid DSH_PERSONAL_AGENT_MODEL_PRICING, ignored: ${error?.message ?? error}`)
+        return null
+      }
+    })(),
+    // 停用的技能对模型工具同样不可见，与规则动作保持一致。
+    resolveSkill: (id) => {
+      const skill = personalAgentEventStore.getSkill(id)
+      return skill === null || skill.enabled === false ? null : skill
+    },
+    log,
+  })
+  // 审批等待期间释放 worker 的并发名额：执行器只在运行进入/退出审批时回调，
+  // 这里把 runId 映射回任务 id。门面（及 worker）稍后创建，用可变引用兜住。
+  const personalAgentWorkerRef = { current: null }
+  // 自动化动作不经会话级 phone mode：sessionId 传空、automation 标记强制审批超时 fail-closed。
+  const personalAgentExecutor = createActionExecutor({
+    eventStore: personalAgentEventStore,
+    automationGrants: personalAgentAutomationGrants,
+    executeAction: async ({ action, args, runId, stepId, fingerprint, ruleId, trigger, autoApproved, signal }) =>
+      planRunner.run({
+        plan: { steps: [{ cap: action, args }] },
+        callId: `personal-agent-${runId}-${stepId}`,
+        deviceId: null,
+        sessionId: '',
+        automation: true,
+        fingerprint,
+        ruleId,
+        trigger,
+        autoApproved: autoApproved === true,
+        signal,
+      }),
+    log,
+    onRunStateChange: (runId, status) => {
+      const jobId = personalAgentEventStore.getRun?.(runId)?.jobId
+      if (jobId === undefined || jobId === null) return
+      const worker = personalAgentWorkerRef.current
+      if (status === 'waiting_approval') worker?.markWaiting?.(jobId)
+      else worker?.markRunning?.(jobId)
+    },
+  })
+
+  // 日历轮询器在门面之后创建；健康摘要通过闭包读取它，未配置时保持为空。
+  let personalAgentCalendar = null
+  // 调度器同样在门面之后创建；健康摘要通过闭包读取，未就绪时返回空。
+  let personalAgentSchedulerRef = null
+  // 密钥引用：配置里只写 secret:NAME / env:NAME，值来自密钥文件或环境变量。
+  const personalAgentSecretResolver = createSecretResolver({
+    env: process.env,
+    secrets:
+      typeof process.env.DSH_PERSONAL_AGENT_SECRETS_FILE === 'string'
+        ? loadSecretsFile(process.env.DSH_PERSONAL_AGENT_SECRETS_FILE)
+        : {},
+  })
   const personalAgent = createPersonalAgent({
     log,
+    eventStore: personalAgentEventStore,
+    agentRuntime: personalAgentRuntime,
+    actionExecutor: personalAgentExecutor,
+    automationGrants: personalAgentAutomationGrants,
+    connectorRegistry: personalAgentConnectors,
+    webhookSecret:
+      personalAgentSecretResolver.resolve(process.env.DSH_PERSONAL_AGENT_WEBHOOK_SECRET ?? null) ?? null,
+    // 每分钟最多触发的规则动作数；设为 0 关闭限流。
+    rateLimitPerMinute: Number.isFinite(Number(process.env.DSH_PERSONAL_AGENT_RATE_LIMIT_PER_MINUTE))
+      ? Number(process.env.DSH_PERSONAL_AGENT_RATE_LIMIT_PER_MINUTE)
+      : 60,
+    // 长结果落盘目录；未配置时只回投截断后的摘要。
+    artifactsDir: path.join(storeDir, 'artifacts'),
+    // 免打扰时间窗（如 "23:00-07:00"）：只静音手机结果推送，Inbox 与死信告警不受影响。
+    quietHours: process.env.DSH_PERSONAL_AGENT_QUIET_HOURS ?? null,
+    // 同 correlationId / 同来源连发事件的去抖窗口（毫秒，0 关闭）。
+    debounceWindowMs: Number.isFinite(Number(process.env.DSH_PERSONAL_AGENT_DEBOUNCE_WINDOW_MS))
+      ? Math.max(0, Number(process.env.DSH_PERSONAL_AGENT_DEBOUNCE_WINDOW_MS))
+      : 0,
+    // 指标超阈值告警（PRD M8-F4）：JSON，如 {"maxFailureRate":0.5,"maxQueueDepth":20}。
+    alertThresholds: (() => {
+      const raw = process.env.DSH_PERSONAL_AGENT_ALERT_THRESHOLDS
+      if (!raw) return null
+      try {
+        const parsed = JSON.parse(raw)
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null
+      } catch {
+        return null
+      }
+    })(),
+    skillSigningKey: process.env.DSH_PERSONAL_AGENT_SKILL_SIGNING_KEY ?? null,
+    // 出站 webhook 的 DNS 解析：拒绝解析到内网/环回地址的主机，防 DNS 重绑定。
+    resolveHost: (host) => lookup(host, { all: true }),
+    mcpHub: personalAgentMcpHub,
+    extraHealth: () => ({
+      websocketOnline: (controlPlane?.onlineDeviceIds?.() ?? []).length > 0,
+      ...(personalAgentCalendar === null ? {} : { calendar: personalAgentCalendar.lastResult() }),
+      ...(personalAgentSchedulerRef === null ? {} : { scheduler: personalAgentSchedulerRef.list() }),
+    }),
+    // controlPlane 在本函数稍后才创建；回调只在任务执行时调用，此时已初始化。
+    // 结果回投用可靠通道：手机离线时暂存，重连后冲刷，不静默丢失。
+    notifyPhone: (payload) => controlPlane?.notifyPhoneReliable?.(payload) ?? controlPlane?.notifyPhone?.(payload),
     notify: (payload) => {
       hub.broadcast(payload)
     },
@@ -1905,9 +2124,205 @@ export function apply(ctx, raw) {
         callId: `personal-agent-${plan.ruleId ?? 'rule'}`,
         deviceId: null,
         sessionId,
+        automation: plan.automation === true,
+        ruleId: plan.ruleId ?? null,
+        trigger: summarizeTrigger(plan.event),
       })
     },
   })
+
+  personalAgentWorkerRef.current = personalAgent.worker ?? null
+  personalAgent.worker?.start()
+  // 重启后只重排没有副作用的中断运行；有写操作或审批痕迹的运行留给人工决定（retryRun 需 force）。
+  try {
+    const resumed = personalAgent.resumeInterruptedJobs?.()
+    if (resumed !== undefined && (resumed.resumed.length > 0 || resumed.skipped.length > 0)) {
+      log?.info?.(`[personal-agent] restart recovery: resumed=${resumed.resumed.length} skipped=${resumed.skipped.length}`)
+    }
+  } catch (error) {
+    log?.warn?.(`[personal-agent] restart recovery failed: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  ctx.effect(
+    () => () => {
+      personalAgent.worker?.stop()
+    },
+    'DSH Mobile Agent: personal agent job worker',
+  )
+
+  const personalAgentScheduler = createScheduler({
+    rulesStore: personalAgent.rulesStore,
+    handleEnvelope: (env) => personalAgent.handleScheduledEnvelope(env),
+    eventStore: personalAgentEventStore,
+    log,
+  })
+  personalAgentSchedulerRef = personalAgentScheduler
+  personalAgentScheduler.start()
+  ctx.effect(() => () => personalAgentScheduler.stop(), 'DSH Mobile Agent: personal agent scheduler')
+
+  // 日历连接器（可选）：配置 ICS 地址后定时拉取，把窗口内的会议投递成 webhook 事件（payload.kind = 'calendar'）。
+  const calendarUrl = personalAgentSecretResolver.resolve(process.env.DSH_PERSONAL_AGENT_CALENDAR_URL ?? null)
+  if (typeof calendarUrl === 'string' && calendarUrl !== '') {
+    const calendarMinutes = Number(process.env.DSH_PERSONAL_AGENT_CALENDAR_INTERVAL_MINUTES)
+    const calendarPoller = createCalendarPoller({
+      url: calendarUrl,
+      ...(Number.isFinite(calendarMinutes) && calendarMinutes >= 1
+        ? { intervalMs: Math.min(1440, Math.floor(calendarMinutes)) * 60_000 }
+        : {}),
+      eventStore: personalAgentEventStore,
+      ingest: (item) =>
+        personalAgent.ingestExternal({
+          sourceId: 'calendar',
+          eventId: `${item.uid}@${item.start}`,
+          kind: 'calendar',
+          occurredAt: item.start,
+          payload: { uid: item.uid, start: item.start, end: item.end, allDay: item.allDay, summary: item.summary, location: item.location },
+        }),
+      log,
+    })
+    personalAgentCalendar = calendarPoller
+    personalAgentConnectors.setStatus('calendar-ics', 'scheduled')
+    calendarPoller.start()
+    ctx.effect(() => () => calendarPoller.stop(), 'DSH Mobile Agent: personal agent calendar poller')
+  }
+
+  // 只读 HTTP 连接器（可选）：定时 GET 公网 https JSON/文本，归一化为外部事件。
+  const httpConnectorUrls = (() => {
+    const raw = process.env.DSH_PERSONAL_AGENT_HTTP_CONNECTOR_URLS
+    if (!raw) return []
+    try {
+      const parsed = JSON.parse(raw)
+      return Array.isArray(parsed) ? parsed.filter((url) => typeof url === 'string' && url.startsWith('https://')).slice(0, 10) : []
+    } catch {
+      return []
+    }
+  })()
+  if (httpConnectorUrls.length > 0) {
+    const httpConnector = createHttpConnector({ resolveHost: (host) => lookup(host, { all: true }) })
+    const httpMinutes = Number(process.env.DSH_PERSONAL_AGENT_HTTP_CONNECTOR_INTERVAL_MINUTES)
+    const httpIntervalMs = Math.min(1440, Number.isFinite(httpMinutes) && httpMinutes >= 1 ? Math.floor(httpMinutes) : 15) * 60_000
+    let polling = false
+    const pollOnce = async () => {
+      if (polling) return
+      polling = true
+      try {
+        for (const url of httpConnectorUrls) {
+          try {
+            await httpConnector.poll({ url, agent: personalAgent })
+            personalAgentConnectors.setStatus('http-read', 'ok')
+          } catch (error) {
+            personalAgentConnectors.setStatus('http-read', error?.code ?? 'poll-failed')
+            log(`personal-agent: HTTP 连接器拉取失败：${error?.message ?? error}`)
+          }
+        }
+      } finally {
+        polling = false
+      }
+    }
+    const httpTimer = setInterval(() => void pollOnce(), httpIntervalMs)
+    httpTimer.unref?.()
+    ctx.effect(() => () => clearInterval(httpTimer), 'DSH Mobile Agent: personal agent http connector')
+    personalAgentConnectors.setStatus('http-read', 'scheduled')
+    void pollOnce()
+  }
+
+  // 只读邮件连接器（可选）：IMAP 轮询未读邮件头部，投成外部事件（payload.kind 见 email-unread 规则）。
+  const emailHost = process.env.DSH_PERSONAL_AGENT_EMAIL_HOST ?? ''
+  if (emailHost !== '') {
+    const emailPassword = personalAgentSecretResolver.resolve(
+      process.env.DSH_PERSONAL_AGENT_EMAIL_PASSWORD ?? null,
+    )
+    const emailUser = process.env.DSH_PERSONAL_AGENT_EMAIL_USER ?? ''
+    if (typeof emailPassword !== 'string' || emailPassword === '' || emailUser === '') {
+      personalAgentConnectors.setStatus('email-imap', 'missing-credentials')
+      log('personal-agent: 邮件连接器缺少 DSH_PERSONAL_AGENT_EMAIL_USER 或可用的 DSH_PERSONAL_AGENT_EMAIL_PASSWORD（支持 env:/secret: 引用），已跳过')
+    } else {
+      try {
+        const emailClient = createImapClient({
+          host: emailHost,
+          port: Number(process.env.DSH_PERSONAL_AGENT_EMAIL_PORT) || (process.env.DSH_PERSONAL_AGENT_EMAIL_TLS === '0' ? 143 : 993),
+          tls: process.env.DSH_PERSONAL_AGENT_EMAIL_TLS !== '0',
+          user: emailUser,
+          password: emailPassword,
+          mailbox: process.env.DSH_PERSONAL_AGENT_EMAIL_MAILBOX ?? 'INBOX',
+          log,
+        })
+        const emailConnector = createEmailConnector({ client: emailClient, agent: personalAgent, log })
+        const emailMinutes = Number(process.env.DSH_PERSONAL_AGENT_EMAIL_INTERVAL_MINUTES)
+        const emailIntervalMs = Math.min(1440, Number.isFinite(emailMinutes) && emailMinutes >= 1 ? Math.floor(emailMinutes) : 10) * 60_000
+        let emailPolling = false
+        const emailPollOnce = async () => {
+          if (emailPolling) return
+          emailPolling = true
+          try {
+            const result = await emailConnector.poll()
+            personalAgentConnectors.setStatus('email-imap', result.ok === true ? 'ok' : `poll-failed:${result.error}`)
+            if (result.ok !== true) log(`personal-agent: 邮件轮询失败：${result.error}`)
+          } catch (error) {
+            personalAgentConnectors.setStatus('email-imap', error?.code ?? 'poll-failed')
+            log(`personal-agent: 邮件轮询异常：${error?.message ?? error}`)
+          } finally {
+            emailPolling = false
+          }
+        }
+        const emailTimer = setInterval(() => void emailPollOnce(), emailIntervalMs)
+        emailTimer.unref?.()
+        ctx.effect(() => () => clearInterval(emailTimer), 'DSH Mobile Agent: personal agent email connector')
+        personalAgentConnectors.setStatus('email-imap', 'scheduled')
+        void emailPollOnce()
+      } catch (error) {
+        personalAgentConnectors.setStatus('email-imap', error?.code ?? 'invalid-config')
+        log(`personal-agent: 邮件连接器配置无效：${error?.message ?? error}`)
+      }
+    }
+  } else {
+    personalAgentConnectors.setStatus('email-imap', 'disabled')
+  }
+
+  // IM Bot 连接器（可选）：Telegram 长轮询只读入站；出站回复需单独显式开关，开启后按写能力重新登记。
+  const telegramToken = personalAgentSecretResolver.resolve(
+    process.env.DSH_PERSONAL_AGENT_TELEGRAM_TOKEN ?? null,
+  )
+  if (typeof telegramToken === 'string' && telegramToken !== '') {
+    const telegramChats = (process.env.DSH_PERSONAL_AGENT_TELEGRAM_CHATS ?? '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter((item) => /^-?\d{1,20}$/.test(item))
+    const telegramOutbound = process.env.DSH_PERSONAL_AGENT_TELEGRAM_OUTBOUND === '1'
+    if (telegramChats.length === 0) {
+      personalAgentConnectors.setStatus('telegram-bot', 'missing-allowlist')
+      log('personal-agent: IM 连接器缺少 DSH_PERSONAL_AGENT_TELEGRAM_CHATS（逗号分隔的会话 id 白名单），已跳过')
+    } else {
+      try {
+        if (telegramOutbound) {
+          // 出站回复是写行为：重新登记为 write 能力，注册表自检会强制风险为 write。
+          personalAgentConnectors.register({
+            id: 'telegram-bot',
+            kind: 'im',
+            capabilities: ['read', 'write'],
+            scopes: ['im:read', 'im:send'],
+            credentials: { required: true, envVar: 'DSH_PERSONAL_AGENT_TELEGRAM_TOKEN' },
+            risk: 'write',
+            rateLimitPerMinute: 60,
+          })
+        }
+        const telegramConnector = createTelegramConnector({
+          token: telegramToken,
+          chatAllowlist: telegramChats,
+          agent: personalAgent,
+          outbound: telegramOutbound,
+          log,
+        })
+        personalAgentConnectors.setStatus('telegram-bot', telegramOutbound ? 'running-outbound' : 'running')
+        telegramConnector.start()
+        ctx.effect(() => telegramConnector.stop(), 'DSH Mobile Agent: personal agent telegram connector')
+      } catch (error) {
+        personalAgentConnectors.setStatus('telegram-bot', error?.code ?? 'invalid-config')
+        log(`personal-agent: IM 连接器配置无效：${error?.message ?? error}`)
+      }
+    }
+  } else {
+    personalAgentConnectors.setStatus('telegram-bot', 'disabled')
+  }
 
   if (typeof ctx.provide === 'function') ctx.provide('dshMobileBridgePersonalAgent', personalAgent)
 
@@ -1978,6 +2393,16 @@ export function apply(ctx, raw) {
   })
   const disposePhoneNotify = ctx.on('session/event', phoneNotifier.handle, { global: true })
   if (typeof disposePhoneNotify === 'function') ctx.effect(() => () => disposePhoneNotify())
+
+  // 手机端个人智能体页：经已认证控制通道读写脱敏摘要与受控动作，管理面仍为 loopback-only。
+  mobilePersonalAgentBridge = createMobilePersonalAgentBridge({
+    personalAgent,
+    approvals: bridge,
+    send: (deviceId, frame) => controlPlane.sendFrame(deviceId, frame),
+    onlineDeviceIds: () => controlPlane.onlineDeviceIds(),
+    log,
+  })
+  controlPlane.setMobilePersonalAgent(mobilePersonalAgentBridge)
 
   // 把画像注册为 agent 可读的只读工具（如宿主提供公开注册 API）。
   // 取 weakest mechanism：注册表缺失时静默降级为 ctx.provide + HTTP 入口，
@@ -2221,6 +2646,7 @@ export function apply(ctx, raw) {
         phoneControlTool,
         appMemory,
         personalAgent,
+        personalAgentArtifactsDir: path.join(storeDir, 'artifacts'),
         skillStore,
         skillRunner,
         // Tailscale 一键接入：把固定地址立即应用到运行中的 config，并清缓存让二维码即时更新。
