@@ -310,3 +310,44 @@ test('config 只暴露非敏感字段', async () => {
     assert.equal(typeof config.runTimeoutMs, 'number')
   })
 })
+
+test('同一来源短时间高频事件受规则速率上限约束（M3 验收）', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-facade-rate-'))
+  const eventStore = createEventStore({ filePath: join(dir, 'events.sqlite') })
+  const agent = createPersonalAgent({
+    rulesFilePath: join(dir, 'rules.json'),
+    eventStore,
+    notify: async () => {},
+    rateLimitPerMinute: 3,
+  })
+  try {
+    const added = await agent.upsertRule({
+      id: 'r1',
+      trigger: { event: 'webhook' },
+      action: { type: 'notify', title: 't', body: 'b' },
+      cooldownMs: 0,
+      mode: 'execute',
+    })
+    assert.equal(added.ok, true)
+
+    // 同一秒内来自同一来源的 20 条事件：令牌桶容量 3，前 3 次触发，其余 rate-limited。
+    const outcomes = []
+    for (let i = 0; i < 20; i++) {
+      const result = await agent.ingestExternal({ sourceId: 'ci', eventId: `evt-${i}`, kind: 'build' })
+      assert.equal(result.ok, true)
+      for (const decision of result.decisions) outcomes.push(decision.outcome)
+    }
+    const notified = outcomes.filter((outcome) => outcome === 'notified').length
+    const limited = outcomes.filter((outcome) => outcome === 'rate-limited').length
+    assert.equal(notified, 3)
+    assert.equal(limited, 17)
+
+    // 被限流的决策照常留痕，事件本身都已落库（20 个不同 eventId 不触发幂等去重）。
+    const decisions = eventStore.listDecisions({ limit: 100 }).filter((d) => d.ruleId === 'r1')
+    assert.equal(decisions.filter((d) => d.outcome === 'rate-limited').length, 17)
+    assert.equal(eventStore.stats().events, 20)
+  } finally {
+    eventStore.close()
+    await rm(dir, { recursive: true, force: true })
+  }
+})
