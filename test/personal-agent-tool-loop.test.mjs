@@ -298,12 +298,19 @@ test('输出 Schema 校验失败时回填 observation 并重试', async () => {
   assert.ok(String(llm.calls[1].prompt).includes('schema-invalid'))
 })
 
-test('输出 Schema 连续失败两次后以最后一次输出结束', async () => {
+test('输出 Schema 重试耗尽后整个 run 按失败收尾', async () => {
   const llm = scriptedLlm(['bad-1', 'bad-2', 'bad-3'])
-  const runtime = createAgentRuntime({ llmClient: llm })
-  const result = await runtime.run({ runId: 'run-schema-2', prompt: 't', outputSchema: { type: 'object' } })
+  const store = createEventStore({ filePath: ':memory:' })
+  const runtime = createAgentRuntime({ llmClient: llm, eventStore: store })
+  await assert.rejects(
+    () => runtime.run({ runId: 'run-schema-2', prompt: 't', outputSchema: { type: 'object' } }),
+    (error) => error.code === 'output-schema-invalid',
+  )
   assert.equal(llm.calls.length, 3)
-  assert.equal(result.output, 'bad-3')
+  const run = store.getRun('run-schema-2')
+  assert.equal(run.status, 'failed')
+  assert.equal(run.errorCode, 'output-schema-invalid')
+  store.close()
 })
 
 test('工具循环：MCP 工具经连接器执行并写审计链', async () => {
@@ -342,6 +349,19 @@ test('工具循环：MCP 未连接时拒绝并审计为 denied', async () => {
   const result = await runtime.run({ runId: 'run-mcp-off', prompt: '查一下', tools: ['mcp:demo:echo'], grant })
   assert.equal(result.output, '没连上。')
   assert.match(llm.calls[1].prompt, /mcp-unavailable/)
+})
+
+test('工具循环：MCP 超长结果截断并标注来源，全文不入模型上下文', async () => {
+  const longText = 'A'.repeat(900) + 'SECRET-TAIL'
+  const mcpHub = { callTool: async () => ({ text: longText }) }
+  const llm = scriptedLlm(['{"tool":"mcp:demo:echo","args":{}}', '已摘要。'])
+  const runtime = createAgentRuntime({ llmClient: llm, mcpHub })
+  const result = await runtime.run({ runId: 'run-mcp-trunc', prompt: '查一下', tools: ['mcp:demo:echo'], grant })
+  assert.equal(result.output, '已摘要。')
+  const secondPrompt = String(llm.calls[1].prompt)
+  assert.ok(secondPrompt.includes('[截断]'), '截断标记应出现在观察块中')
+  assert.ok(secondPrompt.includes('mcp:demo:echo'), '来源应出现在观察块中')
+  assert.equal(secondPrompt.includes('SECRET-TAIL'), false, '被截断的尾部不得进入模型上下文')
 })
 
 test('技能工具：已验证配方作为数据回填，未验证拒绝', async () => {

@@ -61,8 +61,9 @@ test('反馈写 Episode，always 生成待确认规则草稿，应用后为 shad
 
     const applied = await agent.applyFeedbackDraft(always.draft.id)
     assert.equal(applied.ok, true)
-    assert.equal(applied.rule.enabled, false)
-    assert.equal(applied.rule.mode, 'shadow')
+    // 应用即上线（PRD M4-F6）：草稿经用户确认后 enabled + execute，否则应用无可见效果。
+    assert.equal(applied.rule.enabled, true)
+    assert.equal(applied.rule.mode, 'execute')
     assert.equal((await agent.listRules()).length, 2)
     assert.equal(agent.listFeedbackDrafts({ status: 'pending' }).length, 0)
     assert.equal((await agent.applyFeedbackDraft(always.draft.id)).error, 'draft-already-settled')

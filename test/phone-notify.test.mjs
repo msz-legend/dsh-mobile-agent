@@ -115,12 +115,14 @@ const collect = () => {
     risk: 'write',
     reason: '规则命中：闹钟通知',
     trigger: 'notification_posted · com.coloros.alarmclock · posted',
+    grantScope: '有效期至 2026-12-24T00:00:00.000Z；工具 phone_get_state',
   })
   assert.equal(sent.length, 1)
   assert.match(sent[0].title, /自动运行审批：规则 rule-alarm 请求使用 phone_control/)
   assert.match(sent[0].body, /风险：写入操作/)
   assert.match(sent[0].body, /原因：规则命中：闹钟通知/)
   assert.match(sent[0].body, /触发：notification_posted · com\.coloros\.alarmclock · posted/)
+  assert.match(sent[0].body, /授权范围：有效期至 2026-12-24T00:00:00\.000Z；工具 phone_get_state/)
   assert.doesNotMatch(sent[0].body, /起床|闹钟响了/)
   assert.match(sent[0].body, /超时未处理将自动拒绝/)
   pass('S5b automation approval shows trigger source, risk and reason')

@@ -346,6 +346,12 @@ test('同一来源短时间高频事件受规则速率上限约束（M3 验收�
     const decisions = eventStore.listDecisions({ limit: 100 }).filter((d) => d.ruleId === 'r1')
     assert.equal(decisions.filter((d) => d.outcome === 'rate-limited').length, 17)
     assert.equal(eventStore.stats().events, 20)
+
+    // 决策可解释性：落库的决策 detail 里带条件逐项 explain（PRD M7-F2）。
+    const withExplain = decisions.filter((d) => d.detail?.explain !== undefined)
+    assert.equal(withExplain.length, decisions.length)
+    const explain = withExplain[0].detail.explain
+    assert.ok(Array.isArray(explain) && explain.length > 0, JSON.stringify(explain))
   } finally {
     eventStore.close()
     await rm(dir, { recursive: true, force: true })

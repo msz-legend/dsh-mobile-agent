@@ -195,6 +195,24 @@ test('记忆上下文：资料按置信度优先，与资料重复的 Episode �
   }
 })
 
+test('记忆上下文：显式条目压过高置信推断条目（PRD M5-F2）', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-memory-origin-'))
+  const store = createEventStore({ filePath: join(dir, 'm.sqlite') })
+  try {
+    // 推断条目置信度更高，但显式条目必须排在前。
+    store.setMemory({ key: 'inferred', value: '模型推断的偏好', confidence: 0.95 })
+    store.setMemory({ key: 'explicit', value: '用户亲口说的偏好', confidence: 0.3, origin: 'explicit' })
+    const read = store.getMemory('explicit')
+    assert.equal(read.origin, 'explicit')
+    assert.equal(store.getMemory('inferred').origin, 'inferred')
+    const memory = buildMemoryContext(store, 'x')
+    assert.deepEqual(memory.profile.map((item) => item.key), ['explicit', 'inferred'])
+  } finally {
+    store.close()
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 test('记忆上下文：空输入与缺省置信度', async () => {
   assert.equal(buildMemoryContext(null, 'x'), undefined)
   assert.equal(buildMemoryContext(undefined, 'x'), undefined)

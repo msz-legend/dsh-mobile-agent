@@ -2033,8 +2033,17 @@ export function apply(ctx, raw) {
   const personalAgentExecutor = createActionExecutor({
     eventStore: personalAgentEventStore,
     automationGrants: personalAgentAutomationGrants,
-    executeAction: async ({ action, args, runId, stepId, fingerprint, ruleId, trigger, autoApproved, signal }) =>
-      planRunner.run({
+    executeAction: async ({ action, args, runId, stepId, grant, fingerprint, ruleId, trigger, autoApproved, signal }) => {
+      // 授权范围摘要：自动化审批卡上直接展示边界（有效期 / 工具清单），用户不用翻规则。
+      const grantParts = []
+      if (grant?.expiresAt) {
+        const at = new Date(grant.expiresAt)
+        if (!Number.isNaN(at.getTime())) grantParts.push(`有效期至 ${at.toISOString()}`)
+      }
+      if (Array.isArray(grant?.allowedActions) && grant.allowedActions.length > 0) {
+        grantParts.push(`工具 ${grant.allowedActions.slice(0, 5).join(', ')}${grant.allowedActions.length > 5 ? ' 等' : ''}`)
+      }
+      return planRunner.run({
         plan: { steps: [{ cap: action, args }] },
         callId: `personal-agent-${runId}-${stepId}`,
         deviceId: null,
@@ -2043,9 +2052,11 @@ export function apply(ctx, raw) {
         fingerprint,
         ruleId,
         trigger,
+        grantScope: grantParts.length > 0 ? grantParts.join('；') : null,
         autoApproved: autoApproved === true,
         signal,
-      }),
+      })
+    },
     log,
     onRunStateChange: (runId, status) => {
       const jobId = personalAgentEventStore.getRun?.(runId)?.jobId
