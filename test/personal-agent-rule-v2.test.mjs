@@ -158,6 +158,10 @@ test('调度触发校验：间隔有下限、时刻格式严格、不能带事�
     withTrigger({ event: 'schedule', packageName: 'com.x', schedule: { everyMs: 60_000 } }).error,
     'schedule-trigger-no-event-fields',
   )
+  // 错过触发策略：合法值保留，非法值拒绝（PRD M3-F3）。
+  assert.equal(withTrigger({ event: 'schedule', schedule: { everyMs: 60_000, missPolicy: 'catch-up' } }).ok, true)
+  assert.equal(withTrigger({ event: 'schedule', schedule: { everyMs: 60_000, missPolicy: 'skip' } }).ok, true)
+  assert.equal(withTrigger({ event: 'schedule', schedule: { everyMs: 60_000, missPolicy: 'explode' } }).error, 'invalid-schedule-miss-policy')
 })
 
 test('调度事件只触发产生它的那条规则', async () => {
@@ -213,6 +217,50 @@ test('计数条件：窗口内达到阈值才动作', async () => {
   assert.equal(validateRule(base({ conditions: { count: { withinMs: 5000, atLeast: 0 } } })).error, 'invalid-count-threshold')
   assert.equal(validateRule(base({ conditions: { count: 'x' } })).error, 'invalid-count')
   assert.equal(validateRule(base({ conditions: { count: { withinMs: 5000, atLeast: 3 } } })).ok, true)
+})
+
+test('复合规则 10+ 事件夹具：计数窗口与冷却叠加的行为序列', async () => {
+  const rule = {
+    id: 'r-storm',
+    enabled: true,
+    mode: 'execute',
+    trigger: { event: 'notification_posted' },
+    conditions: { packageAllowlist: [], hasContent: false, count: { withinMs: 60_000, atLeast: 3 } },
+    action: { type: 'notify', title: '风暴摘要' },
+    cooldownMs: 10_000,
+  }
+  let clock = 2_000_000
+  const notifications = []
+  const engine = createRuleEngine({
+    rulesStore: { listEnabled: async () => [rule] },
+    notify: async (notice) => notifications.push(notice),
+    now: () => clock,
+  })
+  const env = (index) => ({
+    event: 'notification_posted',
+    ts: clock,
+    dedupeKey: `storm-${index}`,
+    payload: { packageName: 'com.example.app', text: `msg-${index}`, state: 'posted' },
+  })
+  // 10 个事件间隔 1s：1、2 计数未达；3 起计数满足即逐个触发。
+  // 引擎冷却按（规则×事件内容指纹）计，风暴抑制由令牌桶限流负责，这是设计分工。
+  const outcomes = []
+  for (let index = 0; index < 10; index += 1) {
+    const result = await engine.handleEnvelope(env(index))
+    outcomes.push(...result.decisions.map((decision) => decision.outcome))
+    clock += 1_000
+  }
+  assert.deepEqual(outcomes.slice(0, 2), ['count-pending', 'count-pending'])
+  assert.deepEqual(outcomes.slice(2), Array(8).fill('notified'))
+  assert.equal(notifications.length, 8)
+  // 冷却过期 + 计数窗口仍满足：第 11 个事件再次触发。
+  clock += 10_000
+  assert.deepEqual((await engine.handleEnvelope(env(10))).decisions.map((decision) => decision.outcome), ['notified'])
+  assert.equal(notifications.length, 9)
+  // 同一内容的事件在冷却期内重复投递：按（规则×内容指纹）节流。
+  clock += 1_000
+  assert.deepEqual((await engine.handleEnvelope(env(10))).decisions.map((decision) => decision.outcome), ['throttled'])
+  assert.equal(notifications.length, 9)
 })
 
 test('时间窗条件：支持跨午夜，窗口外不动作', async () => {

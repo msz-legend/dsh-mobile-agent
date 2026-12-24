@@ -129,6 +129,57 @@ test('历史事件回放只做试算，不写状态也不发通知', async () =>
   })
 })
 
+test('批量回放输出每条规则命中统计（PRD M8 回放评估）', async () => {
+  await withAgent(async ({ agent, notified }) => {
+    // 两个命中事件 + 一个不命中事件，只读试算不改状态。
+    // screen_state 的幂等键由 event+pkg+state 组成，用 state 值区分两次事件。
+    await agent.handle({ event: 'screen_state', payload: { state: 'on' } })
+    await agent.handle({ event: 'screen_state', payload: { state: 'off' } })
+    await agent.handle({ event: 'notification_posted', payload: { packageName: 'com.other', titleHash: 'z2z2z2z2' } })
+    const before = notified.length
+    const batch = await agent.replayEvents({ limit: 100 })
+    assert.equal(batch.ok, true)
+    assert.equal(batch.total, 3)
+    const stat = batch.byRule.find((item) => item.ruleId === rule.id)
+    assert.equal(stat.evaluated, 3)
+    assert.equal(stat.hits, 2)
+    assert.equal(batch.matchedEvents.length, 2)
+    assert.ok(batch.matchedEvents.every((item) => item.rules.includes(rule.id)))
+    assert.equal(notified.length, before, '批量回放不得产生真实通知')
+  })
+})
+
+test('规则启停跨重启保持（PRD M1 决策与规则启停持久化）', async () => {
+  await withAgent(async ({ agent, dir, notified }) => {
+    const toggled = await agent.setRuleEnabled(rule.id, false)
+    assert.equal(toggled.ok, true)
+    assert.equal((await agent.listRules()).find((item) => item.id === rule.id).enabled, false)
+
+    // 重建门面（模拟重启）：停用状态从 rules.json 恢复，不重新触发。
+    const eventStore2 = createEventStore({ filePath: join(dir, 'events.sqlite') })
+    const agent2 = createPersonalAgent({ rulesFilePath: join(dir, 'rules.json'), eventStore: eventStore2, notify: async () => {} })
+    try {
+      const persisted = (await agent2.listRules()).find((item) => item.id === rule.id)
+      assert.equal(persisted.enabled, false)
+      const handled = await agent2.handle({ event: 'screen_state', payload: { state: 'on' } })
+      assert.equal(handled.accepted, true)
+      assert.equal(notified.length, 0, '停用规则重启后仍不触发')
+      // 重新启用后恢复触发，同样跨重启保持。
+      assert.equal((await agent2.setRuleEnabled(rule.id, true)).ok, true)
+    } finally {
+      eventStore2.close()
+    }
+    const eventStore3 = createEventStore({ filePath: join(dir, 'events.sqlite') })
+    const agent3 = createPersonalAgent({ rulesFilePath: join(dir, 'rules.json'), eventStore: eventStore3, notify: async (payload) => notified.push(payload) })
+    try {
+      await agent3.handle({ event: 'screen_state', payload: { state: 'off' } })
+      assert.equal(notified.length, 1, '重新启用并重启后规则恢复触发')
+    } finally {
+      eventStore3.close()
+    }
+  })
+})
+
 test('决策落库按隐私级别最小化正文', async () => {
   await withAgent(async ({ agent, eventStore }) => {
     await agent.upsertRule({

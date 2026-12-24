@@ -87,6 +87,32 @@ test('停机太久只跳过，不补发风暴', async () => {
   assert.equal((await build().tick()).length, 1)
 })
 
+test('catch-up 策略：停机后错过的点补发（每 tick 封顶）', async () => {
+  const clock = { now: 1_000_000 }
+  const rules = [{ id: 'r-cu', enabled: true, trigger: { event: 'schedule', schedule: { everyMs: 60_000, missPolicy: 'catch-up' } } }]
+  const fired = []
+  const scheduler = createScheduler({
+    rulesStore: { listEnabled: async () => rules },
+    handleEnvelope: async (env) => fired.push(env),
+    eventStore: null,
+    now: () => clock.now,
+  })
+  await scheduler.tick()
+  assert.equal(fired.length, 0)
+  // 停机 3 小时：180 个错过点，本 tick 补发上限 5 个。
+  clock.now += 3 * 60 * 60 * 1000
+  const first = await scheduler.tick()
+  assert.equal(first.length, 5)
+  assert.deepEqual(first.map((item) => item.ruleId), ['r-cu', 'r-cu', 'r-cu', 'r-cu', 'r-cu'])
+  assert.equal(fired.length, 5)
+  const stamps = fired.map((env) => env.payload.scheduledAt)
+  assert.ok(stamps.every((value, index) => index === 0 || value > stamps[index - 1]), '错过点按时间顺序补发')
+  // 下一 tick 继续补，最终收敛到 now 之后的下一次。
+  clock.now += 60_000
+  const second = await scheduler.tick()
+  assert.ok(second.length >= 1)
+})
+
 test('list()：返回按时间升序的已登记调度，过滤非法值', async () => {
   const { build, settings } = harness()
   const scheduler = build()
