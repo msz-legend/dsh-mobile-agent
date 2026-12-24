@@ -138,6 +138,40 @@ test('看似凭据的值强制标记 sensitive，普通值保持原级', async (
   }
 })
 
+test('敏感正文拒绝写入画像与情景记忆（验证码/密码/健康类）', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-memory-'))
+  const store = createEventStore({ filePath: join(dir, 'm.sqlite') })
+  try {
+    // 验证码：中文关键词与 4-8 位数字相邻
+    const code = store.setMemory({ key: 'sms', value: '您的验证码是 582913，5 分钟内有效' })
+    assert.deepEqual({ ok: code.ok, error: code.error, kind: code.kind }, { ok: false, error: 'sensitive-content-rejected', kind: 'verification-code' })
+    // 英文 OTP 形态
+    assert.equal(store.setMemory({ key: 'otp', value: 'Your OTP 4821 expires soon' }).kind, 'verification-code')
+    // 密码赋值形态
+    const pwd = store.setMemory({ key: 'pwd', value: '密码: hunter2secret', sensitivity: 'sensitive' })
+    assert.deepEqual({ ok: pwd.ok, kind: pwd.kind }, { ok: false, kind: 'password' })
+    // 健康类
+    assert.equal(store.setMemory({ key: 'bp', value: '今早血压 135/85' }).kind, 'health')
+    assert.equal(store.setMemory({ key: 'dx', value: 'doctor said diagnosis pending' }).kind, 'health')
+    // 命中即拒绝，与声明敏感级无关；库里不留任何痕迹
+    assert.equal(store.getMemory('sms'), null)
+    assert.equal(store.getMemory('bp'), null)
+    // 普通数字与普通文本不受影响
+    assert.equal(store.setMemory({ key: 'order', value: '订单号 20240101 已发货' }).ok, true)
+    assert.equal(store.setMemory({ key: 'note', value: '今天讨论了新版本排期' }).ok, true)
+    // 情景记忆同样拒绝，并指出命中字段
+    const episode = store.addEpisode({ summary: '用户告诉我验证码是 135246' })
+    assert.equal(episode.ok, false)
+    assert.equal(episode.error, 'sensitive-content-rejected')
+    assert.equal(episode.kind, 'verification-code')
+    const okEpisode = store.addEpisode({ summary: '用户偏好每周一上午开会', detail: { source: 'chat' } })
+    assert.equal(okEpisode.ok, true)
+  } finally {
+    store.close()
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 test('记忆上下文：资料按置信度优先，与资料重复的 Episode 丢弃', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-memory-'))
   const store = createEventStore({ filePath: join(dir, 'm.sqlite') })

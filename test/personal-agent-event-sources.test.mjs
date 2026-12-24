@@ -153,3 +153,21 @@ test('webhook：可选 nonce 防重放', () => {
     { ok: true },
   )
 })
+
+test('webhook：入站限流在验真之前扣令牌，容量耗尽拒绝，时间推进恢复', () => {
+  let clock = NOW
+  const source = createWebhookSource({ secret: 's3cret', now: () => clock, rateCapacity: 2, rateRefillPerMs: 1_000 })
+  const body = JSON.stringify({ eventId: 'wh-rate-0001' })
+  // 无签名请求也占配额（限流先于验真），两次后桶空。
+  assert.deepEqual(source.verify(body, {}), { ok: false, error: 'missing-signature' })
+  assert.deepEqual(source.verify(body, {}), { ok: false, error: 'missing-signature' })
+  assert.deepEqual(source.verify(body, {}), { ok: false, error: 'webhook-rate-limited' })
+  // 每秒补一个令牌：推进 1 秒后恰好恢复一次有效验真机会。
+  clock = NOW + 1_000
+  const signature = signWithNonce('s3cret', clock, 'nonce-rate-0001', body)
+  assert.deepEqual(
+    source.verify(body, { 'X-Webhook-Timestamp': String(clock), 'X-Webhook-Nonce': 'nonce-rate-0001', 'X-Webhook-Signature': signature }),
+    { ok: true },
+  )
+  assert.deepEqual(source.verify(body, {}), { ok: false, error: 'webhook-rate-limited' })
+})

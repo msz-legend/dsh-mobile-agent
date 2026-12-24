@@ -49,7 +49,7 @@ import { createTelegramConnector } from './lib/personal-agent/im-bot.js'
 import { createEventStore } from './lib/personal-agent/event-store.js'
 import { classifyActionRisk } from './lib/personal-agent/policy-engine.js'
 import { summarizeTrigger } from './lib/personal-agent/event-envelope.js'
-import { createSecretResolver, loadSecretsFile } from './lib/personal-agent/secrets.js'
+import { createSecretResolver, loadSecrets } from './lib/personal-agent/secrets.js'
 import { planStep as orchestratorPlanStep, finalizeLearning } from './lib/learning-orchestrator.js'
 import { buildFromDemonstration } from './lib/demonstration-recorder.js'
 import { createPlanRunner } from './lib/plan-runner.js'
@@ -2060,13 +2060,20 @@ export function apply(ctx, raw) {
   let personalAgentCalendar = null
   // 调度器同样在门面之后创建；健康摘要通过闭包读取，未就绪时返回空。
   let personalAgentSchedulerRef = null
-  // 密钥引用：配置里只写 secret:NAME / env:NAME，值来自密钥文件或环境变量。
+  // 密钥引用：配置里只写 secret:NAME / env:NAME，值来自密钥文件、加密凭据库或环境变量。
+  // 加密库（PRD M7-F9）：DSH_PERSONAL_AGENT_SECRETS_VAULT 指向 AES-256-GCM 文件，
+  // 口令取 DSH_PERSONAL_AGENT_SECRETS_PASSPHRASE，不落盘；解锁失败整体跳过（fail-closed）。
+  const personalAgentSecretsLoaded = loadSecrets({
+    file: process.env.DSH_PERSONAL_AGENT_SECRETS_FILE ?? null,
+    vault: process.env.DSH_PERSONAL_AGENT_SECRETS_VAULT ?? null,
+    passphrase: process.env.DSH_PERSONAL_AGENT_SECRETS_PASSPHRASE ?? null,
+  })
+  if (personalAgentSecretsLoaded.vault.ok === false) {
+    log(`personal-agent: secrets vault unavailable (${personalAgentSecretsLoaded.vault.reason}), vault keys skipped`)
+  }
   const personalAgentSecretResolver = createSecretResolver({
     env: process.env,
-    secrets:
-      typeof process.env.DSH_PERSONAL_AGENT_SECRETS_FILE === 'string'
-        ? loadSecretsFile(process.env.DSH_PERSONAL_AGENT_SECRETS_FILE)
-        : {},
+    secrets: personalAgentSecretsLoaded.secrets,
   })
   const personalAgent = createPersonalAgent({
     log,
@@ -2077,6 +2084,18 @@ export function apply(ctx, raw) {
     connectorRegistry: personalAgentConnectors,
     webhookSecret:
       personalAgentSecretResolver.resolve(process.env.DSH_PERSONAL_AGENT_WEBHOOK_SECRET ?? null) ?? null,
+    // 入站 webhook 限流参数（PRD M1-F5）：JSON 形如 {"rateCapacity":30,"rateRefillPerMs":2000}，
+    // 未配置时用 event-sources 的内置默认值。
+    webhookRateLimit: (() => {
+      const raw = process.env.DSH_PERSONAL_AGENT_WEBHOOK_RATE_LIMIT
+      if (typeof raw !== 'string' || raw.trim() === '') return null
+      try {
+        const parsed = JSON.parse(raw)
+        return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null
+      } catch {
+        return null
+      }
+    })(),
     // 每分钟最多触发的规则动作数；设为 0 关闭限流。
     rateLimitPerMinute: Number.isFinite(Number(process.env.DSH_PERSONAL_AGENT_RATE_LIMIT_PER_MINUTE))
       ? Number(process.env.DSH_PERSONAL_AGENT_RATE_LIMIT_PER_MINUTE)
