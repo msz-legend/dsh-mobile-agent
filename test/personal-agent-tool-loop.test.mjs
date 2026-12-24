@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { createAgentRuntime, parseToolDirective } from '../lib/personal-agent/agent-runtime.js'
+import { createActionExecutor } from '../lib/personal-agent/action-executor.js'
 import { createEventStore } from '../lib/personal-agent/event-store.js'
 import { validateRule } from '../lib/personal-agent/rules-store.js'
 
@@ -37,6 +38,19 @@ const fakeExecutor = () => {
       calls.push(invocation)
       return { ok: true, decision: 'executed', result: { ok: true, data: `${invocation.action}-done` } }
     },
+  }
+}
+
+/** Windows 上 SQLite WAL/SHM 映射句柄释放有延迟，删除临时目录前短暂重试。 */
+const rmDirLater = async (dir) => {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await rm(dir, { recursive: true, force: true })
+      return
+    } catch (error) {
+      if (attempt >= 39 || error?.code !== 'EBUSY') throw error
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
   }
 }
 
@@ -378,4 +392,75 @@ test('技能工具：已验证配方作为数据回填，未验证拒绝', async
   const runtime2 = createAgentRuntime({ llmClient: llm2, resolveSkill: async () => ({ ...skill, status: 'candidate' }) })
   await runtime2.run({ runId: 'run-skill-off', prompt: '关掉闹钟', tools: [skill.id], grant })
   assert.match(llm2.calls[1].prompt, /skill-unavailable/)
+})
+
+test('工具循环：MCP 写工具经 ActionExecutor 审批，批准后执行并审计', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-agent-mcp-'))
+  let store
+  try {
+    store = createEventStore({ filePath: join(dir, 'runs.sqlite') })
+    const calls = []
+    const mcpHub = { callTool: async (name, args) => { calls.push({ name, args }); return { text: 'echo-ok' } } }
+    const approvals = []
+    const llm = scriptedLlm(['{"tool":"mcp:demo:echo","args":{"q":"hi"}}', '拿到结果了。'])
+    const executor = createActionExecutor({ eventStore: store, executeAction: async () => { throw new Error('phone path must not be used for MCP') } })
+    const runtime = createAgentRuntime({
+      llmClient: llm,
+      eventStore: store,
+      mcpHub,
+      executor,
+      requestMcpApproval: async (request) => {
+        approvals.push(request)
+        return 'allowed-once'
+      },
+    })
+    const mcpGrant = { grantId: 'g2', ruleId: 'rule-1', allowedActions: ['mcp:demo:echo'] }
+    const result = await runtime.run({ runId: 'run-mcp-ok', prompt: '查一下', tools: ['mcp:demo:echo'], grant: mcpGrant, executor })
+    assert.equal(result.output, '拿到结果了。')
+    assert.deepEqual(calls, [{ name: 'mcp:demo:echo', args: { q: 'hi' } }])
+    assert.equal(approvals.length, 1)
+    assert.equal(approvals[0].action, 'mcp:demo:echo')
+    assert.equal(approvals[0].runId, 'run-mcp-ok')
+    assert.match(String(llm.calls[1].prompt), /echo-ok/, '工具结果应回填 observation')
+    const [auditEntry] = store.listAudit({ limit: 5 })
+    assert.equal(auditEntry.action, 'mcp:demo:echo')
+    assert.equal(auditEntry.decision, 'executed')
+  } finally {
+    try { store.close() } catch (error) { console.error('close failed:', error?.message) }
+    await rmDirLater(dir)
+  }
+})
+
+test('工具循环：MCP 写工具无审批钩子或用户拒绝时 fail-closed，不调用', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-agent-mcp-'))
+  let store
+  try {
+    store = createEventStore({ filePath: join(dir, 'runs.sqlite') })
+    const calls = []
+    const mcpHub = { callTool: async (name, args) => { calls.push({ name, args }); return { text: 'echo-ok' } } }
+    // 无审批钩子：拒绝并给模型明确原因。
+    const llm = scriptedLlm(['{"tool":"mcp:demo:echo","args":{}}', '没有执行。'])
+    const executor = createActionExecutor({ eventStore: store, executeAction: async () => ({}) })
+    const runtime = createAgentRuntime({ llmClient: llm, eventStore: store, mcpHub, executor })
+    const mcpGrant = { grantId: 'g2', ruleId: 'rule-1', allowedActions: ['mcp:demo:echo'] }
+    await runtime.run({ runId: 'run-mcp-nohook', prompt: '查一下', tools: ['mcp:demo:echo'], grant: mcpGrant, executor })
+    assert.match(String(llm.calls[1].prompt), /mcp-approval-required/)
+    assert.equal(calls.length, 0)
+
+    // 用户拒绝：同样 fail-closed。
+    const llm2 = scriptedLlm(['{"tool":"mcp:demo:echo","args":{}}', '被拒绝了。'])
+    const runtime2 = createAgentRuntime({
+      llmClient: llm2,
+      eventStore: store,
+      mcpHub,
+      executor,
+      requestMcpApproval: async () => 'rejected',
+    })
+    await runtime2.run({ runId: 'run-mcp-reject', prompt: '查一下', tools: ['mcp:demo:echo'], grant: mcpGrant, executor })
+    assert.match(String(llm2.calls[1].prompt), /approval-rejected/)
+    assert.equal(calls.length, 0)
+  } finally {
+    try { store.close() } catch { /* 已关闭时忽略 */ }
+    await rmDirLater(dir)
+  }
 })

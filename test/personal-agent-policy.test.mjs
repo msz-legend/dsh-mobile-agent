@@ -33,6 +33,9 @@ test('风险分级：只读、写入、C3 与未知动作', () => {
   assert.equal(classifyActionRisk('make_call'), 'c3')
   assert.equal(classifyActionRisk('send_sms'), 'c3')
   assert.equal(classifyActionRisk('format_disk'), 'unknown')
+  // MCP 工具语义未知，一律按写入处理（宁可多审批，不可漏审批）。
+  assert.equal(classifyActionRisk('mcp:demo:echo'), 'write')
+  assert.equal(classifyActionRisk('mcp:search:web'), 'write')
 })
 
 test('风险分级覆盖 phone_control 的全部真实能力，不包含不存在的动作', () => {
@@ -48,6 +51,45 @@ test('风险分级覆盖 phone_control 的全部真实能力，不包含不存�
   // 曾经列在写入集合里但并非真实能力，防止再次误以为它们可执行。
   assert.equal(classifyActionRisk('open_dialer'), 'unknown')
   assert.equal(classifyActionRisk('open_sms_composer'), 'unknown')
+})
+
+test('数据范围：packages 白名单外的包名拒绝，范围内放行（PRD M4-F6）', () => {
+  const scoped = invocation({
+    grant: grant({ dataScope: { packages: ['com.example.app'] } }),
+  })
+  assert.equal(evaluateActionPolicy({ invocation: scoped }).decision, 'allow')
+  const outside = invocation({
+    grant: grant({ dataScope: { packages: ['com.example.app'] } }),
+  })
+  outside.args = { packageName: 'com.evil.app' }
+  const verdict = evaluateActionPolicy({ invocation: outside })
+  assert.equal(verdict.decision, 'deny')
+  assert.equal(verdict.reason, 'package-out-of-scope')
+  // launch_app 用 package 参数同样受限；范围内只是照常进入写入审批，不越权放行。
+  const launch = invocation({
+    action: 'launch_app',
+    args: { package: 'com.example.app' },
+    grant: grant({ allowedActions: ['get_ui_tree', 'launch_app'], dataScope: { packages: ['com.example.app'] } }),
+  })
+  assert.equal(evaluateActionPolicy({ invocation: launch }).reason, 'write-requires-approval')
+  const launchOutside = invocation({
+    action: 'launch_app',
+    args: { package: 'com.evil.app' },
+    grant: grant({ allowedActions: ['get_ui_tree', 'launch_app'], dataScope: { packages: ['com.example.app'] } }),
+  })
+  assert.equal(evaluateActionPolicy({ invocation: launchOutside }).reason, 'package-out-of-scope')
+})
+
+test('数据范围：contacts 未声明允许时带联系人参数的动作拒绝', () => {
+  const withContact = invocation({ grant: grant({ dataScope: {} }) })
+  withContact.args = { contact: '张三' }
+  const verdict = evaluateActionPolicy({ invocation: withContact })
+  assert.equal(verdict.decision, 'deny')
+  assert.equal(verdict.reason, 'contacts-out-of-scope')
+  // 显式声明 contacts: true 后放行（仍按风险分级走审批）。
+  const allowedContact = invocation({ grant: grant({ dataScope: { contacts: true } }) })
+  allowedContact.args = { contact: '张三' }
+  assert.equal(evaluateActionPolicy({ invocation: allowedContact }).decision, 'allow')
 })
 
 test('风险分级：phone_ 前缀的真实工具名与能力名等价', () => {

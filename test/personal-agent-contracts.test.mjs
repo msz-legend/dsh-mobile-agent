@@ -116,6 +116,21 @@ test('grant 形状校验：默认拒绝空动作表、去重动作、保留可�
   assert.equal(validateGrantShape(null).error, 'grant-must-be-object')
 })
 
+test('grant 数据范围校验：可选 packages/contacts，非法形状拒绝（PRD M4-F6）', () => {
+  const ok = validateGrantShape(grant({ dataScope: { packages: ['com.a', 'com.a', 'com.b'], contacts: true } }))
+  assert.equal(ok.ok, true)
+  assert.deepEqual(ok.grant.dataScope.packages, ['com.a', 'com.b'])
+  assert.equal(ok.grant.dataScope.contacts, true)
+
+  // 不带 dataScope 时字段缺席（不是空对象），兼容存量 grant。
+  assert.equal(validateGrantShape(grant({})).grant.dataScope, undefined)
+
+  assert.equal(validateGrantShape(grant({ dataScope: 'packages' })).error, 'invalid-grant-data-scope')
+  assert.equal(validateGrantShape(grant({ dataScope: { packages: [] } })).error, 'invalid-grant-data-scope')
+  assert.equal(validateGrantShape(grant({ dataScope: { packages: ['com a'] } })).error, 'invalid-grant-data-scope')
+  assert.equal(validateGrantShape(grant({ dataScope: { contacts: 'yes' } })).error, 'invalid-grant-data-scope')
+})
+
 test('动作调用：幂等键确定性、授权外动作拒绝、参数必须是对象', () => {
   assert.equal(actionIdempotencyKey('run-1', 2, 'notify'), 'run-1:2:notify')
   assert.equal(actionIdempotencyKey('run-1', 2, 'notify'), actionIdempotencyKey('run-1', 2, 'notify'))

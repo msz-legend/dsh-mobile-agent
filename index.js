@@ -2007,6 +2007,27 @@ export function apply(ctx, raw) {
     llmClient: personalAgentLlm,
     eventStore: personalAgentEventStore,
     mcpHub: personalAgentMcpHub,
+    // MCP 工具审批门：MCP 语义未知一律按写入处理，逐次弹卡（超时 fail-closed），
+    // 复用与 phone_control 相同的 requestDeviceApproval 管道与 always 红线。
+    requestMcpApproval: async ({ action, args, runId, stepId, grant, signal }) => {
+      const grantParts = []
+      if (grant?.expiresAt) {
+        const at = new Date(grant.expiresAt)
+        if (!Number.isNaN(at.getTime())) grantParts.push(`有效期至 ${at.toISOString()}`)
+      }
+      if (Array.isArray(grant?.allowedActions) && grant.allowedActions.length > 0) {
+        grantParts.push(`工具 ${grant.allowedActions.slice(0, 5).join(', ')}${grant.allowedActions.length > 5 ? ' 等' : ''}`)
+      }
+      return bridge.requestDeviceApproval({
+        toolName: action,
+        callId: `personal-agent-mcp-${runId}-${stepId}`,
+        args: { tool: action, args },
+        sessionId: '',
+        automation: true,
+        grantScope: grantParts.length > 0 ? grantParts.join('；') : null,
+        signal,
+      })
+    },
     // 成本估算牌价（美元/百万 token）：JSON 数组或对象，例如
     // [{"provider":"openai","model":"gpt-...","inputPerMillion":1,"outputPerMillion":2}]
     modelPricing: (() => {
