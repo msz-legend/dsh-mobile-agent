@@ -51,6 +51,7 @@ DSH Mobile Agent has two parts: the edge-gateway plugin on the PC (this repo) an
 - **App self-learning (AppMemory)**: record a demonstration → VerifyLoop verifies each step with host-side evidence (UI tree, system state, screenshot) → the verified recipe replays deterministically for the same App and page (dispatched straight via `skill_run`, without the model). Custom-drawn UIs / games / WebViews fall back to visual grounding, recognized by the vision model referenced by the current session; screen perception supports local OCR and Set-of-Marks annotation (optional).
 - **Agent routing table**: before delegating a subtask, `agent_route` picks the worker by task keywords. Factory roster: DSH built-in subagent · Claude Code · Codex · OpenCode · pi · Hermes; edited visually on the desktop settings page and persisted to `<storeDir>/agent-router.json`. The table only stores "how to reach" notes — no credentials, and the plugin never runs the CLI itself.
 - **Session-level phone mode**: the switch beside the composer affects only the current session — phone tools are appended and the approval countdown drops to 15 seconds. State persists to `<storeDir>/phone-mode.json`, both ends sync over SSE, and subagents do not inherit it.
+- **Personal agent**: a persistent event-driven automation layer separate from session-level phone mode. Android notification / screen / battery and network events go through a durable on-device Outbox into a local SQLite event store, where rules v2 trigger notifications, single-turn model tasks, deterministic workflows or controlled tool actions; new rules default to shadow mode, automation grants are explicit, write actions are fail-closed behind approval, and every step leaves an audit trail and memory. See "Personal agent" below.
 - **Reach it anywhere**: main public (Cloudflare quick / named tunnel), backup public (SakuraFrp TCP + automatic HTTPS), Tailscale and LAN fail over in order; Wi-Fi ↔ cellular handover completes in seconds, and the PC broadcasts address changes proactively; QUIC throttling degrades to http2 automatically, and a wedged health monitor restarts itself.
 - **Notifications, delivered**: approval requests, session completion and clarification needs are pushed straight to the paired APP's system notification bar over the control channel; tapping a notification opens the matching session. No third-party push service to configure.
 
@@ -181,7 +182,7 @@ A fallback for when the main public channel is unreachable. Recommended: **TCP t
 
 Edit it visually on the desktop under **Settings → DSH Mobile Agent → Agent routing table (pick a worker before delegation)**; it persists to `<storeDir>/agent-router.json`. Before delegating, the session Agent queries `agent_route`: rules pick the first choice by task keywords, fall back to the backup when the first is disabled, and unmatched tasks go to the default.
 
-- **Factory roster**: DSH built-in subagent · Claude Code · Codex · OpenCode · pi · Hermes.
+- **Factory roster**: DSH built-in subagent · Claude Code · Codex · OpenCode · pi · Hermes · Cospan (one dispatch entry across harnesses via `cospan ask --to <target>`).
 - **Extend**: add an Agent with a name, how to reach it (`builtin` / `cli` / `custom`), notes and keywords; then configure keyword → first/backup rules. Supports enable/disable, deletion, test routing and factory reset.
 - **Effect**: once saved, the next `agent_route` query reads the new table. The table only stores "how to reach" notes (e.g. `claude -p "{task}"`), no credentials; the plugin only advises and never runs the CLI itself.
 
@@ -190,6 +191,27 @@ Edit it visually on the desktop under **Settings → DSH Mobile Agent → Agent 
 Approval requests / session completion / clarification needs are pushed **straight to the Android APP**'s system notification bar over the control channel; tap a notification to open the matching session. No third-party service involved.
 
 > Since v0.8.2 the external push integrations (ntfy / Bark / WeCom / Feishu / DingTalk / Webhook) have been removed.
+
+## Personal agent
+
+The personal agent is a local always-on pipeline that starts with the plugin (event -> persistence -> rules -> authorization -> model / tools -> audit -> memory), independent of in-session operations under phone mode. New rules default to shadow mode: they record decisions without side effects. Real automation requires an explicit automation grant for the tool and risk level, and write actions always fail closed behind approval.
+
+- **On the phone**: enable "Notification access" and the accessibility service in system settings, and add the APP to the battery whitelist. Notification bodies are metadata-only by default; full bodies are kept only for allowlisted packages (default `com.coloros.alarmclock,com.dsh.mobilebridge`). The APP's native "Personal agent" page shows notification access and WebSocket status and lets you approve or cancel runs. Events are queued in a durable Outbox, cleared on ACK and re-sent after reconnect.
+- **Admin console**: on the PC open `http://127.0.0.1:<DSH Web port>/plugins/dsh-mobile-bridge/personal-agent/` (loopback only; neither the page nor the `/personal-agent/*` JSON endpoints are exposed externally). It manages rules and version rollback, dry-run previews and event replay, pending approvals and inbox, memory, skills, the run timeline, cost and diagnostics exports, and the kill switch.
+- **Data and retention**: events, decisions, runs and memory live in `<storeDir>/personal-agent.sqlite`; oversized model outputs are written to `<storeDir>/artifacts`. Events and finished runs are kept for 14 days by default, Episode memory for 90 days, and the event table is capped at 50000 rows. Connector credentials can use an AES-256-GCM encrypted vault (scrypt-derived key, passphrase injected via environment variable).
+- **Connectors**: inbound webhook (HMAC verified, loopback-only route), outbound public HTTPS webhook, read-only HTTPS GET polling, ICS calendar polling, read-only IMAP email (headers only; bodies and attachments never hit disk), Telegram read-only inbound (outbound off by default), and MCP stdio servers when configured.
+- **Safety boundary**: untrusted body text in rule templates and model context is escaped; a global rate limit and event debounce suppress storms; high-risk actions still follow the existing approval blacklist and are never auto-approved. Rule-driven automation is separate from session-level phone mode, and subtasks do not inherit session permissions.
+
+Common environment variables (full list in [docs/design/IMPLEMENTATION-STATUS-PERSONAL-AGENT.md](./docs/design/IMPLEMENTATION-STATUS-PERSONAL-AGENT.md)):
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DSH_PERSONAL_AGENT_CONTENT_PACKAGES` | `com.coloros.alarmclock,com.dsh.mobilebridge` | Package allowlist for retaining notification bodies |
+| `DSH_PERSONAL_AGENT_WEBHOOK_SECRET` | empty | HMAC secret for the inbound webhook; empty disables it |
+| `DSH_PERSONAL_AGENT_SECRETS_VAULT` | empty | AES-256-GCM credential vault path; passphrase in `DSH_PERSONAL_AGENT_SECRETS_PASSPHRASE` |
+| `DSH_PERSONAL_AGENT_RATE_LIMIT_PER_MINUTE` | 60 | Global rate limit for rule actions (0 disables) |
+| `DSH_PERSONAL_AGENT_DEBOUNCE_WINDOW_MS` | 0 | Debounce window for burst events (ms) |
+| `DSH_PERSONAL_AGENT_QUIET_HOURS` | empty | Quiet hours `HH:MM-HH:MM`, mutes phone pushes only |
 
 ## Data & permissions
 
@@ -296,6 +318,22 @@ Expand the settings panel in the sidebar first; on narrow screens the settings e
 
 </details>
 
+<details>
+<summary><b>Why are personal-agent notification bodies missing?</b></summary>
+<br>
+
+Only metadata is reported by default. Add the package to the <code>DSH_PERSONAL_AGENT_CONTENT_PACKAGES</code> allowlist if a rule needs the body; sensitive pages (payment / password / contacts) are still never written to disk or injected into model context.
+
+</details>
+
+<details>
+<summary><b>Can't open the personal-agent admin console?</b></summary>
+<br>
+
+It listens on <code>127.0.0.1</code> only. Open <code>http://127.0.0.1:&lt;DSH Web port&gt;/plugins/dsh-mobile-bridge/personal-agent/</code> in a browser on the PC; on the phone use the APP's native "Personal agent" page instead.
+
+</details>
+
 ## Build from source
 
 The minimal developer guide lives in [DEVELOPMENT.md](./DEVELOPMENT.md): environment & dependencies, plugin loading & debugging, running tests, directory layout and commit checks.
@@ -311,12 +349,12 @@ cd android && ./gradlew assembleDebug
 | Path | Contents |
 | --- | --- |
 | `index.js` | plugin entry: edge gateway, phone mode, tool registration and default config |
-| `lib/` | channel failover, approval bridge, perception (UI tree / OCR / Set-of-Marks), AppMemory, the agent routing table and more |
-| `android/` | Android APP (Kotlin): accessibility service, foreground connection service, notification event service |
+| `lib/` | channel failover, approval bridge, perception (UI tree / OCR / Set-of-Marks), AppMemory, the agent routing table, personal agent (rules / scheduler / executor / connectors) and more |
+| `android/` | Android APP (Kotlin): accessibility service, foreground connection service, notification event service, native personal-agent page and reliable Outbox |
 | `locale/` | phone binding page strings |
 | `scripts/` | helper scripts: dependency install, connection repair, … |
 | `test/` | unit & integration tests |
-| `docs/` | design docs, the personal-agent MVP, release materials and screenshots |
+| `docs/` | design docs, the personal-agent MVP and implementation status, release materials and screenshots |
 
 ## Contributing
 

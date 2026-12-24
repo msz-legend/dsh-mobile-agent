@@ -51,6 +51,7 @@ DSH Mobile Agent 由两部分组成：电脑端的边缘网关插件（本仓库
 - **应用自主学习（AppMemory）**：录制示范 → VerifyLoop 用 UI 树、系统状态、截图取证验证 → 升级为已验证配方，同 App 同页面确定性重放（`skill_run` 直下发，不经模型）；自绘界面 / 游戏 / WebView 由视觉定位兜底，识别走当前会话引用的视觉模型。屏幕感知支持本地 OCR 与 Set-of-Marks 标注（可选）。
 - **Agent 路由表**：委派子任务前由 `agent_route` 按任务关键词查表选人。出厂名单：DSH 内置 subagent · Claude Code · Codex · OpenCode · pi · Hermes · Cospan；桌面设置页可视化编辑，落盘 `<storeDir>/agent-router.json`。路由表只存「怎么接」的说明，不存凭证，也不代为执行。
 - **会话级手机模式**：输入框旁开关只对当前会话生效——追加手机工具、审批倒计时降到 15 秒；状态落盘 `<storeDir>/phone-mode.json`，双端经 SSE 同步，子代理不继承。
+- **个人智能体（Personal Agent）**：独立于会话级手机模式的常驻事件自动化。Android 通知 / 屏幕 / 电池与网络事件经 Outbox 可靠上行，进入本机 SQLite 事件库，由规则 v2 匹配后触发通知、单轮模型任务、确定性工作流或受控工具动作；新规则默认 shadow 试运行、自动化授权显式授予、写操作 fail-closed 审批，全过程留审计链与记忆。详见下文「个人智能体」。
 - **随时随地接入**：主公网（Cloudflare 快速 / 命名隧道）、备用公网（SakuraFrp TCP + 自动 HTTPS）、Tailscale、局域网按序自动回切；Wi-Fi ↔ 蜂窝切换秒级完成，PC 地址变化主动广播；QUIC 被管制时自动降级 http2，健康看护卡死自动重启。
 - **通知直达**：审批请求、会话完成、需要澄清经控制通道直推已配对 APP 的系统通知栏，点通知直达对应会话。无需配置任何第三方推送服务。
 
@@ -191,6 +192,27 @@ DSH Mobile Agent 由两部分组成：电脑端的边缘网关插件（本仓库
 
 > v0.8.2 起已移除 ntfy / Bark / 企业微信 / 飞书 / 钉钉 / Webhook 外部推送。
 
+## 个人智能体
+
+个人智能体是随插件启动的本地常驻管道（事件 → 持久化 → 规则 → 授权 → 模型 / 工具 → 审计 → 记忆），与「会话级手机模式」的对话内操作相互独立。新规则默认 shadow 模式，只记决策不执行副作用；要真正自动化，需在授权表显式授予对应工具与风险级别，写操作一律 fail-closed 审批。
+
+- **手机端入口**：在系统设置里开启「通知使用权」与「无障碍服务」，并把 APP 加入电池白名单；通知正文默认只上报元数据，仅包名白名单保留正文（默认 `com.coloros.alarmclock,com.dsh.mobilebridge`）。APP 的「个人智能体」原生页可查看通知使用权与 WebSocket 状态，直接审批或取消运行。事件经落盘 Outbox 发送、收到 ACK 后清理，断线重连续传。
+- **管理台**：电脑本机访问 `http://127.0.0.1:<DSH Web 端口>/plugins/dsh-mobile-bridge/personal-agent/`（仅 loopback；页面与 `/personal-agent/*` JSON 端点均不对外暴露），可管理规则与版本回滚、试运行与事件回放、待审批与收件箱、记忆、技能、运行时间线、成本与诊断导出，以及 kill switch。
+- **数据与保留**：事件、决策、运行与记忆存于 `<storeDir>/personal-agent.sqlite`，超长模型输出落成 `<storeDir>/artifacts`；事件与已结束运行默认保留 14 天，Episode 记忆 90 天，事件表上限 50000 条。连接器凭据可选 AES-256-GCM 加密库（scrypt 派生密钥，口令由环境变量注入）。
+- **连接器**：入站 webhook（HMAC 验真、仅本机端口）、出站 HTTPS 公网 webhook、只读 HTTPS GET 轮询、ICS 日历轮询、只读 IMAP 邮件（仅头部，正文与附件不落盘）、Telegram 只读入站（出站默认关闭），以及通过环境变量配置的 MCP stdio 服务。
+- **安全边界**：规则模板与模型上下文中的不可信正文统一转义；全局速率上限与事件去抖抑制风暴；高危动作仍走现有审批黑名单，不自动放行。规则触发的自动化不等于会话级手机模式，子任务也不会继承会话权限。
+
+常用环境变量（完整清单见 [docs/design/IMPLEMENTATION-STATUS-PERSONAL-AGENT.md](./docs/design/IMPLEMENTATION-STATUS-PERSONAL-AGENT.md)）：
+
+| 变量 | 默认 | 作用 |
+| --- | --- | --- |
+| `DSH_PERSONAL_AGENT_CONTENT_PACKAGES` | `com.coloros.alarmclock,com.dsh.mobilebridge` | 允许保留通知正文的包名白名单 |
+| `DSH_PERSONAL_AGENT_WEBHOOK_SECRET` | 空 | 入站 webhook 的 HMAC 密钥，留空则关闭 |
+| `DSH_PERSONAL_AGENT_SECRETS_VAULT` | 空 | AES-256-GCM 加密凭据库路径，口令取 `DSH_PERSONAL_AGENT_SECRETS_PASSPHRASE` |
+| `DSH_PERSONAL_AGENT_RATE_LIMIT_PER_MINUTE` | 60 | 规则动作全局速率上限（0 关闭） |
+| `DSH_PERSONAL_AGENT_DEBOUNCE_WINDOW_MS` | 0 | 连发事件去抖窗口（毫秒） |
+| `DSH_PERSONAL_AGENT_QUIET_HOURS` | 空 | 免打扰时段，格式 `HH:MM-HH:MM`，只静音手机推送 |
+
 ## 数据与权限
 
 - **发送给模型的**：开启手机模式后，任务需要的屏幕文字与截图会发送给当前会话引用的模型；视觉识别使用会话的视觉模型，不依赖外部识图网关。
@@ -296,6 +318,22 @@ DSH Mobile Agent 由两部分组成：电脑端的边缘网关插件（本仓库
 
 </details>
 
+<details>
+<summary><b>个人智能体的通知正文为什么没进来？</b></summary>
+<br>
+
+默认只上报通知元数据。需要正文的规则请把包名加入 <code>DSH_PERSONAL_AGENT_CONTENT_PACKAGES</code> 白名单；支付、密码、通讯录等敏感页仍不落盘、不进模型上下文。
+
+</details>
+
+<details>
+<summary><b>个人智能体管理台打不开？</b></summary>
+<br>
+
+管理台只监听 <code>127.0.0.1</code>，需要从电脑浏览器打开 <code>http://127.0.0.1:&lt;DSH Web 端口&gt;/plugins/dsh-mobile-bridge/personal-agent/</code>；手机端请改用 APP 的「个人智能体」原生页。
+
+</details>
+
 ## 从源码构建
 
 面向开发者的最小指南见 [DEVELOPMENT.md](./DEVELOPMENT.md)：环境与依赖、插件加载与调试、运行测试、目录结构与提交检查。
@@ -311,12 +349,12 @@ cd android && ./gradlew assembleDebug
 | 路径 | 内容 |
 | --- | --- |
 | `index.js` | 插件入口：边缘网关、手机模式、工具注册与默认配置 |
-| `lib/` | 通道容灾、审批桥、感知（UI 树 / OCR / Set-of-Marks）、AppMemory、Agent 路由表等实现 |
-| `android/` | Android APP（Kotlin）：无障碍服务、前台连接服务、通知事件服务 |
+| `lib/` | 通道容灾、审批桥、感知（UI 树 / OCR / Set-of-Marks）、AppMemory、Agent 路由表、个人智能体（规则 / 调度 / 执行器 / 连接器）等实现 |
+| `android/` | Android APP（Kotlin）：无障碍服务、前台连接服务、通知事件服务、个人智能体原生页与可靠 Outbox |
 | `locale/` | 手机绑定页文案 |
 | `scripts/` | 依赖安装、连接修复等辅助脚本 |
 | `test/` | 单元与集成测试 |
-| `docs/` | 设计文档、个人代理 MVP、发布材料与截图 |
+| `docs/` | 设计文档、个人智能体 MVP 与实现状态、发布材料与截图 |
 
 ## 参与贡献
 

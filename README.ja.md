@@ -51,6 +51,7 @@ DSH Mobile Agent は二つの部分から成ります。PC 側のエッジゲー
 - **アプリ自律学習（AppMemory）**：デモを記録 → VerifyLoop が UI ツリー・システム状態・スクリーンショットで検証 → 検証済みレシピへ昇格し、同じアプリ・同じページでは決定的にリプレイ（`skill_run` が直配信し、モデルを経由しない）。自描画 UI / ゲーム / WebView は視覚定位でフォールバックし、認識は現在のセッションが参照する視覚モデルを使用。画面知覚はローカル OCR と Set-of-Marks 注釈（任意）に対応。
 - **Agent ルーティング表**：サブタスクの委譲前に `agent_route` がタスクキーワードで人選。出荷時リスト：DSH 内蔵 subagent · Claude Code · Codex · OpenCode · pi · Hermes。デスクトップ設定ページで視覚的に編集し、`<storeDir>/agent-router.json` に保存。「どう接続するか」の説明だけを保存し、認証情報は保存せず、代わりに実行もしません。
 - **セッション単位スマホモード**：入力欄の横のスイッチは現在のセッションのみに有効——スマホツールを追加し、承認カウントダウンを 15 秒に短縮。状態は `<storeDir>/phone-mode.json` に保存され、SSE で双方向同期。サブエージェントは継承しません。
+- **パーソナルエージェント（Personal Agent）**：セッション単位のスマホモードとは別の常駐イベント自動化。Android の通知・画面・バッテリー／ネットワークイベントを端末内の永続 Outbox からローカル SQLite のイベントストアへ確実に送り、ルール v2 に一致すると通知・単発モデルタスク・決定論的ワークフロー・制御済みツールアクションを起動します。新規ルールは既定で shadow 試運用、自動化権限は明示付与、書き込み操作は fail-closed 承認、全プロセスが監査チェーンと記憶に残ります。詳しくは下の「パーソナルエージェント」を参照。
 - **どこからでも接続**：メイン公開（Cloudflare クイック / ネームトンネル）、バックアップ公開（SakuraFrp TCP + 自動 HTTPS）、Tailscale、LAN の順で自動フェイルオーバー。Wi-Fi ↔ モバイル回線の切替は秒単位、PC のアドレス変更を能動通知。QUIC が管制されたら http2 へ自動降格し、固まったヘルス監視は自動再起動。
 - **通知の直送**：承認リクエスト・セッション完了・追加確認の依頼を、制御チャネル経由でペアリング済み APP のシステム通知バーへ直送。通知をタップすると該当セッションへ直行します。サードパーティのプッシュサービス設定は一切不要です。
 
@@ -181,7 +182,7 @@ DSH Mobile Agent は二つの部分から成ります。PC 側のエッジゲー
 
 デスクトップの **設定 → DSH Mobile Agent → Agent ルーティング表（委譲前の人選）** で視覚的に編集し、`<storeDir>/agent-router.json` に保存されます。セッション Agent は委譲前に `agent_route` を呼び出して照会：ルールがタスクキーワードで第一候補を選び、第一候補が無効ならバックアップへ退避し、未ヒットはフォールバックへ。
 
-- **出荷時リスト**：DSH 内蔵 subagent · Claude Code · Codex · OpenCode · pi · Hermes。
+- **出荷時リスト**：DSH 内蔵 subagent · Claude Code · Codex · OpenCode · pi · Hermes · Cospan（`cospan ask --to <target>` による横断的な派遣入口）。
 - **拡張**：新しい Agent には名称、接続方式（`builtin` / `cli` / `custom`）、説明、キーワードを入力し、続けてキーワード → 第一候補/バックアップのルールを設定。有効化・無効化、削除、ルート試行、出荷時設定への復元に対応。
 - **反映**：保存後、次の `agent_route` 照会から新しい表が読まれます。ルーティング表は「どう接続するか」の説明（例：`claude -p "{task}"`）だけを保存し、認証情報は保存しません。本プラグインは提案のみを行い、CLI を代わりに実行しません。
 
@@ -190,6 +191,27 @@ DSH Mobile Agent は二つの部分から成ります。PC 側のエッジゲー
 承認リクエスト / セッション完了 / 追加確認は制御チャネル経由で **Android APP のシステム通知バーへ直送**され、通知をタップすると該当セッションへ直行します。サードパーティサービスの設定は一切不要です。
 
 > v0.8.2 で ntfy / Bark / 企業 WeChat / Feishu / DingTalk / Webhook の外部プッシュを削除しました。
+
+## パーソナルエージェント
+
+パーソナルエージェントはプラグイン起動とともに動くローカルの常駐パイプライン（イベント → 永続化 → ルール → 認可 → モデル／ツール → 監査 → 記憶）で、スマホモードの会話内操作とは独立しています。新規ルールは既定で shadow モードであり、決定を記録するだけで副作用は実行しません。実際に自動化するにはツールとリスクレベルに対する明示的な自動化権限が必要で、書き込み操作は必ず fail-closed 承認を通ります。
+
+- **スマホ側の入口**：システム設定で「通知へのアクセス」とユーザー補助サービスを有効にし、APP をバッテリーホワイトリストへ追加してください。通知本文は既定でメタデータのみで、本文を保持するのはホワイトリスト掲載パッケージだけです（既定 `com.coloros.alarmclock,com.dsh.mobilebridge`）。APP の「个人智能体」（パーソナルエージェント）ネイティブ画面では、通知アクセスと WebSocket の状態を確認し、承認または実行のキャンセルを直接行えます。イベントは永続 Outbox に格納して送信し、ACK 後に削除、再接続時に未送信分を再送します。
+- **管理台**：PC で `http://127.0.0.1:<DSH Web ポート>/plugins/dsh-mobile-bridge/personal-agent/` を開きます（loopback のみ。ページと `/personal-agent/*` JSON エンドポイントは外部へ公開されません）。ルールとバージョンのロールバック、ドライランとイベント再生、保留中の承認と受信箱、記憶、スキル、実行タイムライン、コストと診断エクスポート、kill switch を管理できます。
+- **データと保存期間**：イベント・決定・実行・記憶は `<storeDir>/personal-agent.sqlite` に、大きなモデル出力は `<storeDir>/artifacts` に保存されます。イベントと終了済み実行は既定 14 日、Episode 記憶は 90 日保持し、イベントテーブルの上限は 50000 件です。コネクタの認証情報は AES-256-GCM 暗号化ボールトに保存できます（scrypt で鍵導出、パスフレーズは環境変数から注入）。
+- **コネクタ**：受信 webhook（HMAC 検証、loopback 専用）、送信 HTTPS パブリック webhook、読み取り専用 HTTPS GET ポーリング、ICS カレンダーポーリング、読み取り専用 IMAP メール（ヘッダーのみ、本文と添付はディスクに保存しない）、Telegram 読み取り専用受信（送信は既定オフ）、および環境変数で設定する MCP stdio サービス。
+- **安全境界**：ルールテンプレートとモデルコンテキストに流れ込む信頼できない本文は一律エスケープし、全体レート制限とイベントデバウンスでストームを抑止します。高リスク操作は既存の承認ブラックリストの対象のまま自動許可されません。ルールによる自動化はセッション単位のスマホモードとは別であり、サブタスクはセッション権限を継承しません。
+
+主な環境変数（全一覧は [docs/design/IMPLEMENTATION-STATUS-PERSONAL-AGENT.md](./docs/design/IMPLEMENTATION-STATUS-PERSONAL-AGENT.md) 参照）：
+
+| 変数 | 既定 | 役割 |
+| --- | --- | --- |
+| `DSH_PERSONAL_AGENT_CONTENT_PACKAGES` | `com.coloros.alarmclock,com.dsh.mobilebridge` | 通知本文を保持するパッケージのホワイトリスト |
+| `DSH_PERSONAL_AGENT_WEBHOOK_SECRET` | 空 | 受信 webhook の HMAC 鍵。空なら無効 |
+| `DSH_PERSONAL_AGENT_SECRETS_VAULT` | 空 | AES-256-GCM 認証情報ボールトのパス。パスフレーズは `DSH_PERSONAL_AGENT_SECRETS_PASSPHRASE` |
+| `DSH_PERSONAL_AGENT_RATE_LIMIT_PER_MINUTE` | 60 | ルールアクションの全体レート上限（0 で無効） |
+| `DSH_PERSONAL_AGENT_DEBOUNCE_WINDOW_MS` | 0 | 連発イベントのデバウンスウィンドウ（ミリ秒） |
+| `DSH_PERSONAL_AGENT_QUIET_HOURS` | 空 | おやすみ時間 `HH:MM-HH:MM`。スマホ通知のみミュート |
 
 ## データと権限
 
@@ -296,6 +318,22 @@ JDK 21 + Android SDK 35 と <code>ANDROID_HOME</code> を確認し、<code>cd an
 
 </details>
 
+<details>
+<summary><b>パーソナルエージェントで通知本文が届かない？</b></summary>
+<br>
+
+既定ではメタデータのみを報告します。ルールで本文が必要な場合は <code>DSH_PERSONAL_AGENT_CONTENT_PACKAGES</code> にパッケージを追加してください。決済・パスワード・連絡先などの機微ページは引き続きディスク保存もモデルコンテキストへの注入も行いません。
+
+</details>
+
+<details>
+<summary><b>パーソナルエージェント管理台が開かない？</b></summary>
+<br>
+
+管理台は <code>127.0.0.1</code> のみをリッスンします。PC のブラウザで <code>http://127.0.0.1:&lt;DSH Web ポート&gt;/plugins/dsh-mobile-bridge/personal-agent/</code> を開いてください。スマホでは APP の「个人智能体」ネイティブ画面をご利用ください。
+
+</details>
+
 ## ソースからビルド
 
 開発者向けの最小ガイドは [DEVELOPMENT.md](./DEVELOPMENT.md)：環境と依存、プラグインの読み込みとデバッグ、テスト実行、ディレクトリ構成、コミット前チェック。
@@ -311,12 +349,12 @@ cd android && ./gradlew assembleDebug
 | パス | 内容 |
 | --- | --- |
 | `index.js` | プラグイン入口：エッジゲートウェイ、スマホモード、ツール登録と既定設定 |
-| `lib/` | チャネルフェイルオーバー、承認ブリッジ、知覚（UI ツリー / OCR / Set-of-Marks）、AppMemory、Agent ルーティング表などの実装 |
-| `android/` | Android APP（Kotlin）：ユーザー補助サービス、フォアグラウンド接続サービス、通知イベントサービス |
+| `lib/` | チャネルフェイルオーバー、承認ブリッジ、知覚（UI ツリー / OCR / Set-of-Marks）、AppMemory、Agent ルーティング表、パーソナルエージェント（ルール／スケジューラ／実行器／コネクタ）などの実装 |
+| `android/` | Android APP（Kotlin）：ユーザー補助サービス、フォアグラウンド接続サービス、通知イベントサービス、パーソナルエージェントのネイティブ画面と永続 Outbox |
 | `locale/` | スマホバインドページの文言 |
 | `scripts/` | 依存インストール、接続修復などの補助スクリプト |
 | `test/` | ユニット・統合テスト |
-| `docs/` | 設計ドキュメント、パーソナルエージェント MVP、リリース資料とスクリーンショット |
+| `docs/` | 設計ドキュメント、パーソナルエージェント MVP と実装状況、リリース資料とスクリーンショット |
 
 ## コントリビュート
 
