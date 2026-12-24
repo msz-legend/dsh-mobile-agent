@@ -7,6 +7,7 @@ import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import com.dsh.mobilebridge.control.NotificationPolicy
 import com.dsh.mobilebridge.control.EventFrame
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicReference
@@ -29,8 +30,6 @@ class NotificationEventService : NotificationListenerService() {
 
     companion object {
         private const val TAG = "NotificationEventService"
-        // 功能性通过 case 的白名单；扩展前必须同步 lib/personal-agent/event-envelope.js。
-        private val CONTENT_PACKAGES = setOf("com.coloros.alarmclock", "com.dsh.mobilebridge")
         val eventSender = AtomicReference<((EventFrame) -> Unit)?>(null)
     }
 
@@ -58,8 +57,8 @@ class NotificationEventService : NotificationListenerService() {
         try {
             val pkg = sbn.packageName ?: return
             val flags = sbn.notification?.flags ?: 0
-            if (flags and Notification.FLAG_GROUP_SUMMARY != 0) return
-            if (flags and Notification.FLAG_ONGOING_EVENT != 0 && pkg !in CONTENT_PACKAGES) return
+            if (NotificationPolicy.isGroupSummary(flags)) return
+            if (NotificationPolicy.shouldDropOngoing(flags, pkg)) return
 
             val key = sbn.key ?: ""
             val channel = sbn.notification?.channelId ?: ""
@@ -70,8 +69,8 @@ class NotificationEventService : NotificationListenerService() {
                 "postedAt" to postedAt,
                 "state" to state,
             )
-            if (key.isNotEmpty()) payload["id"] = key.take(120)
-            if (channel.isNotEmpty()) payload["channel"] = channel.take(80)
+            if (key.isNotEmpty()) payload["id"] = NotificationPolicy.truncate(key, NotificationPolicy.ID_MAX_LENGTH)
+            if (channel.isNotEmpty()) payload["channel"] = NotificationPolicy.truncate(channel, NotificationPolicy.CHANNEL_MAX_LENGTH)
 
             // 只有新消息才可能带正文；removed/active 只发元数据。
             if (state == "posted") {
@@ -79,11 +78,15 @@ class NotificationEventService : NotificationListenerService() {
                 val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()
                 val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()
                     ?: extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
-                if (!title.isNullOrEmpty()) payload["titleHash"] = sha256Prefix(title)
+                if (!title.isNullOrEmpty()) payload["titleHash"] = NotificationPolicy.sha256Prefix(title)
                 // 白名单包才附带正文；默认路径仍然只发元数据。
-                if (pkg in CONTENT_PACKAGES) {
-                    if (!title.isNullOrEmpty()) payload["title"] = title.take(240)
-                    if (!text.isNullOrEmpty()) payload["text"] = text.take(1000)
+                if (NotificationPolicy.capturesContent(pkg)) {
+                    if (!title.isNullOrEmpty()) {
+                        payload["title"] = NotificationPolicy.truncate(title, NotificationPolicy.TITLE_MAX_LENGTH)
+                    }
+                    if (!text.isNullOrEmpty()) {
+                        payload["text"] = NotificationPolicy.truncate(text, NotificationPolicy.TEXT_MAX_LENGTH)
+                    }
                 }
             }
 
@@ -93,8 +96,4 @@ class NotificationEventService : NotificationListenerService() {
         }
     }
 
-    private fun sha256Prefix(value: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }.take(16)
-    }
 }

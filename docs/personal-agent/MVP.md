@@ -209,7 +209,7 @@
 - 样式仍走 CSS 覆盖层（不改组件结构）：新增 `.dmb-pa-row`/`.dmb-tag`/`.dmb-filter`/`.dmb-decision`/`.dmb-pa-empty`/`.dmb-btn.small`。
 
 ### 9.3 边界
-- 白名单在面板里只读：真正决定「是否上报 title/text」的是手机端 `NotificationEventService.CONTENT_PACKAGES`（Kotlin 常量），PC 侧只是第二道过滤；改 PC 名单不会让手机多上报。
+- 白名单在面板里只读：真正决定「是否上报 title/text」的是手机端 `NotificationPolicy.contentPackages`（Kotlin 常量），PC 侧只是第二道过滤；改 PC 名单不会让手机多上报。
 - Skill 卡只提供「验证（promote）」，不提供手动运行：重放必须有事件带来的包名/指纹上下文，否则严格匹配必然失败。
 - 决策卡只读，不提供「重放这条决策」，避免绕过审批。
 
