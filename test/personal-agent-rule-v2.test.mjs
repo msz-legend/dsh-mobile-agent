@@ -31,6 +31,20 @@ test('when/do 别名规范化为 version 2 规则', () => {
   assert.equal(checked.rule.action.type, 'notify')
 })
 
+test('规则可读名称 name：保留去空白后的值、缺省不出现、超长截断', () => {
+  const named = validateRule(base({ name: '  微信重要消息提醒  ' }))
+  assert.equal(named.ok, true)
+  assert.equal(named.rule.name, '微信重要消息提醒')
+  const unnamed = validateRule(base())
+  assert.equal(unnamed.ok, true)
+  assert.equal(Object.hasOwn(unnamed.rule, 'name'), false)
+  const blank = validateRule(base({ name: '   ' }))
+  assert.equal(Object.hasOwn(blank.rule, 'name'), false)
+  const long = validateRule(base({ name: '长'.repeat(200) }))
+  assert.equal(long.ok, true)
+  assert.equal(long.rule.name.length, 80)
+})
+
 test('条件树校验：嵌套合法、空组/未知键/过深/事件不匹配都拒绝', () => {
   const withMatch = (match) => validateRule(base({ conditions: { match } }))
   assert.equal(

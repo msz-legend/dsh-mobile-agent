@@ -156,3 +156,159 @@ test('MB6: 手机动作指纹摘要稳定且键序无关', () => {
   assert.equal(mobileActionDigest('tap', { x: 1, y: 2 }), mobileActionDigest('tap', { y: 2, x: 1 }))
   assert.notEqual(mobileActionDigest('tap', { x: 1, y: 2 }), mobileActionDigest('tap', { x: 1, y: 3 }))
 })
+
+// ——— 手机端建规则：规则快照与 rule_save / rule_toggle / rule_delete ———
+
+const makeRuleAgent = () => {
+  const rules = []
+  return {
+    rules,
+    health: () => ({ ok: true, killSwitch: false, pendingApprovals: 0, inboxUnread: 0, deadLetters: 0 }),
+    listApprovals: () => [],
+    listRuns: () => [],
+    listInbox: () => [],
+    listJobs: () => [],
+    listRules: async () => rules.map((rule) => ({ ...rule })),
+    listRulesSync: () => rules.map((rule) => ({ ...rule })),
+    upsertRule: async (rule) => {
+      if (typeof rule?.id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(rule.id)) return { ok: false, error: 'invalid-rule-id' }
+      const index = rules.findIndex((item) => item.id === rule.id)
+      if (index >= 0) rules[index] = rule
+      else rules.push(rule)
+      return { ok: true, rule }
+    },
+    setRuleEnabled: async (ruleId, enabled) => {
+      const rule = rules.find((item) => item.id === ruleId)
+      if (rule === undefined) return { ok: false, error: 'rule-not-found' }
+      rule.enabled = enabled === true
+      return { ok: true, rule }
+    },
+    removeRule: async (ruleId) => {
+      const before = rules.length
+      for (let i = rules.length - 1; i >= 0; i -= 1) if (rules[i].id === ruleId) rules.splice(i, 1)
+      return before - rules.length
+    },
+  }
+}
+
+const newRule = () => ({
+  name: '微信提醒',
+  trigger: { event: 'notification_posted', packageName: 'com.tencent.mm' },
+  conditions: { hasContent: true },
+  action: { type: 'notify', title: '$event.title', body: '$event.text' },
+  mode: 'execute',
+})
+
+test('MB7: 状态快照带规则列表（完整对象供编辑，name 缺省回退 id，非法 id 丢弃，有上限）', () => {
+  const agent = makeRuleAgent()
+  agent.rules.push({ id: 'r1', name: '微信提醒', enabled: true, mode: 'execute' })
+  agent.rules.push({ id: 'r2', mode: 'shadow' })
+  agent.rules.push({ id: '', name: '坏规则' })
+  for (let i = 0; i < 40; i += 1) agent.rules.push({ id: `bulk-${i}` })
+  const state = buildMobileState({ personalAgent: agent, approvals: makeApprovals(), now: () => 1 })
+  assert.equal(state.rules.length, 30)
+  assert.equal(state.rules[0].name, '微信提醒')
+  assert.equal(state.rules[0].mode, 'execute')
+  assert.equal(state.rules[1].name, 'r2')
+  assert.equal(state.rules.some((rule) => rule.id === 'r2'), true)
+})
+
+test('MB8: rule_save / rule_toggle / rule_delete 动作分发与校验', async () => {
+  const agent = makeRuleAgent()
+  const saved = await executeMobileAction({
+    personalAgent: agent, approvals: makeApprovals(), op: 'rule_save', extra: { rule: newRule() },
+  })
+  assert.equal(saved.ok, true)
+  assert.match(saved.ruleId, /^phone-[a-z0-9]+-[a-f0-9]{6}$/)
+  assert.equal(agent.rules.length, 1)
+  assert.equal(agent.rules[0].id, saved.ruleId)
+
+  // 带 id 为编辑覆盖：保留 id 更新内容。
+  const edited = await executeMobileAction({
+    personalAgent: agent,
+    approvals: makeApprovals(),
+    op: 'rule_save',
+    extra: { rule: { ...newRule(), id: saved.ruleId, name: '改过的名字' } },
+  })
+  assert.equal(edited.ok, true)
+  assert.equal(edited.ruleId, saved.ruleId)
+  assert.equal(agent.rules.length, 1)
+  assert.equal(agent.rules[0].name, '改过的名字')
+
+  // 校验失败透传 store 的错误码。
+  agent.upsertRule = async () => ({ ok: false, error: 'invalid-agent-prompt' })
+  const rejected = await executeMobileAction({
+    personalAgent: agent, approvals: makeApprovals(), op: 'rule_save', extra: { rule: newRule() },
+  })
+  assert.equal(rejected.ok, false)
+  assert.equal(rejected.error, 'invalid-agent-prompt')
+  const bad = await executeMobileAction({
+    personalAgent: agent, approvals: makeApprovals(), op: 'rule_save', extra: { rule: 'not-an-object' },
+  })
+  assert.equal(bad.error, 'invalid-rule')
+
+  const agent2 = makeRuleAgent()
+  agent2.rules.push({ id: 'r1', enabled: true })
+  const toggled = await executeMobileAction({
+    personalAgent: agent2, approvals: makeApprovals(), op: 'rule_toggle', targetId: 'r1', extra: { enabled: false },
+  })
+  assert.equal(toggled.ok, true)
+  assert.equal(agent2.rules[0].enabled, false)
+  const badToggle = await executeMobileAction({
+    personalAgent: agent2, approvals: makeApprovals(), op: 'rule_toggle', targetId: 'r1', extra: { enabled: 'no' },
+  })
+  assert.equal(badToggle.error, 'enabled-must-be-boolean')
+  const missing = await executeMobileAction({
+    personalAgent: agent2, approvals: makeApprovals(), op: 'rule_toggle', targetId: 'nope', extra: { enabled: true },
+  })
+  assert.equal(missing.error, 'rule-not-found')
+
+  const removed = await executeMobileAction({
+    personalAgent: agent2, approvals: makeApprovals(), op: 'rule_delete', targetId: 'r1',
+  })
+  assert.equal(removed.ok, true)
+  assert.equal(agent2.rules.length, 0)
+  const removedAgain = await executeMobileAction({
+    personalAgent: agent2, approvals: makeApprovals(), op: 'rule_delete', targetId: 'r1',
+  })
+  assert.equal(removedAgain.error, 'rule-not-found')
+
+  // 未装配规则管理能力时拒绝，而不是静默成功。
+  const unavailable = await executeMobileAction({
+    personalAgent: {}, approvals: makeApprovals(), op: 'rule_save', extra: { rule: newRule() },
+  })
+  assert.equal(unavailable.error, 'rule-admin-unavailable')
+})
+
+test('MB9: handleFrame 等规则保存落盘后再回执，并广播带最新规则的状态', async () => {
+  const agent = makeRuleAgent()
+  const sent = []
+  const bridge = createMobilePersonalAgentBridge({
+    personalAgent: agent,
+    approvals: makeApprovals(),
+    send: (deviceId, frame) => sent.push({ deviceId, frame }),
+    onlineDeviceIds: () => ['dev-1', 'dev-2'],
+    now: () => 1,
+  })
+  const saved = await bridge.handleFrame('dev-1', {
+    type: 'personal_agent_act', requestId: 'req-save', op: 'rule_save', extra: { rule: newRule() },
+  })
+  assert.equal(saved.ok, true)
+  assert.match(saved.ruleId, /^phone-/)
+  // 回执帧（发当事设备）带 ackRequestId、ok 与最新规则；另有广播帧。
+  assert.equal(sent[0].deviceId, 'dev-1')
+  assert.equal(sent[0].frame.ackRequestId, 'req-save')
+  assert.equal(sent[0].frame.ok, true)
+  assert.equal(sent[0].frame.rules.length, 1)
+  assert.equal(sent[0].frame.rules[0].name, '微信提醒')
+  assert.ok(sent.length >= 3)
+  assert.ok(sent.some(({ deviceId, frame }) => deviceId === 'dev-2' && frame.ackRequestId === undefined && frame.rules?.length === 1))
+
+  const toggled = await bridge.handleFrame('dev-1', {
+    type: 'personal_agent_act', requestId: 'req-toggle', op: 'rule_toggle', targetId: saved.ruleId, extra: { enabled: false },
+  })
+  assert.equal(toggled.ok, true)
+  const lastAck = sent.filter(({ frame }) => frame.ackRequestId === 'req-toggle')[0].frame
+  assert.equal(lastAck.ok, true)
+  assert.equal(lastAck.rules[0].enabled, false)
+})

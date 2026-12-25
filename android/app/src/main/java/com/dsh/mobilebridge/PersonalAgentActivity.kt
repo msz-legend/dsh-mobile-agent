@@ -6,13 +6,20 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.dsh.mobilebridge.control.FrameCodec
 import com.dsh.mobilebridge.control.PersonalAgentBus
+import com.dsh.mobilebridge.control.RuleForm
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicInteger
@@ -28,6 +35,8 @@ class PersonalAgentActivity : AppCompatActivity() {
     private val requestSeq = AtomicInteger(1)
     private var focusApprovalId: String? = null
     private var ackHandler: ((JSONObject) -> Unit)? = null
+    /** 规则操作回执：requestId → 成功提示文案（仅 UI 线程读写）。 */
+    private val pendingRuleAck = mutableMapOf<String, String>()
 
     private lateinit var statusText: TextView
     private lateinit var killSwitchBtn: Button
@@ -35,6 +44,9 @@ class PersonalAgentActivity : AppCompatActivity() {
     private lateinit var permissionBar: LinearLayout
     private lateinit var permissionText: TextView
     private lateinit var permissionBtn: Button
+    private lateinit var addRuleBtn: Button
+    private lateinit var rulesEmpty: TextView
+    private lateinit var rulesList: LinearLayout
     private lateinit var approvalsEmpty: TextView
     private lateinit var approvalsList: LinearLayout
     private lateinit var runsEmpty: TextView
@@ -56,6 +68,9 @@ class PersonalAgentActivity : AppCompatActivity() {
         permissionBar = findViewById(R.id.paPermissionBar)
         permissionText = findViewById(R.id.paPermissionText)
         permissionBtn = findViewById(R.id.paPermissionBtn)
+        addRuleBtn = findViewById(R.id.paAddRuleBtn)
+        rulesEmpty = findViewById(R.id.paRulesEmpty)
+        rulesList = findViewById(R.id.paRulesList)
         approvalsEmpty = findViewById(R.id.paApprovalsEmpty)
         approvalsList = findViewById(R.id.paApprovalsList)
         runsEmpty = findViewById(R.id.paRunsEmpty)
@@ -74,6 +89,7 @@ class PersonalAgentActivity : AppCompatActivity() {
             runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
                 .onFailure { toast(R.string.personal_agent_action_failed, it.message.orEmpty()) }
         }
+        addRuleBtn.setOnClickListener { showRuleDialog(null) }
 
         val handler: (JSONObject) -> Unit = { state -> runOnUiThread { render(state) } }
         ackHandler = handler
@@ -104,17 +120,36 @@ class PersonalAgentActivity : AppCompatActivity() {
         }
     }
 
-    private fun sendAct(op: String, targetId: String? = null, extra: Map<String, Any?> = emptyMap()) {
-        val frame = FrameCodec.encodePersonalAgentAct(
-            "pa-${requestSeq.getAndIncrement()}", op, targetId, extra,
-        )
+    private fun sendAct(
+        op: String,
+        targetId: String? = null,
+        extra: Map<String, Any?> = emptyMap(),
+        ackSuccess: String? = null,
+    ) {
+        val requestId = "pa-${requestSeq.getAndIncrement()}"
+        if (ackSuccess != null) pendingRuleAck[requestId] = ackSuccess
+        val frame = FrameCodec.encodePersonalAgentAct(requestId, op, targetId, extra)
         if (!PersonalAgentBus.send(frame)) {
+            pendingRuleAck.remove(requestId)
             toast(R.string.personal_agent_action_failed, getString(R.string.personal_agent_offline))
+        }
+    }
+
+    /** 规则增删改的回执只在 render 里消费一次；过期/未知回执（例如刷新状态帧）忽略。 */
+    private fun renderRuleAck(state: JSONObject) {
+        val ackRequestId = state.optString("ackRequestId", "")
+        if (ackRequestId.isEmpty()) return
+        val successText = pendingRuleAck.remove(ackRequestId) ?: return
+        if (state.optBoolean("ok", false)) {
+            Toast.makeText(this, successText, Toast.LENGTH_SHORT).show()
+        } else {
+            toast(R.string.personal_agent_action_failed, RuleForm.errorText(state.optString("error", "")))
         }
     }
 
     private fun render(state: JSONObject) {
         if (state.optString("type", "") != "personal_agent_state") return
+        renderRuleAck(state)
         val health = state.optJSONObject("health") ?: JSONObject()
         val ok = health.optBoolean("ok", false)
         val killSwitch = health.optBoolean("killSwitch", false)
@@ -133,6 +168,10 @@ class PersonalAgentActivity : AppCompatActivity() {
         )
         renderPermission()
 
+        renderList(
+            state.optJSONArray("rules"), rulesEmpty, rulesList,
+            emptyText = R.string.personal_agent_empty_rules,
+        ) { item -> renderRule(item) }
         renderList(
             state.optJSONArray("approvals"), approvalsEmpty, approvalsList,
             emptyText = R.string.personal_agent_empty_approvals,
@@ -173,7 +212,7 @@ class PersonalAgentActivity : AppCompatActivity() {
         empty: TextView,
         container: LinearLayout,
         emptyText: Int,
-        renderItem: (JSONObject) -> Unit,
+        renderItem: (JSONObject) -> View,
     ) {
         container.removeAllViews()
         val count = items?.length() ?: 0
@@ -181,7 +220,7 @@ class PersonalAgentActivity : AppCompatActivity() {
         empty.setText(emptyText)
         for (i in 0 until count) {
             val item = items?.optJSONObject(i) ?: continue
-            renderItem(item)
+            container.addView(renderItem(item))
         }
     }
 
@@ -225,7 +264,215 @@ class PersonalAgentActivity : AppCompatActivity() {
             setOnClickListener { onClick() }
         }.also { parent.addView(it) }
 
-    private fun renderApproval(item: JSONObject) {
+    private fun renderRule(rule: JSONObject): View {
+        val id = rule.optString("id")
+        val name = RuleForm.displayName(rule)
+        val enabled = rule.optBoolean("enabled", true)
+        val mode = if (rule.optString("mode", RuleForm.MODE_SHADOW) == RuleForm.MODE_EXECUTE) {
+            RuleForm.MODE_EXECUTE
+        } else {
+            RuleForm.MODE_SHADOW
+        }
+        val card = cardContainer()
+        cardLine(card, name, 14f)
+        cardLine(card, "触发：" + RuleForm.triggerSummary(rule), 12f)
+        cardLine(card, "动作：" + RuleForm.actionSummary(rule), 12f)
+        cardLine(
+            card,
+            getString(if (enabled) R.string.personal_agent_rule_enabled else R.string.personal_agent_rule_disabled) +
+                " · " + RuleForm.modeLabel(mode),
+            12f,
+        )
+        val row = buttonRow(card)
+        actionButton(row, R.string.personal_agent_rule_edit) { showRuleDialog(rule) }
+        actionButton(
+            row,
+            if (enabled) R.string.personal_agent_rule_disable else R.string.personal_agent_rule_enable,
+        ) {
+            sendAct(
+                "rule_toggle", id, mapOf("enabled" to !enabled),
+                ackSuccess = getString(
+                    if (enabled) R.string.personal_agent_rule_disabled_toast
+                    else R.string.personal_agent_rule_enabled_toast,
+                ),
+            )
+        }
+        actionButton(row, R.string.personal_agent_rule_delete) { confirmDeleteRule(id, name) }
+        return card
+    }
+
+    private fun confirmDeleteRule(id: String, name: String) {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.personal_agent_rule_delete_title)
+            .setMessage(getString(R.string.personal_agent_rule_delete_message, name))
+            .setPositiveButton(R.string.personal_agent_rule_delete) { _, _ ->
+                sendAct("rule_delete", id, ackSuccess = getString(R.string.personal_agent_rule_deleted))
+            }
+            .setNegativeButton(R.string.personal_agent_cancel, null)
+            .show()
+    }
+
+    private fun spinnerAdapter(labels: List<String>): ArrayAdapter<String> =
+        ArrayAdapter(this, android.R.layout.simple_spinner_item, labels).apply {
+            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
+
+    private fun showRuleDialog(existing: JSONObject?) {
+        val view = layoutInflater.inflate(R.layout.dialog_rule_editor, null)
+        val nameInput = view.findViewById<EditText>(R.id.ruleName)
+        val triggerSpinner = view.findViewById<Spinner>(R.id.ruleTrigger)
+        val pkgRow = view.findViewById<View>(R.id.rulePkgRow)
+        val pkgInput = view.findViewById<EditText>(R.id.rulePkg)
+        val titleRow = view.findViewById<View>(R.id.ruleTitleRow)
+        val titleInput = view.findViewById<EditText>(R.id.ruleTitleContains)
+        val hasContentCheck = view.findViewById<CheckBox>(R.id.ruleHasContent)
+        val scheduleRow = view.findViewById<View>(R.id.ruleScheduleRow)
+        val scheduleInput = view.findViewById<EditText>(R.id.ruleScheduleAt)
+        val actionSpinner = view.findViewById<Spinner>(R.id.ruleAction)
+        val actionNote = view.findViewById<TextView>(R.id.ruleActionNote)
+        val notifyRow = view.findViewById<View>(R.id.ruleNotifyRow)
+        val notifyTitleInput = view.findViewById<EditText>(R.id.ruleNotifyTitle)
+        val notifyBodyInput = view.findViewById<EditText>(R.id.ruleNotifyBody)
+        val agentRow = view.findViewById<View>(R.id.ruleAgentRow)
+        val promptInput = view.findViewById<EditText>(R.id.rulePrompt)
+        val memoryRow = view.findViewById<View>(R.id.ruleMemoryRow)
+        val memoryInput = view.findViewById<EditText>(R.id.ruleMemoryText)
+        val modeSpinner = view.findViewById<Spinner>(R.id.ruleMode)
+
+        val draft = RuleForm.draftOf(existing)
+        nameInput.setText(draft.name)
+        pkgInput.setText(draft.packageName)
+        titleInput.setText(draft.titleContains)
+        hasContentCheck.isChecked = draft.hasContent
+        scheduleInput.setText(draft.scheduleAt)
+        notifyTitleInput.setText(draft.notifyTitle)
+        notifyBodyInput.setText(draft.notifyBody)
+        promptInput.setText(draft.prompt)
+        memoryInput.setText(draft.memoryText)
+
+        triggerSpinner.adapter = spinnerAdapter(RuleForm.TRIGGER_EVENTS.map { RuleForm.triggerLabel(it) })
+        triggerSpinner.setSelection(RuleForm.TRIGGER_EVENTS.indexOf(draft.triggerEvent).coerceAtLeast(0))
+
+        val actionEditable = draft.actionEditable
+        if (actionEditable) {
+            actionSpinner.adapter = spinnerAdapter(RuleForm.ACTION_TYPES.map { RuleForm.actionLabel(it) })
+            actionSpinner.setSelection(RuleForm.ACTION_TYPES.indexOf(draft.actionType).coerceAtLeast(0))
+        } else {
+            actionSpinner.visibility = View.GONE
+            actionNote.visibility = View.VISIBLE
+            actionNote.text = getString(
+                R.string.personal_agent_rule_action_readonly, RuleForm.actionLabel(draft.actionType),
+            )
+        }
+
+        modeSpinner.adapter = spinnerAdapter(RuleForm.MODES.map { RuleForm.modeItemLabel(it) })
+        modeSpinner.setSelection(RuleForm.MODES.indexOf(draft.mode).coerceAtLeast(0))
+
+        fun selectedEvent(): String =
+            RuleForm.TRIGGER_EVENTS[triggerSpinner.selectedItemPosition.coerceIn(0, RuleForm.TRIGGER_EVENTS.size - 1)]
+
+        fun selectedAction(): String =
+            if (actionEditable) {
+                RuleForm.ACTION_TYPES[actionSpinner.selectedItemPosition.coerceIn(0, RuleForm.ACTION_TYPES.size - 1)]
+            } else {
+                draft.actionType
+            }
+
+        fun syncVisibility() {
+            val event = selectedEvent()
+            val notification = event == RuleForm.TRIGGER_NOTIFICATION
+            pkgRow.visibility = if (notification || event == RuleForm.TRIGGER_FOREGROUND) View.VISIBLE else View.GONE
+            titleRow.visibility = if (notification) View.VISIBLE else View.GONE
+            scheduleRow.visibility = if (event == RuleForm.TRIGGER_SCHEDULE) View.VISIBLE else View.GONE
+            if (actionEditable) {
+                val action = selectedAction()
+                notifyRow.visibility = if (action == RuleForm.ACTION_NOTIFY) View.VISIBLE else View.GONE
+                agentRow.visibility = if (action == RuleForm.ACTION_AGENT) View.VISIBLE else View.GONE
+                memoryRow.visibility = if (action == RuleForm.ACTION_MEMORY) View.VISIBLE else View.GONE
+            } else {
+                notifyRow.visibility = View.GONE
+                agentRow.visibility = View.GONE
+                memoryRow.visibility = View.GONE
+            }
+        }
+
+        triggerSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                syncVisibility()
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+        if (actionEditable) {
+            actionSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    syncVisibility()
+                }
+
+                override fun onNothingSelected(parent: AdapterView<*>?) {}
+            }
+        }
+        syncVisibility()
+
+        val titleRes = if (existing == null) R.string.personal_agent_rule_new_title else R.string.personal_agent_rule_edit_title
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(titleRes)
+            .setView(view)
+            .setPositiveButton(R.string.personal_agent_save, null)
+            .setNegativeButton(R.string.personal_agent_cancel, null)
+            .create()
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+            val event = selectedEvent()
+            val action = selectedAction()
+            val scheduleAt = scheduleInput.text.toString().trim()
+            if (event == RuleForm.TRIGGER_SCHEDULE && !RuleForm.isTimeValid(scheduleAt)) {
+                toast(
+                    R.string.personal_agent_action_failed,
+                    getString(R.string.personal_agent_rule_schedule_invalid),
+                )
+                return@setOnClickListener
+            }
+            if (actionEditable && action == RuleForm.ACTION_AGENT && promptInput.text.toString().trim().isEmpty()) {
+                toast(
+                    R.string.personal_agent_action_failed,
+                    getString(R.string.personal_agent_rule_prompt_required),
+                )
+                return@setOnClickListener
+            }
+            if (actionEditable && action == RuleForm.ACTION_MEMORY && memoryInput.text.toString().trim().isEmpty()) {
+                toast(
+                    R.string.personal_agent_action_failed,
+                    getString(R.string.personal_agent_rule_memory_required),
+                )
+                return@setOnClickListener
+            }
+            val mode = RuleForm.MODES[modeSpinner.selectedItemPosition.coerceIn(0, RuleForm.MODES.size - 1)]
+            val next = draft.copy(
+                name = nameInput.text.toString(),
+                triggerEvent = event,
+                packageName = pkgInput.text.toString(),
+                titleContains = titleInput.text.toString(),
+                hasContent = hasContentCheck.isChecked,
+                scheduleAt = scheduleAt,
+                actionType = action,
+                notifyTitle = notifyTitleInput.text.toString(),
+                notifyBody = notifyBodyInput.text.toString(),
+                prompt = promptInput.text.toString(),
+                memoryText = memoryInput.text.toString(),
+                mode = mode,
+            )
+            val rule = RuleForm.build(existing, next)
+            val ruleId = existing?.optString("id")?.takeIf { it.isNotEmpty() }
+            sendAct(
+                "rule_save", ruleId, mapOf("rule" to rule),
+                ackSuccess = getString(R.string.personal_agent_rule_saved),
+            )
+            dialog.dismiss()
+        }
+    }
+
+    private fun renderApproval(item: JSONObject): View {
         val id = item.optString("id")
         val card = cardContainer(focused = id == focusApprovalId)
         cardLine(
@@ -250,9 +497,10 @@ class PersonalAgentActivity : AppCompatActivity() {
         actionButton(row, R.string.personal_agent_reject) {
             sendAct("approval_decide", id, mapOf("decision" to "reject"))
         }
+        return card
     }
 
-    private fun renderRun(item: JSONObject) {
+    private fun renderRun(item: JSONObject): View {
         val id = item.optString("id")
         val card = cardContainer()
         cardLine(
@@ -289,6 +537,7 @@ class PersonalAgentActivity : AppCompatActivity() {
         if (status == "running" || status == "waiting_approval") {
             actionButton(row, R.string.personal_agent_cancel_run) { sendAct("run_cancel", id) }
         }
+        return card
     }
 
     private fun formatSteps(steps: JSONArray?): String {
@@ -302,7 +551,7 @@ class PersonalAgentActivity : AppCompatActivity() {
         }
     }
 
-    private fun renderInbox(item: JSONObject) {
+    private fun renderInbox(item: JSONObject): View {
         val id = item.optString("id")
         val card = cardContainer()
         cardLine(
@@ -317,9 +566,10 @@ class PersonalAgentActivity : AppCompatActivity() {
         val row = buttonRow(card)
         actionButton(row, R.string.personal_agent_mark_read) { sendAct("inbox_read", id) }
         actionButton(row, R.string.personal_agent_dismiss) { sendAct("inbox_dismiss", id) }
+        return card
     }
 
-    private fun renderDeadLetter(item: JSONObject) {
+    private fun renderDeadLetter(item: JSONObject): View {
         val id = item.optString("id")
         val card = cardContainer()
         cardLine(
@@ -333,6 +583,7 @@ class PersonalAgentActivity : AppCompatActivity() {
         )
         val row = buttonRow(card)
         actionButton(row, R.string.personal_agent_replay) { sendAct("job_replay", id) }
+        return card
     }
 
     private fun toast(textRes: Int, detail: String) {

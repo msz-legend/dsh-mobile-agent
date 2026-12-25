@@ -26,6 +26,7 @@ android {
         targetSdk = 35
         versionCode = 21
         versionName = "0.8.15"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -187,4 +188,9 @@ dependencies {
     // JVM 单测里 android.jar 的 org.json 是空壳（方法返回默认值），
     // 会话缓存/RPC 解析这类纯 JSON 逻辑必须用真实实现才能被验证。
     testImplementation("org.json:json:20240303")
+
+    // 实测辅助（BaseOverrideTool）：真机临时改写 publicBase 指向 mock 服务器，测完还原。
+    androidTestImplementation("androidx.test:core:1.5.0")
+    androidTestImplementation("androidx.test.ext:junit:1.1.5")
+    androidTestImplementation("androidx.test:runner:1.5.2")
 }
