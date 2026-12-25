@@ -183,7 +183,8 @@ class AccessibilityServiceImpl : AccessibilityService() {
             }
             userPresentRegistered = false
         }
-        PowerManagerHolder.context = null
+        // 不再置 null：holder 持有的是 applicationContext，与服务生命周期无关，置空反而让
+        // show_notification / get_state 在服务重启窗口期误报 permission_lost（DshApplication.onCreate 已注入）。
         sendEvent("accessibility_disabled")
         Log.i(TAG, "Accessibility service unbound")
         return super.onUnbind(intent)

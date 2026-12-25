@@ -11,6 +11,7 @@ import com.dsh.mobilebridge.control.NotificationPolicy
 import com.dsh.mobilebridge.control.EventFrame
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Personal Agent 通知元数据事件源（V1.0）。
@@ -31,10 +32,18 @@ class NotificationEventService : NotificationListenerService() {
     companion object {
         private const val TAG = "NotificationEventService"
         val eventSender = AtomicReference<((EventFrame) -> Unit)?>(null)
+
+        /**
+         * 监听器是否已被系统回调连接。ColorOS 在 force-stop/冻结后经常「设置里已授权但
+         * 服务不再被 bind」（dumpsys 里 Allowed 有我们、Live 没有我们），事件静默丢失。
+         * 看门狗据此判断需要 requestRebind 自愈；本标志只在进程内有意义。
+         */
+        val connected = AtomicBoolean(false)
     }
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        connected.set(true)
         Log.i(TAG, "notification listener connected (metadata only)")
         // 连接建立时补发当前活动的通知，让 PC 侧在重连后重建通知状态。
         try {
@@ -50,6 +59,12 @@ class NotificationEventService : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         emit(sbn, "removed")
+    }
+
+    override fun onListenerDisconnected() {
+        connected.set(false)
+        Log.i(TAG, "notification listener disconnected")
+        super.onListenerDisconnected()
     }
 
     private fun emit(sbn: StatusBarNotification?, state: String) {

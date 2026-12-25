@@ -5,6 +5,9 @@ package com.dsh.mobilebridge
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.app.NotificationManager
+import android.content.ComponentName
+import android.service.notification.NotificationListenerService
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -101,6 +104,9 @@ object ConnectionController {
     private var recoveryJob: Job? = null
     private var routeJob: Job? = null
     private var watchdogJob: Job? = null
+
+    /** 上次主动 requestRebind 通知监听的时间（限频 60s，避免 watchdog 风暴）。 */
+    @Volatile private var lastListenerRebindMs = 0L
 
     /** Activity 回到前台时绑定观察者；若进程内连接仍在，不重建 WS。 */
     fun bind(activity: MainActivity) {
@@ -355,6 +361,7 @@ object ConnectionController {
                 while (isActive && !locallyUnbound) {
                     delay(WATCHDOG_INTERVAL_MS)
                     if (locallyUnbound || !isPairedAndConsented()) continue
+                    maybeRebindNotificationListener()
                     val manager = wsManager ?: continue
                     val status = lastStatus
                     val now = SystemClock.elapsedRealtime()
@@ -389,6 +396,33 @@ object ConnectionController {
                     }
                 }
             }
+    }
+
+    /**
+     * 通知监听自愈（里程碑 1 真机验收现场发现）：ColorOS 上 force-stop/深度冻结后常见
+     * 「设置已授权但服务不再被 bind」——dumpsys notification 里 Allowed 列表有我们、
+     * Live 列表没有，onNotificationPosted 从此静默丢失，用户完全无感。系统只在授权
+     * 开关变更或自身重启时重绑；NotificationListenerService.requestRebind 是官方为
+     * 服务意外断开后请求重绑准备的入口，这里把它接到 30s 看门狗上：
+     * 已授权 + 未连接 → 主动请求重绑（限频 60s）。未授权时什么都不做，
+     * 授权引导仍由 MainActivity 健康卡负责，这里不越权弹窗。
+     */
+    private fun maybeRebindNotificationListener() {
+        if (NotificationEventService.connected.get()) return
+        val ctx = appContext ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastListenerRebindMs < 60_000L) return
+        val component = ComponentName(ctx, NotificationEventService::class.java)
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        if (!nm.isNotificationListenerAccessGranted(component)) return
+        lastListenerRebindMs = now
+        try {
+            NotificationListenerService.requestRebind(component)
+            Log.i(TAG, "watchdog: notification listener authorized but not connected, requested rebind")
+            EventJournal.record("watchdog", "notification listener requestRebind")
+        } catch (e: Exception) {
+            Log.w(TAG, "notification listener requestRebind failed", e)
+        }
     }
 
     private fun onConnectionStatus(

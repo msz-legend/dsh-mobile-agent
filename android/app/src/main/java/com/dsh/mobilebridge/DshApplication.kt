@@ -54,6 +54,11 @@ class DshApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         StartupInstrument.mark("app.onCreate.start")
+        // 应用级 Context 持有：show_notification / get_state 的锁屏与屏幕状态查询只需要
+        // applicationContext（NotificationManager / PowerManager / KeyguardManager 都可从它取），
+        // 过去只在 AccessibilityServiceImpl.onServiceConnected 里赋值、onUnbind 置 null，
+        // 导致无障碍服务被系统杀掉后这些能力连带报 permission_lost。
+        PowerManagerHolder.context = applicationContext
         // 自启守护模式：PC 侧用 authToken="@local" 时由桥接层换成 App 自己保存的 token。
         // 这里只注入读取器，真正的 EncryptedSharedPreferences 初始化推迟到第一次用到。
         ShellDaemonBridge.localTokenProvider = { com.dsh.mobilebridge.wireless.DaemonTokenStore(this).readToken() }
