@@ -281,6 +281,62 @@ test('semantic actions are not deferred while screen is off', async () => {
   assert.equal(result.decisions[0]?.outcome, 'executed')
 })
 
+test('plan 动作返回 {status:error} 时记 execute-failed，不再误报 executed', async () => {
+  const calls = []
+  const engine = createRuleEngine({
+    rulesStore: store([
+      {
+        id: 'failing-plan',
+        mode: 'execute',
+        trigger: { event: 'notification_posted' },
+        conditions: {},
+        action: { type: 'plan', steps: [{ cap: 'tap', args: { selector: { text: 'OK' } } }] },
+        cooldownMs: 0,
+      },
+    ]),
+    now: () => 1000,
+    executePlan: async () => {
+      calls.push(1)
+      return { status: 'error', error: { code: 'approval-rejected', message: 'plan group 0 not approved' } }
+    },
+  })
+  const result = await engine.handle({
+    event: 'notification_posted',
+    payload: { packageName: 'com.example.app' },
+  })
+  assert.equal(calls.length, 1)
+  assert.equal(result.decisions[0]?.outcome, 'execute-failed')
+  assert.equal(result.decisions[0]?.error, 'approval-rejected')
+})
+
+test('熄屏延迟队列释放时 plan 返回 error 记 release-failed 而非 released', async () => {
+  let clock = 1000
+  const engine = createRuleEngine({
+    rulesStore: store([
+      {
+        id: 'deferred-fail',
+        mode: 'execute',
+        trigger: { event: 'notification_posted' },
+        conditions: {},
+        action: { type: 'plan', steps: [{ cap: 'swipe', args: {} }] },
+        cooldownMs: 0,
+      },
+    ]),
+    now: () => clock,
+    executePlan: async () => ({ status: 'error', error: { code: 'no-device', message: 'no device connected' } }),
+  })
+  await engine.handle({ event: 'screen_state', payload: { state: 'off' } })
+  await engine.handle({
+    event: 'notification_posted',
+    payload: { packageName: 'com.example.app' },
+  })
+  clock = 1100
+  const result = await engine.handle({ event: 'screen_state', payload: { state: 'on' } })
+  const released = result.decisions.find((d) => d.outcome === 'release-failed' || d.outcome === 'released')
+  assert.equal(released?.outcome, 'release-failed')
+  assert.equal(released?.error, 'no-device')
+})
+
 test('notify decisions render notification text templates', async () => {
   const decisions = []
   const engine = createRuleEngine({
