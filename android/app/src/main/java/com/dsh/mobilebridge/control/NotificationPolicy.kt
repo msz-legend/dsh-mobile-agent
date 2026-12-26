@@ -26,8 +26,34 @@ object NotificationPolicy {
     const val TITLE_MAX_LENGTH = 240
     const val TEXT_MAX_LENGTH = 1000
 
-    // 功能性通过 case 的通知正文白名单。
-    val contentPackages: Set<String> = setOf("com.coloros.alarmclock", "com.dsh.mobilebridge")
+    /** 包名形状与 PC 端 event-envelope.js 的 PACKAGE_RE 一致。 */
+    val PACKAGE_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9_.]{1,120}$")
+
+    /** 编译期默认白名单；运行期由 update_config 帧动态扩展（见 updateContentPackages）。 */
+    const val DEFAULT_CONTENT_PACKAGES = "com.coloros.alarmclock,com.dsh.mobilebridge"
+
+    /** 保底包：桥接自身的通知永远保留，防止配置错误后连回环通知都收不到。 */
+    const val PROTECTED_PACKAGE = "com.dsh.mobilebridge"
+
+    // 动态白名单：update_config 帧驱动（宿主已先经手机授权卡批准），volatile 保证跨线程可见。
+    @Volatile
+    var contentPackages: Set<String> = parseContentPackages(DEFAULT_CONTENT_PACKAGES)
+        private set
+
+    /** 解析逗号分隔的默认白名单（编译期常量，必然合法）。 */
+    fun parseContentPackages(value: String): Set<String> =
+        value.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+
+    /**
+     * 动态应用新白名单：非法输入 fail-closed（返回 false 且集合不变），
+     * 保底包强制保留。授权链路在宿主侧（设备审批卡），这里只做形状校验。
+     */
+    fun updateContentPackages(packages: List<String>): Boolean {
+        if (packages.isEmpty() || packages.size > 64) return false
+        if (packages.any { it.length > 121 || !PACKAGE_REGEX.matches(it) }) return false
+        contentPackages = packages.toSet() + setOf(PROTECTED_PACKAGE)
+        return true
+    }
 
     /** group summary 是子通知的聚合重复，一律丢弃。 */
     fun isGroupSummary(flags: Int): Boolean = flags and FLAG_GROUP_SUMMARY != 0

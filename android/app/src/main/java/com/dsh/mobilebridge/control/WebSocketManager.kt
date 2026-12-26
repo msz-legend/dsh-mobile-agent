@@ -61,6 +61,8 @@ class WebSocketManager(
     private val onChannelsChanged: (() -> Unit)? = null,
     /** PC 推送的个人智能体状态快照与动作回执（已认证连接上的只读数据面帧）。 */
     private val onPersonalAgentState: ((org.json.JSONObject) -> Unit)? = null,
+    // 配置帧回调（当前仅通知正文白名单）：返回 applied 结果供日志与回执。
+    private val onUpdateConfig: ((packages: List<String>) -> Unit)? = null,
     /** 出站事件可靠队列：连上重放、收到 ACK 出队、断线保留。 */
     private val reliableSender: ReliableSender? = null,
 ) {
@@ -334,6 +336,14 @@ class WebSocketManager(
                     onChannelsChanged?.invoke()
                 } catch (e: Exception) {
                     Log.e(TAG, "onChannelsChanged callback failed", e)
+                }
+            }
+
+            is FrameCodec.ParsedFrame.UpdateConfig -> {
+                try {
+                    onUpdateConfig?.invoke(parsed.packages)
+                } catch (e: Exception) {
+                    Log.e(TAG, "onUpdateConfig callback failed", e)
                 }
             }
 

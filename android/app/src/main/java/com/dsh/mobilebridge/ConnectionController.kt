@@ -16,6 +16,7 @@ import com.dsh.mobilebridge.capabilities.ProfilePersistence
 import com.dsh.mobilebridge.control.Channel
 import com.dsh.mobilebridge.control.ChannelLabel
 import com.dsh.mobilebridge.control.ChannelStore
+import com.dsh.mobilebridge.control.EventFrame
 import com.dsh.mobilebridge.control.EventJournal
 import com.dsh.mobilebridge.control.NetworkMonitor
 import com.dsh.mobilebridge.control.OutboxStore
@@ -323,6 +324,7 @@ object ConnectionController {
                 onNotify = { frame -> deliverNotify(frame) },
                 onChannelsChanged = { onChannelsChangedFrame() },
                 onPersonalAgentState = { json -> com.dsh.mobilebridge.control.PersonalAgentBus.dispatchState(json) },
+                onUpdateConfig = { packages -> onUpdateConfigFrame(packages) },
                 profileProvider = { profileJson(ctx) },
                 reliableSender = reliableSender(ctx),
             )
@@ -472,6 +474,23 @@ object ConnectionController {
         }
         lastChannelsChangedAt = now
         scope.launch { fetchChannels() }
+    }
+
+    /**
+     * PC 下发的 update_config 帧（当前仅通知正文白名单）。
+     * 宿主侧已经过设备审批卡授权；这里解析、动态生效、持久化并回执 config_applied 事件。
+     */
+    private fun onUpdateConfigFrame(packages: List<String>) {
+        val ctx = appContext ?: return
+        val applied = com.dsh.mobilebridge.control.NotificationConfigStore.apply(ctx, packages)
+        Log.i(TAG, "update_config applied=$applied packages=${packages.size}")
+        val payload =
+            mutableMapOf<String, Any?>(
+                "kind" to "notification_content_packages",
+                "packages" to com.dsh.mobilebridge.control.NotificationPolicy.contentPackages.toList().sorted(),
+                "applied" to applied,
+            )
+        wsManager?.sendEvent(EventFrame(event = "config_applied", payload = payload))
     }
 
     private suspend fun fetchChannels() {

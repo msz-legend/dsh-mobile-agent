@@ -45,6 +45,12 @@ class NotificationEventService : NotificationListenerService() {
         super.onListenerConnected()
         connected.set(true)
         Log.i(TAG, "notification listener connected (metadata only)")
+        // 恢复动态正文白名单（update_config 帧持久化的值），保证先于通知回调生效。
+        try {
+            com.dsh.mobilebridge.control.NotificationConfigStore.load(this)
+        } catch (e: Exception) {
+            Log.w(TAG, "restore content packages failed", e)
+        }
         // 连接建立时补发当前活动的通知，让 PC 侧在重连后重建通知状态。
         try {
             activeNotifications?.forEach { sbn -> emit(sbn, "active") }

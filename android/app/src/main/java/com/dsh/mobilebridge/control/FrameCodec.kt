@@ -3,6 +3,7 @@
 
 package com.dsh.mobilebridge.control
 
+import android.util.Log
 import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -67,6 +68,8 @@ data class AckFrame(
 )
 
 object FrameCodec {
+    private const val TAG = "FrameCodec"
+
     /** 0x01 = binary screenshot frame: 1 type byte + 4-byte BE id length + id + image. */
     private const val TYPE_SCREENSHOT: Byte = 0x01
 
@@ -120,6 +123,31 @@ object FrameCodec {
 
             "channels_changed" -> {
                 ParsedFrame.ChannelsChanged
+            }
+
+            // 配置帧：宿主经设备审批卡批准后下发（当前只有通知正文白名单）。
+            // 解析 fail-closed：包名形状不符或配置名未知一律按 Unknown 丢弃。
+            "update_config" -> {
+                val config = json.optString("config", "")
+                val packages =
+                    try {
+                        val array = json.getJSONArray("packages")
+                        (0 until array.length()).map { array.getString(it) }
+                    } catch (e: Exception) {
+                        null
+                    }
+                val valid =
+                    config == "notification_content_packages" &&
+                        packages != null &&
+                        packages.isNotEmpty() &&
+                        packages.size <= 64 &&
+                        packages.all { it.length <= 121 && NotificationPolicy.PACKAGE_REGEX.matches(it) }
+                if (valid) {
+                    ParsedFrame.UpdateConfig(packages = packages!!)
+                } else {
+                    Log.w(TAG, "invalid update_config frame dropped")
+                    ParsedFrame.Unknown
+                }
             }
 
             // 事件 ACK：PC 已落库（duplicate=true 表示重发命中幂等）。
@@ -277,6 +305,11 @@ object FrameCodec {
         data class SwitchChannel(
             val base: String,
             val label: String,
+        ) : ParsedFrame()
+
+        /** PC 指令：更新通知正文白名单（已通过设备审批卡；形状校验在解析时完成）。 */
+        data class UpdateConfig(
+            val packages: List<String>,
         ) : ParsedFrame()
 
         /** PC 指令：弹手机通知（kind = session / clarify / approval / system；seq 单调递增，手机端据此去重）。

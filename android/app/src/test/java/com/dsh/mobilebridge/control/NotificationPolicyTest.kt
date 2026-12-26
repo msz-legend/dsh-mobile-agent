@@ -82,4 +82,40 @@ class NotificationPolicyTest {
         assertEquals(0x00000002, NotificationPolicy.FLAG_ONGOING_EVENT)
         assertEquals(0x00000020, NotificationPolicy.FLAG_GROUP_SUMMARY)
     }
+
+    @Test
+    fun `dynamic content packages apply validated lists and keep protected package`() {
+        val before = NotificationPolicy.contentPackages
+        try {
+            assertTrue(NotificationPolicy.updateContentPackages(listOf("com.taobao.idlefish")))
+            assertTrue(NotificationPolicy.capturesContent("com.taobao.idlefish"))
+            assertTrue(NotificationPolicy.contentAllowed("posted", "com.taobao.idlefish"))
+            // 保底包强制保留。
+            assertTrue(NotificationPolicy.capturesContent(bridge))
+            assertTrue(NotificationPolicy.capturesContent(alarmClock) == false)
+
+            // 非法输入 fail-closed：集合不变。
+            val current = NotificationPolicy.contentPackages
+            assertFalse(NotificationPolicy.updateContentPackages(emptyList()))
+            assertFalse(NotificationPolicy.updateContentPackages(List(65) { "com.pkg.$it" }))
+            assertFalse(NotificationPolicy.updateContentPackages(listOf("bad name")))
+            assertFalse(NotificationPolicy.updateContentPackages(listOf("a".repeat(200))))
+            assertEquals(current, NotificationPolicy.contentPackages)
+        } finally {
+            // 恢复默认，避免污染其它用例（object 单例跨用例共享）。
+            NotificationPolicy.updateContentPackages(before.toList())
+        }
+    }
+
+    @Test
+    fun `parsePackagesJson fail closed on invalid input`() {
+        assertEquals(null, NotificationConfigStore.parsePackagesJson(null))
+        assertEquals(null, NotificationConfigStore.parsePackagesJson(""))
+        assertEquals(null, NotificationConfigStore.parsePackagesJson("not-json"))
+        assertEquals(null, NotificationConfigStore.parsePackagesJson("[]"))
+        assertEquals(null, NotificationConfigStore.parsePackagesJson("""["bad pkg"]"""))
+        assertEquals(null, NotificationConfigStore.parsePackagesJson("""[1,2]"""))
+        val parsed = NotificationConfigStore.parsePackagesJson("""["com.taobao.idlefish","com.coloros.alarmclock"]""")
+        assertEquals(listOf("com.taobao.idlefish", "com.coloros.alarmclock"), parsed)
+    }
 }
