@@ -930,4 +930,16 @@ const client = read('../client.js')
   pass('C40 sw.js service worker contract + /logs/tail.json loopback route')
 }
 
+// C41：规则 notify 动作的决策要经可靠通道推到手机通知栏（此前只广播 SSE，手机看不到）。
+{
+  const index = read('../index.js')
+  const start = index.indexOf('notify: (payload) => {')
+  assert.ok(start >= 0, 'index.js personal-agent notify wiring not found')
+  const block = index.slice(start, start + 900)
+  assert.match(block, /hub\.broadcast\(payload\)/)
+  assert.match(block, /payload\?\.outcome === 'notified'/)
+  assert.match(block, /controlPlane\?\.notifyPhoneReliable\?\.\(\{ title: payload\.title, body: payload\.body \}\)/)
+  pass('C41 rule notify decision is pushed to the phone through notifyPhoneReliable')
+}
+
 console.log(`\n${passed} checks passed`)
