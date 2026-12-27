@@ -503,6 +503,47 @@ test('kind 条件区分同一外部通道里的事件类型', async () => {
   assert.equal(notifications.length, 2)
 })
 
+test('fromContains 条件识别外部事件发件人（新浪邮件场景）', async () => {
+  // 校验：webhook 事件可用；通知事件禁用；类型非法拒绝。
+  assert.equal(
+    validateRule(base({ trigger: { event: 'webhook' }, conditions: { fromContains: 'sina.com' } })).ok,
+    true,
+  )
+  assert.equal(
+    validateRule(base({ trigger: { event: 'notification_posted' }, conditions: { fromContains: 'sina.com' } })).error,
+    'from-contains-requires-webhook',
+  )
+  assert.equal(validateRule(base({ conditions: { fromContains: '' } })).error, 'invalid-condition-from-contains')
+  assert.equal(validateRule(base({ conditions: { fromContains: 123 } })).error, 'invalid-condition-from-contains')
+  assert.equal(
+    validateRule(base({ trigger: { event: 'webhook' }, conditions: { match: { fromContains: 'x'.repeat(121) } } })).error,
+    'invalid-condition-from-contains',
+  )
+
+  const rule = {
+    id: 'r-sina',
+    trigger: { event: 'webhook' },
+    conditions: { hasContent: true, match: { all: [{ kind: 'email-unread' }, { fromContains: 'sina.com' }] } },
+    action: { type: 'notify', title: '新浪邮件：$event.title' },
+    cooldownMs: 0,
+    enabled: true,
+  }
+  const notifications = []
+  const engine = createRuleEngine({ rulesStore: { listEnabled: async () => [rule] }, notify: async (n) => notifications.push(n) })
+  const env = (from, title, key) => ({
+    event: 'webhook',
+    ts: Date.now(),
+    dedupeKey: key,
+    payload: { kind: 'email-unread', from, title },
+  })
+  await engine.handleEnvelope(env('news@sina.com', '账户提醒', 'e1'))
+  await engine.handleEnvelope(env('friend@qq.com', '普通邮件', 'e2'))
+  await engine.handleEnvelope(env('noreply@sina.cn', '误匹配域名', 'e3'))
+  // 只有 sina.com 命中；sina.cn 是不同域名字符串，不包含 "sina.com"。
+  assert.equal(notifications.length, 1)
+  assert.equal(notifications[0].title.includes('账户提醒'), true)
+})
+
 test('规则生效区间 validFrom/validTo：校验与边界判定', async () => {
   const checked = validateRule(base({ validFrom: '2026-12-24T00:00:00Z', validTo: '2026-12-25T00:00:00Z' }))
   assert.equal(checked.ok, true)
