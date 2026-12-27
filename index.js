@@ -1690,6 +1690,13 @@ export function createPhoneControlTool({
 }
 
 export function apply(ctx, raw) {
+  // DSH 启动时由 app-boot 把 ~/.dsh/.env 载入进程环境；插件热重载（宿主未重启）时
+  // 再补载一次，使新增的 DSH_PERSONAL_AGENT_* 配置立即生效。已有变量不会被覆盖。
+  try {
+    if (typeof process.loadEnvFile === 'function') process.loadEnvFile(path.join(os.homedir(), '.dsh', '.env'))
+  } catch {
+    // 没有 .env 文件或运行时没有该接口时保持环境原样。
+  }
   const rawInput = raw !== null && typeof raw === 'object' ? raw : {}
   const storeDirHint =
     typeof rawInput.storeDir === 'string' && rawInput.storeDir.trim() !== ''
@@ -2165,6 +2172,16 @@ export function apply(ctx, raw) {
     notifyPhone: (payload) => controlPlane?.notifyPhoneReliable?.(payload) ?? controlPlane?.notifyPhone?.(payload),
     notify: (payload) => {
       hub.broadcast(payload)
+      // 规则 notify 动作的决策此前只广播到 SSE，手机上收不到真正的系统通知。
+      // 把带 title/body 的 notified 决策经可靠通道推到已配对设备（离线暂存、重连补发）。
+      if (payload?.type === 'personal-agent' && payload?.outcome === 'notified'
+        && typeof payload.title === 'string' && typeof payload.body === 'string') {
+        try {
+          controlPlane?.notifyPhoneReliable?.({ title: payload.title, body: payload.body })
+        } catch (error) {
+          log(`personal-agent: rule notify phone push failed: ${error?.message ?? error}`)
+        }
+      }
     },
     executePlan: async (plan) => {
       // 手机模式是会话级的；Personal Agent 必须借用当前已开启手机模式的会话 id，
