@@ -24,8 +24,8 @@ android {
         applicationId = "com.dsh.mobilebridge"
         minSdk = 29
         targetSdk = 35
-        versionCode = 22
-        versionName = "0.8.16"
+        versionCode = 23
+        versionName = "0.8.17"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
