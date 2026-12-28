@@ -69,6 +69,16 @@ class AccessibilityServiceImpl : AccessibilityService() {
         super.onServiceConnected()
         connected = true
         serviceRef.set(this)
+        // 健康卡自检：持久化「曾成功绑定过」标记。系统升级/重置把授权清空后，
+        // 健康卡据此区分「授权被清除」与「从未开启」。apply() 异步落盘，不阻塞连接回调。
+        try {
+            SecurePrefsProvider.appPrefs(applicationContext)
+                .edit()
+                .putBoolean(SecurePrefsProvider.KEY_A11Y_EVER_BOUND, true)
+                .apply()
+        } catch (t: Throwable) {
+            Log.w(TAG, "persist a11y ever-bound marker failed", t)
+        }
         // 通知 keeper「已健康连上」：重置失败计数并记稳定起点，避免历史退避卡住后续恢复。
         // 用可选引用：Application 未初始化 keeper（如某些测试/进程恢复路径）时静默跳过。
         DshApplication.a11yKeeper()?.onConnected()

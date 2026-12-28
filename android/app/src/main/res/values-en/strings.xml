@@ -16,6 +16,11 @@
     <string name="setup_action_authorize">Authorize</string>
     <string name="setup_action_enable">Enable</string>
 
+    <!-- Accessibility health self-check: four-state card -->
+    <string name="setup_status_a11y_wiped">Accessibility authorization turned off or no longer valid; tap to re-enable</string>
+    <string name="setup_status_a11y_unbound">Listed as enabled but the service is not running; tap to re-confirm</string>
+    <string name="accessibility_banner_cta_a11y_wiped">Accessibility authorization off or no longer valid · tap to re-enable</string>
+
     <!-- Pairing progress / failure card -->
     <string name="pairing_progress_title">Pairing</string>
     <string name="pairing_progress">Connecting to the computer and verifying the code…</string>

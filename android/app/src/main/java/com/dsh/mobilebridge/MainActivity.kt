@@ -53,6 +53,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.dsh.mobilebridge.a11y.A11yAuthHealth
 import com.dsh.mobilebridge.control.Channel
 import com.dsh.mobilebridge.control.ChannelLabel
 import com.dsh.mobilebridge.control.ChannelStore
@@ -1559,7 +1560,9 @@ class MainActivity : AppCompatActivity() {
 
     /** 后台稳定性 Banner：四项各自独立；完成前保持显示，关闭后本次不再提醒。 */
     private fun refreshBanners() {
-        val a11yOn = isAccessibilityServiceEnabled()
+        val a11yState = a11yHealthState()
+        // 以「系统真的绑定了服务」为健康口径：在列但未运行不算可操作，需在健康卡里提示。
+        val a11yOn = !A11yAuthHealth.needsUserAction(a11yState)
         val batteryOk = isIgnoringBatteryOptimizations()
         val autostartDone = prefs.getBoolean(KEY_AUTOSTART_CONFIRMED, false)
         val lockDone = prefs.getBoolean(KEY_BG_LOCK_CONFIRMED, false)
@@ -1589,7 +1592,10 @@ class MainActivity : AppCompatActivity() {
             when {
                 // 无障碍是「能不能操作手机」的硬前提，标题栏先把它说成一句可点的话，
                 // 而不是混在「已完成 1/4 项」里让用户自己去数。
-                !a11yOn -> getString(R.string.accessibility_banner_cta_a11y)
+                !a11yOn && a11yState == A11yAuthHealth.State.WIPED ->
+                    getString(R.string.accessibility_banner_cta_a11y_wiped)
+                !a11yOn && a11yState == A11yAuthHealth.State.NEVER_ENABLED ->
+                    getString(R.string.accessibility_banner_cta_a11y)
 
                 completed >= applicableCount -> getString(R.string.accessibility_banner_summary_done)
 
@@ -1607,10 +1613,20 @@ class MainActivity : AppCompatActivity() {
         renderChannelChip()
 
         if (setupRows.size != 6) return
+        // 健康卡自检：无障碍行按四态展示，重点区分「授权已失效」与「从未开启」。
         bindRow(
             setupRows[0],
-            if (a11yOn) R.string.setup_status_on else R.string.setup_status_off,
-            if (a11yOn) R.color.success else R.color.warning,
+            when (a11yState) {
+                A11yAuthHealth.State.BOUND -> R.string.setup_status_on
+                A11yAuthHealth.State.WIPED -> R.string.setup_status_a11y_wiped
+                A11yAuthHealth.State.ENABLED_UNBOUND -> R.string.setup_status_a11y_unbound
+                A11yAuthHealth.State.NEVER_ENABLED -> R.string.setup_status_off
+            },
+            when (a11yState) {
+                A11yAuthHealth.State.BOUND -> R.color.success
+                A11yAuthHealth.State.WIPED -> R.color.error
+                else -> R.color.warning
+            },
             R.string.setup_action_settings,
         ) {
             openAccessibilitySettings()
@@ -1849,7 +1865,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun isAccessibilityServiceEnabled(): Boolean {
+    /** 健康卡自检：无障碍授权三态分类（已绑定 / 授权被清空 / 在列未绑定 / 从未开启）。 */
+    private fun a11yHealthState(): A11yAuthHealth.State {
         val component = ComponentName(this, AccessibilityServiceImpl::class.java)
         val enabled =
             Settings.Secure
@@ -1857,17 +1874,18 @@ class MainActivity : AppCompatActivity() {
                 .orEmpty()
         val full = component.flattenToString()
         val short = component.flattenToShortString()
-        val fromSettings =
-            enabled.split(":").any {
-                it.equals(full, ignoreCase = true) || it.equals(short, ignoreCase = true)
-            }
-        if (fromSettings) return true
-        // 某些 ROM 的 Secure 字符串会延迟写入；以系统已绑定服务列表为准，避免误报“未开启”。
-        val am = getSystemService(ACCESSIBILITY_SERVICE) as? AccessibilityManager ?: return false
-        return am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).any { info ->
-            val si = info.resolveInfo?.serviceInfo ?: return@any false
-            si.packageName == packageName && si.name == AccessibilityServiceImpl::class.java.name
+        val listed = enabled.split(":").any {
+            it.equals(full, ignoreCase = true) || it.equals(short, ignoreCase = true)
         }
+        // 绑定真相：AccessibilityManager 返回系统当前实际绑定的无障碍服务列表。
+        val bound = (getSystemService(ACCESSIBILITY_SERVICE) as? AccessibilityManager)
+            ?.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+            ?.any { info ->
+                val si = info.resolveInfo?.serviceInfo ?: return@any false
+                si.packageName == packageName && si.name == AccessibilityServiceImpl::class.java.name
+            } ?: false
+        val everBound = prefs.getBoolean(SecurePrefsProvider.KEY_A11Y_EVER_BOUND, false)
+        return A11yAuthHealth.classify(listed, bound, everBound)
     }
 
     // ---------- 扫码 / 深链一键配对 ----------
@@ -2430,7 +2448,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun topBarStatusOf(status: WebSocketManager.ConnectionStatus): Pair<Int, Int> =
         when {
-            status == WebSocketManager.ConnectionStatus.CONNECTED && isAccessibilityServiceEnabled() -> {
+            status == WebSocketManager.ConnectionStatus.CONNECTED && a11yHealthState() == A11yAuthHealth.State.BOUND -> {
                 R.string.status_operable to R.color.success
             }
 

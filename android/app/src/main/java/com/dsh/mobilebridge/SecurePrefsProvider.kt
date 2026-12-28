@@ -21,6 +21,9 @@ object SecurePrefsProvider {
     const val AUTH_PREFS_NAME = "dsh_mobile_bridge_auth"
     const val KEY_CONSENT_GIVEN = "consent_given"
 
+    /** 健康卡自检：无障碍服务是否曾成功绑定过（onServiceConnected 落盘，跨升级/重置保留）。 */
+    const val KEY_A11Y_EVER_BOUND = "a11y_ever_bound"
+
     @Volatile
     private var masterKey: MasterKey? = null
 

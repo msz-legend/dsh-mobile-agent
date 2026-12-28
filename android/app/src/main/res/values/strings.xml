@@ -31,6 +31,9 @@
 
     <string name="setup_status_on">已开启</string>
     <string name="setup_status_off">未开启</string>
+    <!-- 健康卡自检：无障碍授权状态（已失效 / 在列未绑定） -->
+    <string name="setup_status_a11y_wiped">无障碍授权已关闭或已失效，请重新开启</string>
+    <string name="setup_status_a11y_unbound">已在启用列表，但服务未运行，点按重新确认</string>
     <string name="setup_status_unrestricted">无限制</string>
     <string name="setup_status_restricted">受限制，建议改为无限制</string>
     <string name="setup_status_confirm">需手动确认</string>
@@ -90,6 +93,7 @@
     <string name="status_operable">已连接 · 可操作手机</string>
     <string name="status_connected_no_a11y">已连接 · 无障碍未开启</string>
     <string name="accessibility_banner_cta_a11y">无障碍未开启 · 点这里去开启</string>
+    <string name="accessibility_banner_cta_a11y_wiped">无障碍授权已关闭或已失效 · 点这里重新开启</string>
 
     <!-- Top bar: 网络类型 · 通道 胶囊 + 软恢复刷新按钮（不再出现“主通道”字样） -->
     <string name="channel_chip_primary">公网</string>
