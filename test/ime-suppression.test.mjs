@@ -138,6 +138,7 @@ test('纯判定：窗外且非流式 → 不 blur（保守，不扩大打击面�
 class FakeElement {
   constructor(flags = {}) {
     this.isComposer = flags.isComposer === true
+    this.isComposerCard = flags.isComposerCard === true
     this.isSessionRow = flags.isSessionRow === true
     this.isControl = flags.isControl === true
     this.isStreamingHost = flags.isStreamingHost === true
@@ -174,6 +175,7 @@ function matchesSelector(el, selector) {
     .some((part) => {
       const s = part.trim()
       if (s.includes('composer-input')) return el.isComposer
+      if (s.includes('data-composer-card')) return el.isComposerCard
       if (s.includes('_sessionRow')) return el.isSessionRow
       if (s.startsWith('button') || s.includes('menuitem')) return el.isControl
       if (s.includes('data-phase') || s.includes('data-content-phase')) return el.isStreamingHost
@@ -188,7 +190,10 @@ function matchesSelector(el, selector) {
 function setup({ narrow = true, streaming = false } = {}) {
   const documentElement = new FakeElement()
   documentElement.getAttribute = (name) => (name === 'data-dmb-narrow' ? (narrow ? '1' : '0') : null)
-  const composer = new FakeElement({ isComposer: true })
+  // composer 挂在 composer 卡片下（宿主 DOM：卡 > 编辑器），markPointer 的新判定
+  // 「指针是否落在卡片上」依赖这层父子关系。
+  const card = new FakeElement({ isComposerCard: true })
+  const composer = new FakeElement({ isComposer: true, parent: card })
   const streamingHost = streaming ? new FakeElement({ isStreamingHost: true }) : null
   const handlers = new Map()
   const doc = {
@@ -212,6 +217,7 @@ function setup({ narrow = true, streaming = false } = {}) {
   return {
     doc,
     composer,
+    card,
     fire(type, target) {
       for (const fn of handlers.get(type) ?? []) fn({ target })
     },
@@ -255,6 +261,25 @@ test('wiring：用户点输入框（pointerdown 在 composer 内 1500ms 内）�
     env.fire('pointerdown', env.composer)
     env.fire('focusin', env.composer)
     assert.equal(env.composer.blurCalls, 0)
+  })
+})
+
+test('wiring：流式期宿主整卡 re-mount —— 点过旧卡（旧节点）后新 composer 节点聚焦也放行（输入法反复弹退修复点）', () => {
+  withClock(1000000, () => {
+    const env = setup({ narrow: true, streaming: true })
+    env.fire('pointerdown', env.composer) // 用户点的是 re-mount 前的旧节点
+    const newComposer = new FakeElement({ isComposer: true, parent: env.card })
+    env.fire('focusin', newComposer) // 宿主 programmatic 聚焦的是替换后的新节点
+    assert.equal(newComposer.blurCalls, 0, '卡片布尔判定与节点身份无关，跨 re-mount 放行')
+  })
+})
+
+test('wiring：流式期整卡 re-mount 且用户没点过 → 新节点聚焦仍被抑制（不扩大打击面）', () => {
+  withClock(1000000, () => {
+    const env = setup({ narrow: true, streaming: true })
+    const newComposer = new FakeElement({ isComposer: true, parent: env.card })
+    env.fire('focusin', newComposer)
+    assert.equal(newComposer.blurCalls, 1, '无指针记录时流式期抑制保持原样')
   })
 })
 

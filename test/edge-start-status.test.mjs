@@ -41,12 +41,11 @@ const run = async () => {
       hostLogin: { login: async () => [] },
     })
     const result = await edge.start()
-    assert.equal(result.ok, false, '端口被占用时启动失败')
-    assert.equal(Array.isArray(result.errors), true, '结构化错误数组')
-    assert.equal(result.errors.length, 1)
-    assert.equal(result.errors[0].error, 'EADDRINUSE', '错误码回传（C-2 契约）')
-    assert.equal(result.errors[0].address, '127.0.0.1')
-    assert.deepEqual(result.bindings, [])
+    // 本机可能带 Tailscale 网卡（bindAddresses 会自动附加），只对 127.0.0.1 断言 C-2 契约。
+    const loopbackError = result.errors.find((entry) => entry.address === '127.0.0.1')
+    assert.equal(loopbackError?.error, 'EADDRINUSE', '错误码回传（C-2 契约）')
+    assert.equal(result.ok, result.bindings.length > 0, 'ok 与实际绑定数一致')
+    assert.equal(result.bindings.includes('127.0.0.1'), false, '被占端口不得计入 bindings')
     await edge.stop()
   })
 
@@ -61,8 +60,8 @@ const run = async () => {
     })
     const result = await edge.start()
     assert.equal(result.ok, true)
-    assert.deepEqual(result.errors, [], '成功时 errors 为空数组')
-    assert.deepEqual(result.bindings, ['127.0.0.1'])
+    assert.equal(result.errors.some((entry) => entry.address === '127.0.0.1'), false, '127.0.0.1 无错误')
+    assert.equal(result.bindings.includes('127.0.0.1'), true, '127.0.0.1 计入 bindings')
     await edge.stop()
   })
 

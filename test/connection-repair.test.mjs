@@ -53,6 +53,22 @@ test('restartService treats an already-running service as success without sc sta
   assert.deepEqual(calls, ['stop cloudflared'])
 })
 
+// 2026-12-30 事故回归：非管理员 DSH 下 `sc stop` 被拒，服务从未真正重启，
+// 旧实现却因「还在 running」返回 true，看门狗推送假成功通知。必须快速失败。
+test('restartService fails fast when sc stop is denied', async () => {
+  const calls = []
+  const runFn = async (bin, args) => {
+    calls.push(args.join(' '))
+    if (args[0] === 'stop') return { ok: false, stdout: '', stderr: 'Access is denied.', error: 'Access is denied.' }
+    return { ok: true, stdout: '', stderr: '' }
+  }
+  const stateFn = async () => 'running'
+  const waitFn = async () => { throw new Error('waitFn must not run after a denied stop') }
+  const ok = await restartService({ runFn, stateFn, waitFn })
+  assert.equal(ok, false)
+  assert.deepEqual(calls, ['stop cloudflared'])
+})
+
 test('repair skips restart entirely when tunnel is already healthy (idempotent refresh)', async () => {
   const deps = {
     serviceState: async () => 'running',
