@@ -68,7 +68,12 @@ docs/screenshots/promo-v06/
 /docs/RELEASE-READINESS-REPORT.md
 
 # 本地验证截图与原始日志（报告 Markdown 入库，原始产物不入库）
-/artifacts/
+# 用 /artifacts/* 而非 /artifacts/：后者会排除目录本身，导致子目录无法再纳入
+/artifacts/*
+# Evaluation 汇总报告可审查；脱敏片段与派生样本仅本地保留
+!/artifacts/eval/
+/artifacts/eval/*
+!/artifacts/eval/report.json
 /docs/device-acceptance-*/
 /desktop_*.png
 /regress_*.png

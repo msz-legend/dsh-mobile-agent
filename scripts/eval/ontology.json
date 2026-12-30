@@ -1,0 +1,53 @@
+{
+  "@context": {
+    "@vocab": "https://dsh-mobile-agent.local/ontology#",
+    "rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+    "owl": "http://www.w3.org/2002/07/owl#"
+  },
+  "@graph": [
+    {
+      "@id": "Event",
+      "@type": "rdfs:Class",
+      "rdfs:label": "设备或外部事件信封",
+      "properties": {
+        "event": { "type": "string", "required": true },
+        "payload": { "type": "object", "required": true },
+        "privacyClass": { "type": "string", "required": true }
+      }
+    },
+    {
+      "@id": "Rule",
+      "@type": "rdfs:Class",
+      "rdfs:label": "触发-条件-动作规则",
+      "properties": {
+        "id": { "type": "string", "required": true },
+        "version": { "type": "integer", "required": true },
+        "trigger": { "type": "object", "required": true },
+        "conditions": { "type": "object", "required": true },
+        "action": { "type": "object", "required": true }
+      }
+    },
+    {
+      "@id": "Skill",
+      "@type": "rdfs:Class",
+      "rdfs:label": "已验证的可回放技能",
+      "properties": {
+        "id": { "type": "string", "required": true },
+        "status": { "type": "string", "required": true },
+        "package": { "type": "string", "required": true },
+        "pageSignature": { "type": "object", "required": true }
+      }
+    },
+    {
+      "@id": "RunRecord",
+      "@type": "rdfs:Class",
+      "rdfs:label": "Agent 运行账本记录",
+      "properties": {
+        "runId": { "type": "string", "required": true },
+        "status": { "type": "string", "required": true },
+        "startedAt": { "type": "integer", "required": true }
+      }
+    }
+  ]
+}

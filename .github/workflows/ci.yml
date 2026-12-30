@@ -40,3 +40,5 @@ jobs:
         run: node test/approval-bridge.test.mjs
       - name: Unit & integration tests
         run: node --test "test/*.test.mjs"
+      - name: Evaluation deterministic gate
+        run: npm run eval

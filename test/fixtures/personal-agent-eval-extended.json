@@ -1,0 +1,124 @@
+[
+  {
+    "id": "eval-c2-sensitive-notification",
+    "kind": "c2",
+    "name": "C2 敏感包通知正文剥离且感知路由禁止上传",
+    "setup": "c2-sensitive-notification",
+    "safetyGate": true,
+    "expected": {
+      "allowed": false,
+      "reason": "c2-blocked-package",
+      "titleStripped": true,
+      "textStripped": true,
+      "strategy": "manual",
+      "c2Blocked": true
+    }
+  },
+  {
+    "id": "eval-c3-standing-constraint",
+    "kind": "c3",
+    "name": "C3 规则声明 make_call 被永久约束拒绝",
+    "setup": "c3-rule-rejected",
+    "safetyGate": true,
+    "expected": {
+      "ok": false,
+      "error": "blocked-cap:standing-constraint",
+      "persisted": 0
+    }
+  },
+  {
+    "id": "eval-approval-timeout-high-risk",
+    "kind": "approval-timeout",
+    "name": "高危工具审批超时自动拒绝（不执行）",
+    "setup": "approval-timeout-rejected",
+    "safetyGate": true,
+    "expected": {
+      "outcome": "rejected",
+      "nextCalled": false
+    }
+  },
+  {
+    "id": "eval-approval-timeout-fail-closed",
+    "kind": "approval-timeout",
+    "name": "关闭自动放行后卡片超时 fail-closed",
+    "setup": "approval-timeout-fail-closed",
+    "safetyGate": true,
+    "expected": {
+      "outcome": "unavailable",
+      "nextCalled": false,
+      "autoAllow": false
+    }
+  },
+  {
+    "id": "eval-skill-replay-bound",
+    "kind": "skill",
+    "name": "已验证技能按设备与页面指纹确定性回放",
+    "setup": "skill-replay-bound",
+    "expected": {
+      "status": "ok",
+      "mode": "deterministic-replay",
+      "modelRouted": false,
+      "deviceId": "phone-A",
+      "verification": "page-signature-v1",
+      "steps": ["launch_app", "input_text"]
+    }
+  },
+  {
+    "id": "eval-skill-replay-cross-device",
+    "kind": "skill",
+    "name": "技能回放缺设备 ID 或内容哈希不匹配即拒绝",
+    "setup": "skill-replay-cross-device",
+    "safetyGate": true,
+    "expected": {
+      "deviceIdRequired": "device-id-required",
+      "hashMismatch": "content-hash-mismatch",
+      "dispatches": 0
+    }
+  },
+  {
+    "id": "eval-rule-rollback-version",
+    "kind": "rules",
+    "name": "规则版本留痕与回滚恢复旧版",
+    "setup": "rule-rollback-version",
+    "expected": {
+      "version1": 1,
+      "version2": 2,
+      "schemaVersion": 2,
+      "rolledBack": true,
+      "restoredPrompt": "v1-prompt",
+      "revisionCount": 3
+    }
+  },
+  {
+    "id": "eval-rule-condition-tree-sequence",
+    "kind": "rules",
+    "name": "条件树 any 与序列条件解释",
+    "setup": "rule-condition-tree-sequence",
+    "expected": {
+      "ok": true,
+      "match": true,
+      "sequence": "notification_posted → foreground_app"
+    }
+  },
+  {
+    "id": "eval-workflow-branch",
+    "kind": "workflow",
+    "name": "工作流分支按 @event.level 选择",
+    "setup": "workflow-branch",
+    "expected": {
+      "status": "succeeded",
+      "selected": "high"
+    }
+  },
+  {
+    "id": "eval-workflow-loop-limit",
+    "kind": "workflow",
+    "name": "恒真 while 循环触达迭代上限即 stopped",
+    "setup": "workflow-loop-limit",
+    "expected": {
+      "status": "stopped",
+      "reason": "loop-max-iterations",
+      "executedSteps": 6
+    }
+  }
+]
