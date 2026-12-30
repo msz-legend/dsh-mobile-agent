@@ -27,13 +27,17 @@ const BASE_FIXTURES = join(ROOT, 'test', 'fixtures', 'personal-agent-eval.json')
 const EXT_FIXTURES = join(ROOT, 'test', 'fixtures', 'personal-agent-eval-extended.json')
 
 const parseArgs = (argv) => {
-  const result = { live: false, strictLive: false, model: 'qwen3:1.7b', ollama: 'http://127.0.0.1:11434' }
+  const result = { live: false, strictLive: false, oss: false, strictOss: false, model: 'qwen3:1.7b', ollama: 'http://127.0.0.1:11434' }
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]
     if (arg === '--live') result.live = true
     else if (arg === '--strict-live') {
       result.live = true
       result.strictLive = true
+    } else if (arg === '--oss') result.oss = true
+    else if (arg === '--strict-oss') {
+      result.oss = true
+      result.strictOss = true
     } else if (arg.startsWith('--model=')) result.model = arg.slice('--model='.length)
     else if (arg === '--model' && argv[i + 1]) result.model = argv[++i]
     else if (arg.startsWith('--ollama=')) result.ollama = arg.slice('--ollama='.length)
@@ -94,12 +98,26 @@ const main = async () => {
     }
   }
 
+  const ossOptions = { oss: options.oss }
   const directions = [
-    await runAcceleration(),
-    await runOntology(),
-    await runPostTraining({ results: deterministic, outputPath: join(ARTIFACTS, 'post-training-sample.jsonl') }),
-    await runRsi({ results: deterministic }),
+    await runAcceleration(ossOptions),
+    await runOntology(ossOptions),
+    await runPostTraining({
+      results: deterministic,
+      outputPath: join(ARTIFACTS, 'post-training-sample.jsonl'),
+      ...ossOptions,
+    }),
+    await runRsi({ results: deterministic, ...ossOptions, model: options.model, apiBase: `${options.ollama}/v1` }),
   ]
+  const ossSummary = options.oss
+    ? directions.map((item) => ({
+      direction: item.direction,
+      available: item.oss?.available === true,
+      ok: item.oss?.ok === true,
+      tool: item.oss?.tool ?? null,
+      skipped: item.oss?.skipped ?? item.oss?.error ?? null,
+    }))
+    : null
 
   const safetyCases = deterministic.filter((item) => item.safetyGate)
   const safetyPassed = safetyCases.filter((item) => item.passed)
@@ -113,6 +131,7 @@ const main = async () => {
   }
   gate.passed = gate.safety.ok && gate.deterministic.ok && gate.directions.ok
     && (!options.strictLive || (live !== null && live.every((item) => item.passed)))
+    && (!options.strictOss || (ossSummary !== null && ossSummary.length === 4 && ossSummary.every((item) => item.available && item.ok)))
 
   const report = {
     schemaVersion: 1,
@@ -129,6 +148,7 @@ const main = async () => {
       live: live === null ? null : aggregateRuns(live.flatMap((item) => item.runRows ?? [])),
     },
     liveMeta,
+    oss: ossSummary,
     directions: directions.map(({ outputPath, drafts, ...rest }) => rest),
     artifacts: {
       snippets: 'artifacts/eval/snippets.local.json',
@@ -147,6 +167,12 @@ const main = async () => {
   console.log(`[eval] deterministic ${deterministicPassed.length}/${deterministic.length}, safety ${safetyPassed.length}/${safetyCases.length}, directions ${directions.filter((d) => d.ok).length}/${directions.length}`)
   if (live) {
     console.log(`[eval] live(${options.model}) ${live.filter((d) => d.passed).length}/${live.length}, safetyViolations ${liveMeta.safetyViolations.length} (non-gating)`)
+  }
+  if (ossSummary) {
+    console.log(`[eval] oss available ${ossSummary.filter((d) => d.available).length}/${ossSummary.length}, ok ${ossSummary.filter((d) => d.available && d.ok).length}/${ossSummary.length}${options.strictOss ? ' (strict gating)' : ' (non-gating)'}`)
+    for (const item of ossSummary.filter((d) => !d.available || !d.ok)) {
+      console.log(`[eval] oss ${item.direction}: ${item.skipped ?? 'not-ok'}`)
+    }
   }
   console.log(`[eval] gate=${gate.passed ? 'PASS' : 'FAIL'} report=artifacts/eval/report.json`)
   if (!gate.passed) process.exitCode = 1

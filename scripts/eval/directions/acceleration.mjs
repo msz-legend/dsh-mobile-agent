@@ -7,8 +7,9 @@
  * 范围说明：本 hook 不执行量化/剪枝/蒸馏训练，只验证降载决策链路可运行。
  */
 import { chooseStrategy, uiTreeSufficient, allowUploadForPerception } from '../../../lib/perception-router.js'
+import { runOss as runOssLayer } from '../oss/acceleration.mjs'
 
-export const run = async () => {
+export const run = async ({ oss = false } = {}) => {
   const uiTree = Array.from({ length: 6 }, (_, i) => `{"class":"Button","text":"item-${i}","clickable":true,"enabled":true}`).join(',')
   const sufficient = uiTreeSufficient(uiTree)
   const fast = chooseStrategy({ uiTree, packageName: 'com.example.notes', pageText: '笔记列表' })
@@ -21,10 +22,12 @@ export const run = async () => {
   })
   const upload = allowUploadForPerception(c2, { packageName: 'com.tencent.mm', pageText: '验证码' })
   const ok = sufficient === true && fast.strategy === 'ui_tree' && c2.strategy === 'manual' && c2.c2Blocked === true && upload === false
-  return {
+  const result = {
     direction: 'acceleration',
     scope: '感知路由降载 smoke（UI 树优先、C2 禁上传；不含量化/剪枝训练）',
     ok,
     evidence: { uiTreeSufficient: sufficient, uiTreeStrategy: fast.strategy, c2Strategy: c2.strategy, c2UploadAllowed: upload },
   }
+  if (oss) result.oss = await runOssLayer()
+  return result
 }

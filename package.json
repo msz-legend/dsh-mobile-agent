@@ -40,7 +40,8 @@
     "repin": "node scripts/repin-fingerprint.mjs",
     "inject-settle": "node scripts/inject-settle.mjs",
     "workflow": "node scripts/run-workflow.mjs",
-    "eval:check": "node --check scripts/run-eval.mjs && node --check scripts/eval/harness.mjs && node --check scripts/eval/engine-cases.mjs && node --check scripts/eval/directions/acceleration.mjs && node --check scripts/eval/directions/ontology.mjs && node --check scripts/eval/directions/post-training.mjs && node --check scripts/eval/directions/rsi.mjs"
+    "eval:check": "node --check scripts/run-eval.mjs && node --check scripts/eval/harness.mjs && node --check scripts/eval/engine-cases.mjs && node --check scripts/eval/directions/acceleration.mjs && node --check scripts/eval/directions/ontology.mjs && node --check scripts/eval/directions/post-training.mjs && node --check scripts/eval/directions/rsi.mjs && node --check scripts/eval/oss/toolchain.mjs && node --check scripts/eval/oss/acceleration.mjs && node --check scripts/eval/oss/ontology.mjs && node --check scripts/eval/oss/post-training.mjs && node --check scripts/eval/oss/rsi.mjs",
+    "eval:oss": "node scripts/run-eval.mjs --strict-oss"
   },
   "keywords": [
     "dsh",

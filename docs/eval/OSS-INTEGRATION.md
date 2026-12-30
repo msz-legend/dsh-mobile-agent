@@ -1,0 +1,114 @@
+# Evaluation 四方向的开源工具链接入（OSS layer）
+
+> 所属：`docs/eval/`（入库文档）
+> 相关代码：`scripts/eval/oss/`、`scripts/eval/directions/`、`scripts/run-eval.mjs`
+> 报告产物：`artifacts/eval/report.json`（`directions[i].oss` 与顶层 `oss` 摘要）
+
+## 1. 两层结构
+
+| 层 | 运行者 | 是否门禁 | 内容 |
+|---|---|---|---|
+| contract（契约层） | `npm run eval`（任何机器/CI） | 是 | 确定性 16 条 + 安全 8 条 + 四方向 hook 的 `ok` |
+| oss（开源接入层） | `npm run eval:oss`（本机）或 `node scripts/run-eval.mjs --oss` | 默认**非门禁**；只有 `--strict-oss` 才是门禁 | 调真实开源工具并记录证据 |
+
+- 无工具链时，四个 `oss` 结果都是 `available:false` + `skipped`，**不影响** contract 层 `ok`，CI（ubuntu、无 `.toolchain`）照常绿。
+- `--oss`：附带运行 OSS 层，写入 `report.oss` 摘要，不改变 gate 结果。
+- `--strict-oss`（= `npm run eval:oss`）：要求四方向 `available && ok` 才算 PASS。
+- 工具链位置可用环境变量覆盖：`EVAL_TOOLCHAIN_ROOT`（默认 `.toolchain/`）与 `EVAL_PYTHON`（默认 `.venv-eval/Scripts/python.exe`）。
+
+## 2. 四个方向的工具链、版本与实测（本机：Windows，i7-1165G7 4 线程，CPU-only）
+
+### 2.1 方向二「模型加速与模型压缩」— llama.cpp
+
+- 工具：llama.cpp 预编译版 **b13815**（win-cpu-x64），`llama-quantize.exe` + `llama-bench.exe`。
+- 过程：`llama-quantize stories15M.gguf stories15M-q4_0.gguf Q4_0` → `llama-bench -m F32 -m Q4_0 -p 64 -n 32 -r 2 -o json`。
+- 实测（单次运行，数值有抖动；不同轮次 tgSpeedup 约在 3.75–5.05 之间）：
+  - 体积：F32 **93.8 MB** → Q4_0 **18.2 MB**，**5.16×**；
+  - prompt 处理 pp64：6347 → 13385 t/s；
+  - 生成 tg32：**305 → 1541 t/s（5.05×）**（`report.json` 中为最近一次运行值）。
+- 模型是 stories15M（24,407,712 参数），**不是** qwen 生产模型；结论只能说明量化流程与量级，不能外推。
+
+### 2.2 方向三「本体」— LinkML → SHACL → pySHACL + rdflib
+
+- 模型：`scripts/eval/oss/schema/personal-agent.yaml`（LinkML，类 `EventEnvelope/Rule/Skill/RunRecord` + 4 枚举）。
+- 形状：`gen-shacl --closed` 生成 `personal-agent.shacl.ttl`（入库，4346 B / **165** 三元组，闭世界）。
+- 校验：`ontology_check.py` 用仓库真实模块（`normalizeDeviceEvent` / `validateRule` / `validateSkill`）归一化夹具为实例，pySHACL（`inference="rdfs"`）校验。
+- 实测：`conforms:true`；**负对照**（删掉 `eventType`）`negativeRejected:true`；14 个实例（EventEnvelope 6 / Rule 6 / Skill 1 / RunRecord 1），其中 shadow 规则 6；图 75 三元组。
+- 版本：pyshacl **0.40.2**、rdflib **7.6.0**、linkml **1.12.2**、Python **3.14.7**。
+- 边界：这是「数据契约」验证（必填/类型/枚举/闭世界），**不是** OWL 推理机（没有 Hermit/ELK）。
+
+### 2.3 方向四「后训练」— TRL SFTTrainer + DPOTrainer
+
+- 栈：torch **2.16.0+cpu**、trl **1.21.0**、transformers **5.27.1**、datasets **5.2.0**、accelerate **1.16.0**。
+- 数据：契约层生成的 `artifacts/eval/post-training-sample.jsonl`（脱敏 SFT/DPO 派生样本），取前 2 条 SFT + 1 条 DPO。
+- 模型：`.toolchain/models/tiny-llama`（4M 参数 random Llama，CPU）。
+- 实测：SFT 1 step、loss≈10.38；DPO 1 step、loss≈0.6931；elapsed≈2.5s。
+- 边界：**1 step 功能冒烟**，没有收敛含义，也不是生产模型训练结论。
+
+### 2.4 方向五「RSI」— DSPy GEPA 指令优化（Ollama qwen3:1.7b）
+
+- 闭环：基线 prompt 在 train 打分 → held-out test 留出 → GEPA（`auto="light"`）反思失败并改指令 → 同一 metric 重新打分。
+- 语料：`test/fixtures/personal-agent-eval.json` 的 6 条通知样例：前 4 train / 后 2 test；`allowedTools=phone_get_state`，expected=期望首工具或 `none`。
+- 实测（关掉 DSPy 缓存的一轮）：baseline train **0.5** / test **0.5** → improved train **0.75** / test **1.0**，`instructionChanged:true`；本轮耗时约 **1150s**（无缓存冷跑；缓存开启时几秒即可复用，数字不可信）。
+- 版本：dspy **3.5.1**、litellm **1.116.0**、Ollama `qwen3:1.7b`（`think=false`）。
+- 安全：产出仅 **shadow** 候选（`shadowOnly:true`、`autoApplied:false`、humanConfirmationRequired:true），不写规则库、不改生产 prompt。
+- 边界：test 只有 **2 条**，0.5→1.0 不具统计显著性；只证明「GEPA 能改指令并被留出集打分」这条链路通。
+
+## 3. 复现
+
+### 准备（仅本机、一次性）
+
+1. Python 3.14 venv：`python -m venv .venv-eval`，`pip install dspy litellm trl transformers torch --index-url https://download.pytorch.org/whl/cpu`、`pip install linkml pyshacl rdflib datasets accelerate`。
+2. `.toolchain/llama.cpp/`：llama.cpp release（本机 b13815 win-cpu-x64，用 `Start-BitsTransfer` 下载）。
+3. `.toolchain/models/`：stories15M.gguf（F32）、tiny-llama/（tiny-random-LlamaForCausalLM）。HF 直连不通时用 hf-mirror.com。
+4. 本地 Ollama 运行 qwen3:1.7b，`http://127.0.0.1:11434` 可达。
+5. `.toolchain/` 与 `.venv-eval/` 已在 `.gitignore`，不入库。
+
+### 运行
+
+```powershell
+cd D:\AI-Agent-Projects\dsh-mobile-bridge
+node scripts/run-eval.mjs                 # contract 层，CI 用
+node scripts/run-eval.mjs --oss           # 附带 OSS 证据（非门禁）
+node scripts/run-eval.mjs --strict-oss    # = npm run eval:oss，四方向 OSS 必须全 ok
+```
+
+单独模块（调试用）：
+
+```powershell
+node -e "import('./scripts/eval/oss/acceleration.mjs').then(async m=>console.log(JSON.stringify(await m.run())))"
+node -e "import('./scripts/eval/oss/ontology.mjs').then(async m=>console.log(JSON.stringify(await m.run())))"
+.\.venv-eval\Scripts\python.exe scripts/eval/oss/python/rsi_dspy.py .toolchain\tmp\rsi_dspy.py.input.json
+.\.venv-eval\Scripts\python.exe scripts/eval/oss/python/post_train_trl.py .toolchain\tmp\post_train_trl.py.input.json
+```
+
+## 4. 结果形状
+
+`directions[i].oss`：
+
+```json
+{ "available": true, "ok": true, "tool": "llama.cpp", "version": "b13815",
+  "evidence": { "sizeRatio": 5.16, "tgSpeedup": 3.93, "...": "..." } }
+```
+
+- `available:false` 时带 `skipped`（如 `toolchain-missing: ...`、`model-missing: ...`、`dataset-missing`）。
+- 顶层 `report.oss` 是四方向的 5 字段摘要（direction/available/ok/tool/skipped）。
+
+## 5. 已知坑（下次别踩）
+
+1. PowerShell 传长 JSON 会被 argv 截断 → python 一律读 `.toolchain/tmp/<script>.input.json`（argv[1]）。
+2. SHACL `sh:in` 只匹配 plain literal → 字符串用 `Literal(str(v))`，不要加 `datatype=XSD.string`。
+3. DSPy：`Predict` 没有 `.instructions`，用 `p.signature.instructions`；GEPA metric 必须五参 `(gold, pred, trace, pred_name, pred_trace)`；`auto` 与 `max_metric_calls` 只能二选一。
+4. DSPy 默认有 C 盘磁盘缓存（会复用上一次 GEPA 结果，几秒就结束且秒数不真实）→ `rsi_dspy.py` 已 `dspy.configure_cache(enable_disk_cache=False, enable_memory_cache=False)`。
+5. llama-bench 输出行顺序不保证，不能按 index 切片 → 按 `model_filename` 归属。
+6. Ollama 服务需在跑（`ollama serve` 不在时 RSI 调用会挂住无语）；qwen3 必须 `think=false`。
+7. 控制台中文乱码只是 PowerShell 编码；`execTool` 已给子进程设 `PYTHONIOENCODING=utf-8`/`PYTHONUTF8=1`，落盘 UTF-8 正常。
+8. Windows 上 `spawnSync` 会带出 python stderr 的进度条；只取 stdout 最后一行 JSON。
+
+## 6. 诚实边界（写报告时要照抄）
+
+- 全部为**流程接入与功能验证**，不是生产结论：故事模型 stories15M、random tiny Llama、qwen3:1.7b，样本 6 条。
+- RSI 的 test 只有 2 条，0.5→1.0 不显著；只说明链路通。
+- 后训练是 1 step 冒烟，loss 无收敛含义。
+- 本体只做 SHACL 闭世界校验，没有 OWL 推理机。
+- 加速数字来自 CPU 4 线程单次 bench，有抖动（tgSpeedup 约 3.75–3.93）。

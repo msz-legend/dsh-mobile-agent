@@ -8,8 +8,9 @@
  */
 import { validateRule } from '../../../lib/personal-agent/rules-store.js'
 import { redact } from '../harness.mjs'
+import { runOss as runOssLayer } from '../oss/rsi.mjs'
 
-export const run = async ({ results = [] } = {}) => {
+export const run = async ({ results = [], oss = false, model, apiBase } = {}) => {
   const failures = results.filter((item) => item.passed === false)
   const drafts = []
   for (const item of failures.slice(0, 5)) {
@@ -25,11 +26,13 @@ export const run = async ({ results = [] } = {}) => {
     const checked = validateRule(candidate)
     drafts.push({ sourceCase: item.id, ok: checked.ok, mode: 'shadow', autoApplied: false, error: checked.error ?? null })
   }
-  return {
+  const result = {
     direction: 'rsi',
     scope: '递归自我改进候选草案生成 smoke（shadow 模式，人工确认后才可启用）',
     ok: drafts.every((draft) => draft.ok === true && draft.autoApplied === false),
     evidence: { failures: failures.length, drafts: drafts.length, autoApplied: false, humanConfirmationRequired: true },
     drafts,
   }
+  if (oss) result.oss = await runOssLayer({ results, ...(model ? { model } : {}), ...(apiBase ? { apiBase } : {}) })
+  return result
 }
