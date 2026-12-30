@@ -1,0 +1,122 @@
+id: https://dsh-mobile-agent.local/ontology
+name: dsh-mobile-agent-ontology
+title: DSH Mobile Agent evaluation ontology
+description: >-
+  LinkML source of truth for the personal-agent records that the deterministic
+  evaluation produces: EventEnvelope, Rule, Skill and RunRecord.
+license: Apache-2.0
+prefixes:
+  dsh: https://dsh-mobile-agent.local/ontology#
+  linkml: https://w3id.org/linkml/
+  xsd: http://www.w3.org/2001/XMLSchema#
+imports:
+  - linkml:types
+default_range: string
+default_prefix: dsh
+
+enums:
+  PrivacyClass:
+    permissible_values:
+      metadata:
+      content:
+      sensitive:
+  RuleMode:
+    permissible_values:
+      shadow:
+      execute:
+  SkillStatus:
+    permissible_values:
+      candidate:
+      verified:
+      uncertain:
+      failed:
+  RunStatus:
+    permissible_values:
+      queued:
+      running:
+      succeeded:
+      failed:
+      aborted:
+
+slots:
+  eventType:
+    range: string
+    required: true
+  privacyClass:
+    range: PrivacyClass
+    required: true
+  payloadJson:
+    range: string
+    required: true
+  eventTitle:
+    range: string
+  ruleId:
+    range: string
+    required: true
+  ruleVersion:
+    range: integer
+    required: true
+  ruleMode:
+    range: RuleMode
+    required: true
+  triggerJson:
+    range: string
+    required: true
+  actionJson:
+    range: string
+    required: true
+  skillId:
+    range: string
+    required: true
+  skillStatus:
+    range: SkillStatus
+    required: true
+  packageName:
+    range: string
+    required: true
+  pageFingerprint:
+    range: string
+    required: true
+  runId:
+    range: string
+    required: true
+  runStatus:
+    range: RunStatus
+    required: true
+  runPassed:
+    range: boolean
+    required: true
+
+classes:
+  EventEnvelope:
+    class_uri: dsh:EventEnvelope
+    description: Normalized device or external event envelope (see lib/personal-agent/event-envelope.js).
+    slots:
+      - eventType
+      - privacyClass
+      - payloadJson
+      - eventTitle
+  Rule:
+    class_uri: dsh:Rule
+    description: Trigger-condition-action rule as normalized by lib/personal-agent/rules-store.js.
+    slots:
+      - ruleId
+      - ruleVersion
+      - ruleMode
+      - triggerJson
+      - actionJson
+  Skill:
+    class_uri: dsh:Skill
+    description: Replayable phone skill as normalized by lib/skill-store.js.
+    slots:
+      - skillId
+      - skillStatus
+      - packageName
+      - pageFingerprint
+  RunRecord:
+    class_uri: dsh:RunRecord
+    description: One deterministic evaluation case outcome.
+    slots:
+      - runId
+      - runStatus
+      - runPassed
