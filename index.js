@@ -2822,22 +2822,12 @@ export function apply(ctx, raw) {
           // P0-7：隧道启动失败绝不宕进程 —— 记日志，保留 edge 继续运行（局域网直连仍可用）。
           Promise.resolve(tunnel.start()).catch((error) => log('tunnel start failed:', error?.message ?? String(error)))
         }
-        // 隧道看门狗：serviceManaged=true 时每分钟核对服务与公网入口，异常自动拉起并推手机通知。
+        // 隧道看门狗：serviceManaged=true 时每分钟核对服务与公网入口，异常自动拉起（2026-12-30 起静默，只留日志）。
         try {
           tunnelWatchdog = startTunnelWatchdog({
             storeDir,
             config,
-            deps: {
-              log,
-              notify: (payload) => {
-                try {
-                  // 隧道故障时手机 WS 往往也断，notifyPhone 必 0 送达；用可靠版暂存，重连冲刷。
-                  controlPlane?.notifyPhoneReliable?.(payload) ?? controlPlane?.notifyPhone?.(payload)
-                } catch (error) {
-                  log('watchdog notify failed:', error?.message ?? error)
-                }
-              },
-            },
+            deps: { log },
           })
         } catch (error) {
           log(`tunnel watchdog failed to start: ${String(error?.message ?? error)}`)

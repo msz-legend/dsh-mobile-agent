@@ -303,13 +303,6 @@
     <string name="a11y_alert_need_permission_body">缺少系统授权（WRITE_SECURE_SETTINGS），自动恢复已降级为只提醒。请手动确认无障碍服务处于开启状态。</string>
     <string name="a11y_alert_max_attempts_body">多次自动恢复均未成功。请手动重新开启无障碍服务：设置 → 无障碍 → DSH Mobile Agent。</string>
 
-    <!-- B-15：后台连接状态通知（独立中优先级通道，不占审批槽） -->
-    <string name="conn_status_channel_name">连接状态</string>
-    <string name="conn_status_channel_desc">后台连接异常与自动恢复的通知</string>
-    <string name="conn_notice_failover_ok">已自动切换到备用通道：%1$s</string>
-    <string name="conn_notice_failover_fail">所有通道都连不上电脑，请检查电脑端服务或网络</string>
-    <string name="conn_notice_disconnected">与电脑的连接已断开，正在自动重连</string>
-
     <!-- 个人智能体原生页：五个区块与操作 -->
     <string name="personal_agent_title">个人智能体</string>
     <string name="personal_agent_refresh">刷新</string>

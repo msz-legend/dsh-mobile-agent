@@ -16,7 +16,7 @@
  *  - 2100 段：PC 侧系统/运维事件（2101 审批超时结算、2102 隧道重建失败、2103 隧道事件、
  *    2110 单设备移除、2111 全量移除）；
  *  - 2200：SYSTEM_NOTIFICATION_ID（kind=system 且未带 notificationId 时的兜底槽）；
- *  - 2400：连接状态（ConnectionNotice，独立 dmb_status 通道）；
+ *  - 2400 段已随 B-15 静默重连（2026-12-30 用户决策）整体移除，不再有任何连接状态弹通知；
  *  - 2500..2504：审批分槽。
  *  - kind=approval 按 notificationId（无则 sessionId 稳定散列）分槽，上限 MAX_APPROVAL_SLOTS=5，
  *    多条审批不再互相覆盖，又不至于刷屏（B-5）。基址刻意取 2500 而非 2100：2100 段被 PC 侧

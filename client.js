@@ -839,6 +839,14 @@ html[data-dmb-narrow="1"] body[data-dsh-claude-style] [data-dsh-claude-composer-
    工作树本来就放不下）。 */
 html[data-dmb-narrow="1"] div[class*="heroWorkspaceRow"]{
   flex-wrap:wrap !important;margin-top:0 !important}
+/* DMB-028：报障「加号弹出的菜单列表一直是空的」。宿主 [data-trigger-menu] 的内联
+   max-height 由 useAnchoredMaxHeight 按锚点矩形与视口实时计算；真机上 IME 弹出/
+   visualViewport 变化期间该算式可能得到塌缩值（列表可视高度≈0 → 看起来是空列表；
+   根因需真机事件日志确认）。窄屏先用 !important 把内联样式钳到视口相对值：
+   60vh 在 684px 视口 ≈ 410px，与宿主正常计算值 400px 等价（正常时无感知），
+   塌缩时兜底救回整个菜单的可视高度。 */
+html[data-dmb-narrow="1"] [data-trigger-menu]{
+  max-height:min(60vh, 400px) !important}
 /* 窄屏侧栏：宿主是桌面双栏布局，侧栏展开时占 ~280px，360dp 下主内容只剩几十像素。
    收起态（默认态）是 56px 细条，留在宿主 grid 流里即可，不能 fixed 也不能带
    全屏 scrim（否则右侧主会话窗口永远蒙灰）；只有展开态才改成浮层 + 全屏遮罩。
@@ -5259,6 +5267,10 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
      *  3) 用户主动点输入框（指针 1500ms 内落在 composer 上）照常放行 —— 想打字时键盘即到；
      *  4) 用户正在 composer 里打字（keydown/input/beforeinput 后 5s 内）时绝不失焦，
      *     防止 re-mount 重聚焦把用户正在使用的键盘强行收起。
+     *  5) 「用户主动点过输入框」的判定改为指针是否落在 composer 卡片上（布尔量），
+     *     不再按节点身份比较 —— 宿主流式期会整卡 re-mount，节点身份比较在替换后
+     *     必然失配（旧节点已脱离文档），把用户刚点出来的键盘又收回去（报障：
+     *     输入法拉起后马上关闭，重复几次才能唤起）。
      * 判定抽为纯函数 shouldBlurComposerFocus（零 DOM 依赖），node:test 从本文件源码抽出直测；
      * 桌面宽屏不受影响。
      */
@@ -5269,7 +5281,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       const TYPING_WINDOW_MS = 5000
       let suppressUntil = 0
       let userTypingUntil = 0
-      let pointerTarget = null
+      let pointerOnComposerCard = false
       let pointerAt = 0
       /**
        * 纯判定：一次 composer focusin 是否应立即失焦。入参全为基本类型、零 DOM 依赖；
@@ -5285,9 +5297,11 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
         return false
       }
       const markPointer = (event) => {
-        pointerTarget = event.target
         pointerAt = Date.now()
         const target = event.target instanceof Element ? event.target : null
+        // 以「落在 composer 卡片上」判定用户主动：composer DOM 会被宿主 re-mount
+        // 整体替换，按节点身份比较在替换后必然失配（旧节点已脱离文档）。
+        pointerOnComposerCard = target !== null && target.closest('[data-composer-card]') !== null
         if (target !== null && target.closest(COMPOSER) !== null) suppressUntil = 0 // 用户主动点输入框，撤销抑制
       }
       const markUserTyping = (event) => {
@@ -5321,10 +5335,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
           if (el === null) return
           const now = Date.now()
           const isComposer = el.matches(COMPOSER)
-          const fromComposer =
-            pointerTarget instanceof Element &&
-            (el === pointerTarget || el.contains(pointerTarget)) &&
-            now - pointerAt < 1500
+          const fromComposer = pointerOnComposerCard === true && now - pointerAt < 1500
           // 只有真正聚焦到 composer 才做一次现场流式检测（focusin 低频，开销可忽略）。
           const streamingActive = isComposer ? document.querySelector(STREAMING) !== null : false
           if (
@@ -5364,6 +5375,98 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
           window.setTimeout(blurComposer, 120)
           window.setTimeout(blurComposer, 350)
           window.setTimeout(blurComposer, 800)
+        },
+        true,
+      )
+    }
+
+    /**
+     * DMB-028：报障「新对话页点输入框却拉起工作空间选择列表」。这是宿主的刻意设计
+     * （InputBar.tsx 的 workspaceTrigger：hero 态整卡 onClick=onRequestWorkspace，
+     * "no editor is bound" 不可打字，且移动端宿主不自动聚焦），但用户预期是
+     * 「点输入框就能打字」。宿主没有给插件暴露 startSession API，这里做 DOM 自动化：
+     * 用户点 hero 卡的非控件区域 → 程序化点工作空间 chip 打开菜单 → 点「当前工作空间」
+     * 项（宿主 onPick 直接开空白活跃会话）→ 轮询等活跃编辑器挂载后 focus() 唤起输入法。
+     * 代价：工作空间菜单会闪现 ~260ms —— 没有宿主 API 时这是唯一能复用其 onPick 的路径。
+     * 占位 chip（从未选过工作空间，folder-close 图标）放行原生 picker，首次使用不受影响。
+     */
+    function installHeroComposerStart() {
+      if (typeof document === 'undefined') return
+      const CARD = '[data-composer-card]'
+      const CHIP = '[class*="heroWorkspaceRow"] button[aria-haspopup="menu"]'
+      let lastRun = 0
+      const chipIsPlaceholder = (chip) => {
+        if (chip.querySelector('[data-icon*="folder-close"]') !== null) return true
+        // data-icon 缺失时退化为文本比对：占位态的 label 文本与 aria-label 相同（都是
+        // 「选择工作空间」），选定态是具体工作空间名，二者不等。
+        const label = chip.querySelector('[class*="workspaceLabel"]')
+        const text = label === null ? '' : (label.textContent ?? '').trim()
+        return text !== '' && text === (chip.getAttribute('aria-label') ?? '').trim()
+      }
+      const findMenuItem = (label) => {
+        const nodes = document.querySelectorAll('[role="menu"] [role="menuitem"], [role="listbox"] [role="option"]')
+        for (const item of nodes) {
+          if ((item.textContent ?? '').trim() === label) return item
+        }
+        for (const item of nodes) {
+          const text = (item.textContent ?? '').trim()
+          if (text !== '' && (text.startsWith(label) || text.includes(label))) return item
+        }
+        // 兜底：菜单没挂 role 语义时在菜单容器里找按钮。
+        const menu = document.querySelector('[data-dsh-menu], [class*="_menu"]')
+        if (menu !== null) {
+          for (const btn of menu.querySelectorAll('button')) {
+            const text = (btn.textContent ?? '').trim()
+            if (text === label || text.startsWith(label)) return btn
+          }
+        }
+        return null
+      }
+      const focusComposer = (deadline) => {
+        const card = document.querySelector(`${CARD}[data-composer-session]`)
+        const editor = card === null ? null : card.querySelector('[data-composer-input="true"]')
+        if (editor !== null) {
+          try {
+            editor.focus()
+          } catch { /* ignore */ }
+          return
+        }
+        if (Date.now() >= deadline) return
+        window.setTimeout(() => focusComposer(deadline), 120)
+      }
+      document.addEventListener(
+        'click',
+        (event) => {
+          if (document.documentElement.getAttribute('data-dmb-narrow') !== '1') return
+          const now = Date.now()
+          if (now - lastRun < 1500) return // 重入冷却：260ms 自动化窗口内重复点击不叠加
+          // 已有菜单打开时不拦：用户可能只是想点外面关掉菜单（也避免自动化被
+          // 人为取消后下一次点击又自动重启的死循环）。
+          if (document.querySelector('[role="menu"], [role="listbox"]') !== null) return
+          const target = event.target instanceof Element ? event.target : null
+          if (target === null || typeof target.closest !== 'function') return
+          const card = target.closest(CARD)
+          // hero 卡没有 data-composer-session；活跃会话卡有 → 完全不干预。
+          if (card === null || card.hasAttribute('data-composer-session')) return
+          if (target.closest('button, a, input, select, textarea, [role="button"], [aria-haspopup]') !== null) return
+          const chip = card.querySelector(CHIP) ?? document.querySelector(CHIP)
+          if (chip === null) return
+          const label = (chip.querySelector('[class*="workspaceLabel"]')?.textContent ?? chip.textContent ?? '').trim()
+          if (label === '' || chipIsPlaceholder(chip)) return // 首次使用：放行原生工作空间 picker
+          event.preventDefault()
+          event.stopPropagation() // 压掉宿主整卡的 onClick=onRequestWorkspace（原生 picker）
+          lastRun = now
+          try {
+            chip.click() // 打开工作空间菜单（闪现一下，宿主菜单是唯一 onPick 入口）
+          } catch { /* ignore */ }
+          window.setTimeout(() => {
+            const item = findMenuItem(label)
+            if (item === null) return
+            try {
+              item.click() // 宿主 onPick → 开当前工作空间的空白活跃会话
+            } catch { /* ignore */ }
+            focusComposer(now + 4000)
+          }, 260)
         },
         true,
       )
@@ -5514,6 +5617,7 @@ html[data-dmb-narrow="1"][data-dmb-ime="1"] [class*="_sidebarCol"] [class*="avat
       installRailOpenShortcut()
       installAutoCollapseOnSessionPick()
       installNoAutoKeyboardOnOpen()
+      installHeroComposerStart()
       installTransportResilience()
       installComposerEnterKeyHint()
       installSettingsNav()
