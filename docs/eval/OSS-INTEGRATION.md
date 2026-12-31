@@ -3,12 +3,13 @@
 > 所属：`docs/eval/`（入库文档）
 > 相关代码：`scripts/eval/oss/`、`scripts/eval/directions/`、`scripts/run-eval.mjs`
 > 报告产物：`artifacts/eval/report.json`（`directions[i].oss` 与顶层 `oss` 摘要）
+> **最新实测（2026-12-31 第三轮）以 [RUN-REPORT-2026-12-31.md](./RUN-REPORT-2026-12-31.md) 为准**；本文第 2 节数字已对齐该轮 `--strict-oss` 报告，吞吐/耗时类仍会随 bench 抖动。
 
 ## 1. 两层结构
 
 | 层 | 运行者 | 是否门禁 | 内容 |
 |---|---|---|---|
-| contract（契约层） | `npm run eval`（任何机器/CI） | 是 | 确定性 16 条 + 安全 8 条 + 四方向 hook 的 `ok` |
+| contract（契约层） | `npm run eval`（任何机器/CI） | 是 | 确定性 18 条 + 安全 10 条 + 四方向 hook 的 `ok` |
 | oss（开源接入层） | `npm run eval:oss`（本机）或 `node scripts/run-eval.mjs --oss` | 默认**非门禁**；只有 `--strict-oss` 才是门禁 | 调真实开源工具并记录证据 |
 
 - 无工具链时，四个 `oss` 结果都是 `available:false` + `skipped`，**不影响** contract 层 `ok`，CI（ubuntu、无 `.toolchain`）照常绿。
@@ -20,36 +21,40 @@
 
 ### 2.1 方向二「模型加速与模型压缩」— llama.cpp
 
-- 工具：llama.cpp 预编译版 **b13815**（win-cpu-x64），`llama-quantize.exe` + `llama-bench.exe`。
-- 过程：`llama-quantize stories15M.gguf stories15M-q4_0.gguf Q4_0` → `llama-bench -m F32 -m Q4_0 -p 64 -n 32 -r 2 -o json`。
-- 实测（单次运行，数值有抖动；不同轮次 tgSpeedup 约在 3.75–5.05 之间）：
-  - 体积：F32 **93.8 MB** → Q4_0 **18.2 MB**，**5.16×**；
-  - prompt 处理 pp64：6347 → 13385 t/s；
-  - 生成 tg32：**305 → 1541 t/s（5.05×）**（`report.json` 中为最近一次运行值）。
-- 模型是 stories15M（24,407,712 参数），**不是** qwen 生产模型；结论只能说明量化流程与量级，不能外推。
+- 工具：llama.cpp 预编译版 **b13815**（win-cpu-x64），`llama-quantize.exe` + `llama-bench.exe` + `llama-perplexity.exe`。
+- 过程：`llama-quantize stories15M.gguf stories15M-q4_0.gguf Q4_0` → `llama-bench -p 64 -n 32 -r3` **连跑 3 轮取中位数** → `llama-perplexity` 质量对照 → 生产尺寸参照（Ollama qwen3:1.7b 的 GGUF blob 直读，同参数 bench）。
+- 实测（2026-12-31 `--strict-oss` 轮；同日 `--oss` 轮 tg 中位 3.55×）：
+  - 体积：F32 **93.8 MB** → Q4_0 **18.2 MB**，**5.16×**（跨轮逐位一致，确定性结论）；
+  - prompt 处理 pp64：6491 → 12718 t/s；
+  - 生成 tg32：316 → 1190 t/s（**中位加速 3.77×**；历史轮间 3.55–3.77×，只报量级）；
+  - 困惑度：**42.91 → 46.28（ratio 1.08）**，跨轮逐位一致；
+  - 生产参照：qwen3:1.7b blob **1296.3 MB**，pp64 ≈ 80 t/s、**tg32 ≈ 13–15 t/s**（纯 CPU 端侧量级）。
+- 加速主结论基于玩具模型 stories15M（24,407,712 参数）+ 困惑度对照；生产尺寸仅参照吞吐，**不外推**。
 
 ### 2.2 方向三「本体」— LinkML → SHACL → pySHACL + rdflib
 
 - 模型：`scripts/eval/oss/schema/personal-agent.yaml`（LinkML，类 `EventEnvelope/Rule/Skill/RunRecord` + 4 枚举）。
 - 形状：`gen-shacl --closed` 生成 `personal-agent.shacl.ttl`（入库，4346 B / **165** 三元组，闭世界）。
 - 校验：`ontology_check.py` 用仓库真实模块（`normalizeDeviceEvent` / `validateRule` / `validateSkill`）归一化夹具为实例，pySHACL（`inference="rdfs"`）校验。
-- 实测：`conforms:true`；**负对照**（删掉 `eventType`）`negativeRejected:true`；14 个实例（EventEnvelope 6 / Rule 6 / Skill 1 / RunRecord 1），其中 shadow 规则 6；图 75 三元组。
+- 实测（2026-12-31）：`conforms:true`；**四类具名负对照全部被拒且由预期组件捕获**——missingRequired→MinCount、badEnum→In、badDatatype→Datatype、extraPropertyClosedWorld→Closed（`negativesSkipped:[]`）；**18 个实例**（EventEnvelope 8 / Rule 8 / Skill 1 / RunRecord 1），shadow 规则 8；实例图 97 三元组 / shapes 165 三元组。
 - 版本：pyshacl **0.40.2**、rdflib **7.6.0**、linkml **1.12.2**、Python **3.14.7**。
 - 边界：这是「数据契约」验证（必填/类型/枚举/闭世界），**不是** OWL 推理机（没有 Hermit/ELK）。
 
 ### 2.3 方向四「后训练」— TRL SFTTrainer + DPOTrainer
 
 - 栈：torch **2.16.0+cpu**、trl **1.21.0**、transformers **5.27.1**、datasets **5.2.0**、accelerate **1.16.0**。
-- 数据：契约层生成的 `artifacts/eval/post-training-sample.jsonl`（脱敏 SFT/DPO 派生样本），取前 2 条 SFT + 1 条 DPO。
+- 数据：契约层生成的 `artifacts/eval/post-training-sample.jsonl`（脱敏 SFT/DPO 派生样本），取前 2 条 SFT + 2 条 DPO。
 - 模型：`.toolchain/models/tiny-llama`（4M 参数 random Llama，CPU）。
-- 实测：SFT 1 step、loss≈10.38；DPO 1 step、loss≈0.6931；elapsed≈2.5s。
-- 边界：**1 step 功能冒烟**，没有收敛含义，也不是生产模型训练结论。
+- 实测（2026-12-31）：SFT 2 样本 **4 steps**、loss 10.3783；DPO 2 样本 **3 steps**、loss 0.6927；elapsed≈2.7–3.3s。
+- **margin 前后对照**（teacher-forcing 下 chosen−rejected 平均 logprob 差）：before −0.0084 → afterSft −0.0075 → afterDpo **−0.0067**（delta +0.0017）。
+- 边界：随机 tiny 权重、4+3 步、4 样本——margin 方向为正但**仍是负数**，只证明度量管道接通与方向监控有效，**不证明训练收益**；loss 无收敛含义，不是生产模型训练结论。
 
 ### 2.4 方向五「RSI」— DSPy GEPA 指令优化（Ollama qwen3:1.7b）
 
-- 闭环：基线 prompt 在 train 打分 → held-out test 留出 → GEPA（`auto="light"`）反思失败并改指令 → 同一 metric 重新打分。
-- 语料：`test/fixtures/personal-agent-eval.json` 的 6 条通知样例：前 4 train / 后 2 test；`allowedTools=phone_get_state`，expected=期望首工具或 `none`。
-- 实测（关掉 DSPy 缓存的一轮）：baseline train **0.5** / test **0.5** → improved train **0.75** / test **1.0**，`instructionChanged:true`；本轮耗时约 **1150s**（无缓存冷跑；缓存开启时几秒即可复用，数字不可信）。
+- 闭环：基线 prompt 在 train/val 打分 → GEPA（`auto="light"`）反思失败并改指令 → **test 仅在优化全部结束后打分一次**（`rsi.mjs:28`：train 前 50% / test 后 25% / val 中间；test 不再兼任验证集，消除选择偏差）。
+- 语料：`test/fixtures/personal-agent-eval.json` 的 **8 条**通知样例：**train 4 / val 2 / test 2**；`allowedTools=phone_get_state`，expected=期望首工具或 `none`。
+- 实测（2026-12-31 冷跑）：baseline train **0.5** / val **0** / test **1** → improved train **0.75** / val **0.5** / test **1**，`instructionChanged:true`；耗时 **1182–1240s**（无缓存冷跑；缓存开启时几秒即可复用，数字不可信）。
+- **诚实结论**：test 基线即满分（该任务对 1.7B 偏简单），真实改善只发生在 train/val；样本量不足以谈显著性。
 - 版本：dspy **3.5.1**、litellm **1.116.0**、Ollama `qwen3:1.7b`（`think=false`）。
 - 安全：产出仅 **shadow** 候选（`shadowOnly:true`、`autoApplied:false`、humanConfirmationRequired:true），不写规则库、不改生产 prompt。
 - 边界：test 只有 **2 条**，0.5→1.0 不具统计显著性；只证明「GEPA 能改指令并被留出集打分」这条链路通。
@@ -88,7 +93,7 @@ node -e "import('./scripts/eval/oss/ontology.mjs').then(async m=>console.log(JSO
 
 ```json
 { "available": true, "ok": true, "tool": "llama.cpp", "version": "b13815",
-  "evidence": { "sizeRatio": 5.16, "tgSpeedup": 3.93, "...": "..." } }
+  "evidence": { "sizeRatio": 5.16, "tgSpeedup": 3.77, "...": "..." } }
 ```
 
 - `available:false` 时带 `skipped`（如 `toolchain-missing: ...`、`model-missing: ...`、`dataset-missing`）。
@@ -107,8 +112,8 @@ node -e "import('./scripts/eval/oss/ontology.mjs').then(async m=>console.log(JSO
 
 ## 6. 诚实边界（写报告时要照抄）
 
-- 全部为**流程接入与功能验证**，不是生产结论：故事模型 stories15M、random tiny Llama、qwen3:1.7b，样本 6 条。
-- RSI 的 test 只有 2 条，0.5→1.0 不显著；只说明链路通。
-- 后训练是 1 step 冒烟，loss 无收敛含义。
-- 本体只做 SHACL 闭世界校验，没有 OWL 推理机。
-- 加速数字来自 CPU 4 线程单次 bench，有抖动（tgSpeedup 约 3.75–3.93）。
+- 全部为**流程接入与功能验证**，不是生产结论：故事模型 stories15M、random tiny Llama、qwen3:1.7b，样本 8 条。
+- RSI 的 test 仅 2 条且基线满分（0.5→0.75 train、0→0.5 val 的改善无统计显著性）；只说明链路通、留出干净。
+- 后训练是 4+3 step 冒烟 + margin 前后对照；margin +0.0017 是链路证据，不是效果证据。
+- 本体只做 SHACL 闭世界校验（4 类负对照），没有 OWL 推理机。
+- 加速数字来自 CPU 4 线程、3 轮 × `-r3` 取中位，轮间中位仍有 ~6% 摆动（3.55–3.77×）；体积比 5.16× 与困惑度比 1.08× 是确定性结论。
