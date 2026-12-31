@@ -27,7 +27,7 @@ const extended = JSON.parse(await readFile(EXT, 'utf8'))
 
 test('评测夹具覆盖 ≥12 条且全部 setup 可执行', () => {
   assert.ok(base.length + extended.length >= 12)
-  assert.equal(base.length, 6)
+  assert.equal(base.length, 8)
   for (const fixture of extended) {
     assert.equal(typeof ENGINE_CASES[fixture.setup], 'function', `missing setup ${fixture.setup}`)
   }
