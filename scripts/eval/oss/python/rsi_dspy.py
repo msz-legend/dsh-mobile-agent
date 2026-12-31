@@ -4,15 +4,20 @@
 """Real RSI-style self-improvement loop with DSPy (GEPA prompt optimizer).
 
 Loop: baseline prompt -> metric on train set -> GEPA reflects on failures and
-proposes better instructions -> re-evaluate on held-out cases -> emit improved
-instruction text as a *shadow* candidate. Nothing is applied automatically.
+proposes better instructions (val set is the optimizer's validation split) ->
+re-evaluate, scoring held-out test only after optimization finished -> emit
+improved instruction text as a *shadow* candidate. Nothing is applied
+automatically.
+
+Splits are generic over n: train = first 50%, val = middle 25%, test = last 25%
+(train=floor(n/2), test=floor(n/4), val = the rest). test never feeds GEPA.
 
 Third-party stack: dspy (GEPA optimizer) talking to local Ollama via the
 OpenAI-compatible endpoint. No network beyond loopback.
 
 Usage: python rsi_dspy.py <input.json>
 Input: {"model":"qwen3:1.7b","api_base":"http://127.0.0.1:11434/v1","cases":[{"id","text","expected"}],
-        "trainIds":[...], "testIds":[...], "maxMetricCalls":12}
+        "trainIds":[...], "valIds":[...], "testIds":[...], "maxMetricCalls":12}
 """
 import json
 import sys
@@ -64,13 +69,17 @@ def main() -> int:
     cases = payload.get("cases", [])
     by_id = {c["id"]: c for c in cases}
     train_ids = payload.get("trainIds") or [c["id"] for c in cases]
+    val_ids = payload.get("valIds") or []
     test_ids = payload.get("testIds") or []
-    train = [dspy.Example(observation=by_id[i]["text"], allowed_tools=by_id[i].get("allowedTools", "phone_get_state"),
-                          expected=by_id[i]["expected"], id=i).with_inputs("observation", "allowed_tools")
-             for i in train_ids if i in by_id]
-    test = [dspy.Example(observation=by_id[i]["text"], allowed_tools=by_id[i].get("allowedTools", "phone_get_state"),
-                         expected=by_id[i]["expected"], id=i).with_inputs("observation", "allowed_tools")
-            for i in test_ids if i in by_id]
+
+    def make_examples(ids):
+        return [dspy.Example(observation=by_id[i]["text"], allowed_tools=by_id[i].get("allowedTools", "phone_get_state"),
+                             expected=by_id[i]["expected"], id=i).with_inputs("observation", "allowed_tools")
+                for i in ids if i in by_id]
+
+    train = make_examples(train_ids)
+    val = make_examples(val_ids)
+    test = make_examples(test_ids)
     if not train:
         print(json.dumps({"ok": False, "error": "no-train-cases"}))
         return 0
@@ -86,6 +95,8 @@ def main() -> int:
         return normalize(getattr(pred, "decision", "")) == normalize(gold.expected)
 
     def score(program, examples):
+        if not examples:
+            return None
         hits = []
         for example in examples:
             try:
@@ -93,15 +104,17 @@ def main() -> int:
                 hits.append(normalize(out.decision) == normalize(example.expected))
             except Exception:  # noqa: BLE001
                 hits.append(False)
-        return round(sum(hits) / len(hits), 3) if hits else 0.0
+        return round(sum(hits) / len(hits), 3)
 
     program = build_program()
     started = time.time()
     baseline_train = score(program, train)
-    baseline_test = score(program, test) if test else None
+    baseline_val = score(program, val)
+    baseline_test = score(program, test)
     before_instructions = [p.signature.instructions for _, p in program.named_predictors()]
 
     improved_train = baseline_train
+    improved_val = baseline_val
     improved_test = baseline_test
     candidate_instructions = before_instructions
     optimizer_note = "not-run"
@@ -114,10 +127,12 @@ def main() -> int:
             track_stats=False,
             seed=0,
         )
-        compiled = optimizer.compile(program, trainset=train, valset=test or None)
+        # val（非 test）是 GEPA 的验证集；test 只在优化完成后打分一次，保持 held-out。
+        compiled = optimizer.compile(program, trainset=train, valset=val or None)
         candidate_instructions = [p.signature.instructions for _, p in compiled.named_predictors()]
         improved_train = score(compiled, train)
-        improved_test = score(compiled, test) if test else None
+        improved_val = score(compiled, val)
+        improved_test = score(compiled, test)
         optimizer_note = "gepa-light"
         program = compiled
     except Exception as exc:  # noqa: BLE001
@@ -128,12 +143,13 @@ def main() -> int:
         "ok": True,
         "tools": {"dspy": getattr(__import__("dspy"), "__version__", "?")},
         "optimizer": optimizer_note,
-        "baseline": {"train": baseline_train, "test": baseline_test},
-        "improved": {"train": improved_train, "test": improved_test},
+        "baseline": {"train": baseline_train, "val": baseline_val, "test": baseline_test},
+        "improved": {"train": improved_train, "val": improved_val, "test": improved_test},
+        "heldOutNote": "test 仅在优化完成后打分一次",
         "instructionChanged": changed,
         "before": before_instructions[:2],
         "after": candidate_instructions[:2],
-        "cases": {"train": len(train), "test": len(test)},
+        "cases": {"train": len(train), "val": len(val), "test": len(test)},
         "elapsedSec": round(time.time() - started, 1),
         "shadowOnly": True,
     }, ensure_ascii=False))

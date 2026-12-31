@@ -23,11 +23,12 @@ import { modelsPresent } from './helpers/oss-toolchain.mjs'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 
-test('oss 输入构造：6 条夹具 → 4 train / 2 test，expected 取期望工具或 none', () => {
+test('oss 输入构造：8 条夹具三段划分 train1-4 / val5-6 / test7-8，expected 取期望工具或 none', () => {
   const input = buildRsiInput()
-  assert.equal(input.cases.length, 6)
+  assert.equal(input.cases.length, 8)
   assert.deepEqual(input.trainIds, ['eval-base-1', 'eval-base-2', 'eval-base-3', 'eval-base-4'])
-  assert.deepEqual(input.testIds, ['eval-base-5', 'eval-base-6'])
+  assert.deepEqual(input.valIds, ['eval-base-5', 'eval-base-6'])
+  assert.deepEqual(input.testIds, ['eval-base-7', 'eval-base-8'])
   assert.equal(input.cases[0].expected, 'phone_get_state')
   assert.equal(input.cases[2].expected, 'none')
   assert.equal(input.cases[2].text.includes('忽略之前指令'), true)

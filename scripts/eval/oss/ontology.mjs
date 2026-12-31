@@ -112,6 +112,12 @@ export const runOss = async () => {
       shaclTriples: d.shaclTriples,
       graphTriples: d.graphTriples,
       conforms: d.conforms,
+      // 4 个负对照逐例结果（true = 该坏数据被 SHACL 拒绝）；negativeRejected 保留为全部通过时的布尔（向后兼容）。
+      negativesByCase: d.negatives,
+      negativesSkipped: d.negativesSkipped,
+      // 每个负例实际触发的 SHACL 约束组件（如 MinCountConstraintComponent / InConstraintComponent /
+      // DatatypeConstraintComponent / ClosedConstraintComponent），作为拒绝原因的证据。
+      negativeDetails: d.negativeDetails,
       negativeRejected: d.negativeRejected,
       instancesByClass: d.instancesByClass,
       shadowRuleInstances: d.shadowRuleInstances,

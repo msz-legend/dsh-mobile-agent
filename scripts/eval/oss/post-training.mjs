@@ -6,9 +6,12 @@
  *
  * 输入来自契约层的 SFT/DPO 派生样本（脱敏）：chosen/rejected 预处理成纯文本配对。
  * 模型：.toolchain/models/tiny-llama（4M 参数随机权重 Llama，仅用于跑通训练链路）。
- * 边界：CPU 1 step 功能冒烟，loss 数值无收敛含义；不是生产模型训练结论。
+ * 边界：CPU 多 step 训练（SFT 4 steps / DPO 3 steps，seed=0 确定性）+ before/after
+ * 偏好 margin 对照（base / afterSft / afterDpo 三点，margin = chosen 与 rejected 的
+ * response 平均 logprob 差）。loss 与 margin 数值无收敛含义，只证明后训练链路
+ * 可度量地改变偏好排序强度；不是生产模型训练结论。
  *
- * 返回：{ available, ok, tool, version, evidence:{ model, sft, dpo, torchThreads } }
+ * 返回：{ available, ok, tool, version, evidence:{ model, sft, dpo, margin*, torchThreads } }
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -30,10 +33,10 @@ const buildInput = (lines) => {
   return {
     model: MODEL_DIR,
     workdir: WORKDIR,
-    sft: sft.slice(0, 2),
-    dpo: dpo.slice(0, 1),
-    sftSteps: 1,
-    dpoSteps: 1,
+    sft: sft.slice(0, 6),
+    dpo: dpo.slice(0, 4),
+    sftSteps: 4,
+    dpoSteps: 3,
     maxLength: 128,
   }
 }
@@ -72,9 +75,14 @@ export const runOss = async ({ datasetPath, timeoutMs = 900_000 } = {}) => {
       model: 'tiny-random-LlamaForCausalLM (CPU, tiny)',
       sft: d.sft,
       dpo: d.dpo,
+      marginBefore: d.marginBefore ?? null,
+      marginAfterSft: d.marginAfterSft ?? null,
+      marginAfterDpo: d.marginAfterDpo ?? null,
+      marginDeltaDpo: d.marginDeltaDpo ?? null,
       torchThreads: d.torchThreads ?? null,
       elapsedSec: d.elapsedSec ?? null,
       smokeOnly: true,
+      note: 'margin 为偏好强度代理指标，随机小权重模型上只证明链路可度量，不代表生产收益',
     },
   }
 }

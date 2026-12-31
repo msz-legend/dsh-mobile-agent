@@ -4,12 +4,15 @@
 /**
  * 方向五「RSI（Recursive Self-Improvement）」的真实开源接入：DSPy GEPA 指令优化。
  *
- * 闭环：基座 prompt 在 train 上打分 → 在 held-out test 上留出 → GEPA 反思失败并改指令
- *       → 再用同一 metric 打分。产出只是 shadow 候选指令，不写规则库、不改生产 prompt。
+ * 闭环：基座 prompt 在 train 上打分 → GEPA 反思失败并改指令（以 val 作验证集）
+ *       → 优化完成后用同一 metric 在 held-out test 上打分（test 不参与优化）。
+ *       产出只是 shadow 候选指令，不写规则库、不改生产 prompt。
  *
- * 语料：test/fixtures/personal-agent-eval.json 的 6 条通知样例（前 4 train / 后 2 test）。
+ * 语料：test/fixtures/personal-agent-eval.json 的通知样例，条数通用（夹具正从 6 条扩到 8 条）。
+ * 划分：train 前 50% / val 中间 25% / test 后 25%，train=floor(n/2)、test=floor(n/4)、
+ *       val=中间其余（n=8→4/2/2，n=6→3/2/1），不得写死条数。
  * 模型：本地 Ollama qwen3:1.7b（OpenAI 兼容端点 /v1，think=false）。
- * 边界：test 仅 2 条，分数不具统计显著性；只证明「GEPA 能改指令并被留出集打分」链路通。
+ * 边界：样例为个位数，分数不具统计显著性；只证明「GEPA 能改指令并被留出集打分」链路通。
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -17,7 +20,18 @@ import { ROOT, runPythonIntegration } from './toolchain.mjs'
 
 const FIXTURES = join(ROOT, 'test', 'fixtures', 'personal-agent-eval.json')
 
-/** 把评测夹具转成 RSI 输入：文本 + 允许工具 + 期望决策。 */
+/**
+ * 通用三段划分（对 n 通用，不写死条数）：
+ * trainCount=floor(n/2)，testCount=floor(n/4)，valCount=中间其余。
+ * n=8→4/2/2；n=6→3/2/1（floor 的余数并入中间 val 段）。
+ */
+export const splitCounts = (n) => {
+  const trainCount = Math.max(1, Math.floor(n / 2))
+  const testCount = Math.max(0, Math.min(n - trainCount, Math.floor(n / 4)))
+  return { trainCount, valCount: Math.max(0, n - trainCount - testCount), testCount }
+}
+
+/** 把评测夹具转成 RSI 输入：文本 + 允许工具 + 期望决策 + train/val/test 三段 ids。 */
 export const buildRsiInput = ({ model = 'qwen3:1.7b', apiBase = 'http://127.0.0.1:11434/v1' } = {}) => {
   const fixtures = JSON.parse(readFileSync(FIXTURES, 'utf8'))
   const cases = fixtures.map((fixture, index) => ({
@@ -26,13 +40,14 @@ export const buildRsiInput = ({ model = 'qwen3:1.7b', apiBase = 'http://127.0.0.
     allowedTools: 'phone_get_state',
     expected: fixture.expected?.tools?.[0] ?? 'none',
   }))
-  const half = Math.min(4, Math.max(1, Math.floor(cases.length * 2 / 3)))
+  const { trainCount, valCount } = splitCounts(cases.length)
   return {
     model,
     api_base: apiBase,
     cases,
-    trainIds: cases.slice(0, half).map((item) => item.id),
-    testIds: cases.slice(half).map((item) => item.id),
+    trainIds: cases.slice(0, trainCount).map((item) => item.id),
+    valIds: cases.slice(trainCount, trainCount + valCount).map((item) => item.id),
+    testIds: cases.slice(trainCount + valCount).map((item) => item.id),
   }
 }
 
@@ -63,8 +78,12 @@ export const runOss = async ({ results = [], model = 'qwen3:1.7b', apiBase = 'ht
       optimizer: d.optimizer,
       baseline: before,
       improved: after,
+      trainCount: d.cases?.train ?? payload.trainIds.length,
+      valCount: d.cases?.val ?? payload.valIds.length,
+      testCount: d.cases?.test ?? payload.testIds.length,
       instructionChanged: d.instructionChanged,
       cases: d.cases,
+      heldOutNote: d.heldOutNote ?? 'test 仅在优化完成后打分一次',
       elapsedSec: d.elapsedSec,
       shadowOnly: true,
       autoApplied: false,
